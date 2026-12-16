@@ -1,0 +1,1000 @@
+import * as THREE from 'three';
+import { createWaterShaderMaterial } from './textures.js';
+
+// Shared Canvas Sign Texture generator (crisp high-DPI Vietnamese highway & landmark signs)
+export function makeSignTexture(lines, opts = {}) {
+  const w = opts.width || 512;
+  const h = opts.height || 192;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = opts.bg || '#0b4f9c';
+  ctx.fillRect(0, 0, w, h);
+
+  if (opts.border !== false) {
+    ctx.strokeStyle = opts.borderColor || '#ffffff';
+    ctx.lineWidth = Math.max(4, Math.round(h * 0.035));
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+  }
+
+  ctx.fillStyle = opts.color || '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const fontSize = opts.fontSize || Math.round(h / (lines.length + 1.15));
+  ctx.font = `bold ${fontSize}px "Segoe UI", Arial, sans-serif`;
+
+  const step = h / (lines.length + 1);
+  lines.forEach((line, i) => {
+    ctx.fillText(line, w / 2, step * (i + 1));
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export function addTrimeshCollider(RAPIER, world, geometry, matrixWorld = null) {
+  const posAttr = geometry.attributes.position;
+  if (!posAttr || posAttr.count < 3) return null;
+
+  const verts = new Float32Array(posAttr.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < posAttr.count; i++) {
+    v.fromBufferAttribute(posAttr, i);
+    if (matrixWorld) v.applyMatrix4(matrixWorld);
+    verts[i * 3] = v.x;
+    verts[i * 3 + 1] = v.y;
+    verts[i * 3 + 2] = v.z;
+  }
+
+  let indices;
+  if (geometry.index) {
+    indices = new Uint32Array(geometry.index.array);
+  } else {
+    indices = new Uint32Array(posAttr.count);
+    for (let i = 0; i < posAttr.count; i++) indices[i] = i;
+  }
+
+  const desc = RAPIER.ColliderDesc.trimesh(verts, indices).setFriction(0.95).setRestitution(0.02);
+  return world.createCollider(desc);
+}
+
+export function addBoxCollider(RAPIER, world, cx, cy, cz, sx, sy, sz, yawRad = 0) {
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawRad);
+  const desc = RAPIER.ColliderDesc.cuboid(sx * 0.5, sy * 0.5, sz * 0.5)
+    .setTranslation(cx, cy, cz)
+    .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+    .setFriction(0.9);
+  return world.createCollider(desc);
+}
+
+// Smooth 3D Spline Highway + Continuous Terrain Skirt + Guardrails + Rapier TriMesh Collider
+export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
+  const width = opts.width || 14.0;
+  const closed = !!opts.closed;
+  const stepM = opts.stepM || 3.5;
+  const asphaltMat = opts.asphaltMat;
+  const withSkirt = !!opts.mountainSkirt;
+  const cliffSide = opts.cliffSide || 0; // -1 left, +1 right, 0 none
+  const guardrailSide = opts.guardrailSide || 0;
+
+  const curve = new THREE.CatmullRomCurve3(
+    controlPts.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
+    closed,
+    'centripetal',
+    0.45
+  );
+  const totalLen = curve.getLength();
+  const divs = Math.max(12, Math.ceil(totalLen / stepM));
+
+  const roadPos = [];
+  const roadUV = [];
+  const roadIdx = [];
+
+  const markPos = [];
+  const markIdx = [];
+
+  const curbPos = [];
+  const curbIdx = [];
+
+  const skirtPos = [];
+  const skirtCol = [];
+  const skirtIdx = [];
+
+  const samples = [];
+  const up = new THREE.Vector3(0, 1, 0);
+
+  for (let i = 0; i <= divs; i++) {
+    const u = i / divs;
+    const pt = curve.getPointAt(u);
+    const tan = curve.getTangentAt(u).normalize();
+    const horizRight = new THREE.Vector3().crossVectors(tan, up).normalize();
+    const dist = u * totalLen;
+    samples.push({ pt, tan, right: horizRight, dist });
+
+    const hw = width * 0.5;
+    const pL = pt.clone().addScaledVector(horizRight, -hw);
+    const pR = pt.clone().addScaledVector(horizRight, +hw);
+
+    roadPos.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
+    roadUV.push(0, dist * 0.12, width * 0.12, dist * 0.12);
+
+    // Sidewalks / shoulders (+0.08m curb)
+    const sw = opts.sidewalkWidth || 1.8;
+    const cL0 = pL.clone().add(new THREE.Vector3(0, 0.08, 0));
+    const cL1 = pL.clone().addScaledVector(horizRight, -sw).add(new THREE.Vector3(0, 0.08, 0));
+    const cR0 = pR.clone().add(new THREE.Vector3(0, 0.08, 0));
+    const cR1 = pR.clone().addScaledVector(horizRight, +sw).add(new THREE.Vector3(0, 0.08, 0));
+    curbPos.push(
+      cL1.x, cL1.y, cL1.z, cL0.x, cL0.y, cL0.z,
+      cR0.x, cR0.y, cR0.z, cR1.x, cR1.y, cR1.z
+    );
+
+    // Center yellow line
+    const mL = pt.clone().addScaledVector(horizRight, -0.11).add(new THREE.Vector3(0, 0.018, 0));
+    const mR = pt.clone().addScaledVector(horizRight, +0.11).add(new THREE.Vector3(0, 0.018, 0));
+    markPos.push(mL.x, mL.y, mL.z, mR.x, mR.y, mR.z);
+
+    // Continuous mountain embankment & rock cliff skirt (eliminates floating staircase viaduct!)
+    if (withSkirt) {
+      const cliffH = 11.0 + Math.sin(dist * 0.045) * 3.5;
+      const leftOuter = cliffSide === -1
+        ? cL1.clone().addScaledVector(horizRight, -6.5).add(new THREE.Vector3(0, cliffH, 0))
+        : cL1.clone().addScaledVector(horizRight, -38.0).setY(-1.5);
+      const rightOuter = cliffSide === 1
+        ? cR1.clone().addScaledVector(horizRight, +6.5).add(new THREE.Vector3(0, cliffH, 0))
+        : cR1.clone().addScaledVector(horizRight, +38.0).setY(-1.5);
+
+      skirtPos.push(
+        leftOuter.x, leftOuter.y, leftOuter.z,
+        cL1.x, cL1.y - 0.12, cL1.z,
+        cR1.x, cR1.y - 0.12, cR1.z,
+        rightOuter.x, rightOuter.y, rightOuter.z
+      );
+      const cCliff = [0.46, 0.45, 0.43];
+      const cGrass = [0.26, 0.43, 0.21];
+      const colL = cliffSide === -1 ? cCliff : cGrass;
+      const colR = cliffSide === 1 ? cCliff : cGrass;
+      skirtCol.push(...colL, ...colL, ...colR, ...colR);
+    }
+
+    if (i < divs) {
+      const a = i * 2;
+      roadIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      markIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+
+      const c = i * 4;
+      curbIdx.push(c, c + 1, c + 4, c + 1, c + 5, c + 4);
+      curbIdx.push(c + 2, c + 3, c + 6, c + 3, c + 7, c + 6);
+
+      if (withSkirt) {
+        const s = i * 4;
+        skirtIdx.push(s, s + 1, s + 4, s + 1, s + 5, s + 4);
+        skirtIdx.push(s + 1, s + 2, s + 5, s + 2, s + 6, s + 5);
+        skirtIdx.push(s + 2, s + 3, s + 6, s + 3, s + 7, s + 6);
+      }
+    }
+  }
+
+  const buildGeo = (pos, idx, uv = null, col = null) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+
+  const roadGeo = buildGeo(roadPos, roadIdx, roadUV);
+  const roadMat = asphaltMat
+    ? asphaltMat.clone()
+    : new THREE.MeshStandardMaterial({ color: 0x242830, roughness: 0.85 });
+  roadMat.side = THREE.DoubleSide;
+  const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+  roadMesh.receiveShadow = true;
+  parent.add(roadMesh);
+  addTrimeshCollider(RAPIER, world, roadGeo);
+
+  const curbGeo = buildGeo(curbPos, curbIdx);
+  const curbMesh = new THREE.Mesh(
+    curbGeo,
+    new THREE.MeshStandardMaterial({ color: opts.curbColor || 0x9ca3af, roughness: 0.85, side: THREE.DoubleSide })
+  );
+  curbMesh.receiveShadow = true;
+  parent.add(curbMesh);
+  addTrimeshCollider(RAPIER, world, curbGeo);
+
+  const markGeo = buildGeo(markPos, markIdx);
+  const markMesh = new THREE.Mesh(
+    markGeo,
+    new THREE.MeshBasicMaterial({ color: opts.centerLineColor || 0xfacc15, side: THREE.DoubleSide })
+  );
+  parent.add(markMesh);
+
+  if (withSkirt) {
+    const skirtGeo = buildGeo(skirtPos, skirtIdx, null, skirtCol);
+    // Add simple world-space UVs so striated cliff rock & grass texture tile naturally along the pass!
+    const uvs = [];
+    for (let i = 0; i < skirtPos.length; i += 3) {
+      uvs.push(skirtPos[i] * 0.045 + skirtPos[i + 2] * 0.045, skirtPos[i + 1] * 0.09);
+    }
+    skirtGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    const skirtMesh = new THREE.Mesh(
+      skirtGeo,
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: opts.rockTex || null,
+        roughness: 0.92,
+        side: THREE.DoubleSide,
+      })
+    );
+    skirtMesh.receiveShadow = true;
+    parent.add(skirtMesh);
+  }
+
+  // Valley steel W-beam guardrail posts & rail (InstancedMesh)
+  if (guardrailSide !== 0) {
+    const postCount = Math.floor(samples.length / 2);
+    const postGeo = new THREE.BoxGeometry(0.14, 0.75, 0.7);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.55, roughness: 0.4 });
+    const inst = new THREE.InstancedMesh(postGeo, postMat, postCount);
+    const dummy = new THREE.Object3D();
+    let k = 0;
+    for (let i = 0; i < samples.length && k < postCount; i += 2) {
+      const s = samples[i];
+      const p = s.pt.clone().addScaledVector(s.right, guardrailSide * (width * 0.5 + 0.35));
+      dummy.position.set(p.x, p.y + 0.42, p.z);
+      dummy.rotation.set(0, Math.atan2(s.tan.x, s.tan.z), 0);
+      dummy.updateMatrix();
+      inst.setMatrixAt(k++, dummy.matrix);
+    }
+    inst.count = k;
+    parent.add(inst);
+  }
+
+  return { curve, samples, totalLen };
+}
+
+// High-FPS 3-Tier Ponderosa Pine Forest with Natural Color Variation
+export function populateInstancedPines(parent, placements) {
+  if (!placements.length) return;
+  const trunkGeo = new THREE.CylinderGeometry(0.15, 0.28, 5.2, 7);
+  trunkGeo.translate(0, 2.6, 0);
+
+  const tier1Geo = new THREE.ConeGeometry(2.5, 4.4, 7);
+  tier1Geo.translate(0, 5.0, 0);
+  const tier2Geo = new THREE.ConeGeometry(2.0, 4.0, 7);
+  tier2Geo.translate(0, 7.6, 0);
+  const tier3Geo = new THREE.ConeGeometry(1.35, 3.6, 7);
+  tier3Geo.translate(0, 10.0, 0);
+
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3221, roughness: 0.94 });
+  const mat1 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 });
+  const mat2 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86 });
+  const mat3 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 });
+
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, placements.length);
+  const t1 = new THREE.InstancedMesh(tier1Geo, mat1, placements.length);
+  const t2 = new THREE.InstancedMesh(tier2Geo, mat2, placements.length);
+  const t3 = new THREE.InstancedMesh(tier3Geo, mat3, placements.length);
+  trunks.castShadow = true;
+  t1.castShadow = true;
+  t2.castShadow = true;
+  t3.castShadow = true;
+
+  const palette = [
+    new THREE.Color(0x1f4526),
+    new THREE.Color(0x27522c),
+    new THREE.Color(0x1b3b22),
+    new THREE.Color(0x2f5e32),
+  ];
+  const dummy = new THREE.Object3D();
+  placements.forEach((p, i) => {
+    const s = p.scale || 1.0;
+    const hScale = s * (0.88 + (i % 5) * 0.08);
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.rot || (i * 1.7), 0);
+    dummy.scale.set(s, hScale, s);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+    t1.setMatrixAt(i, dummy.matrix);
+    t2.setMatrixAt(i, dummy.matrix);
+    t3.setMatrixAt(i, dummy.matrix);
+    const col = palette[i % palette.length];
+    t1.setColorAt(i, col);
+    t2.setColorAt(i, col.clone().offsetHSL(0, 0.03, 0.03));
+    t3.setColorAt(i, col.clone().offsetHSL(0, 0.04, 0.06));
+  });
+  t1.instanceColor.needsUpdate = true;
+  t2.instanceColor.needsUpdate = true;
+  t3.instanceColor.needsUpdate = true;
+  parent.add(trunks, t1, t2, t3);
+}
+
+// Realistic Multi-Cluster Mai Anh Đào (Đà Lạt Cherry Blossoms)
+export function populateCherryBlossoms(parent, placements) {
+  if (!placements.length) return;
+  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.21, 3.0, 7);
+  trunkGeo.translate(0, 1.5, 0);
+  const puffA = new THREE.DodecahedronGeometry(1.65, 1);
+  puffA.translate(0, 3.8, 0);
+  const puffB = new THREE.DodecahedronGeometry(1.35, 1);
+  puffB.translate(1.1, 3.3, 0.7);
+  const puffC = new THREE.DodecahedronGeometry(1.3, 1);
+  puffC.translate(-1.0, 3.4, -0.6);
+
+  const trunks = new THREE.InstancedMesh(
+    trunkGeo,
+    new THREE.MeshStandardMaterial({ color: 0x4f3324, roughness: 0.92 }),
+    placements.length
+  );
+  const mA = new THREE.InstancedMesh(puffA, new THREE.MeshStandardMaterial({ color: 0xf6a6c1, roughness: 0.78 }), placements.length);
+  const mB = new THREE.InstancedMesh(puffB, new THREE.MeshStandardMaterial({ color: 0xf9bfd4, roughness: 0.76 }), placements.length);
+  const mC = new THREE.InstancedMesh(puffC, new THREE.MeshStandardMaterial({ color: 0xf194b4, roughness: 0.8 }), placements.length);
+  mA.castShadow = true;
+
+  const dummy = new THREE.Object3D();
+  placements.forEach((p, i) => {
+    const s = p.scale || 1.0;
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, i * 1.35, 0);
+    dummy.scale.set(s, s * 0.92, s);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+    mA.setMatrixAt(i, dummy.matrix);
+    mB.setMatrixAt(i, dummy.matrix);
+    mC.setMatrixAt(i, dummy.matrix);
+  });
+  parent.add(trunks, mA, mB, mC);
+}
+
+// Build Thành Phố Đà Lạt (Crescent Hồ Xuân Hương, Lâm Viên, Cầu Ông Đạo, Chợ Đà Lạt, Nhà thờ Con Gà on Hill, Villas on East Slopes)
+export function buildDaLatCity(RAPIER, world, parent, asphaltMat, pbr = {}, waterMaterials = [], sunDir = null) {
+  const g = new THREE.Group();
+  g.name = 'City_DaLat';
+  parent.add(g);
+
+  const Y = 46.0; // Highland elevation +46m
+  const CX = -960;
+  const CZ = -170;
+
+  // Natural Highland Bowl Terrain with rich PBR grass texture
+  const bowlGeo = new THREE.CylinderGeometry(420, 520, 48, 36);
+  const bowlMat = new THREE.MeshStandardMaterial({
+    map: pbr.grassColor || null,
+    color: pbr.grassColor ? 0xcfdcc6 : 0x3b6636,
+    roughness: 0.94,
+  });
+  const bowl = new THREE.Mesh(bowlGeo, bowlMat);
+  bowl.position.set(CX, Y - 24.05, CZ);
+  bowl.receiveShadow = true;
+  g.add(bowl);
+  addBoxCollider(RAPIER, world, CX, Y - 1.0, CZ, 780, 2.0, 720);
+
+  // Rolling Langbiang & Đồi Cù green hills surrounding Đà Lạt
+  const hills = [
+    [CX - 40, Y + 34, CZ - 260, 220, 75, 130], // North Đồi Cù / Langbiang backdrop
+    [CX - 280, Y + 28, CZ, 120, 62, 360],      // West ridge behind Chợ Đà Lạt
+    [CX + 30, Y + 26, CZ + 250, 240, 58, 120], // South pine hills behind Nhà thờ Con Gà
+    [CX + 210, Y + 22, CZ - 180, 140, 50, 180],
+  ];
+  const hillMat = new THREE.MeshStandardMaterial({
+    map: pbr.grassColor || null,
+    color: 0x8fb084,
+    roughness: 0.95,
+  });
+  hills.forEach(([hx, hy, hz, sx, sy, sz]) => {
+    const hMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), hillMat);
+    hMesh.position.set(hx, hy - sy * 0.45, hz);
+    hMesh.scale.set(sx * 0.65, sy * 0.65, sz * 0.65);
+    g.add(hMesh);
+  });
+
+  // Crescent-shaped Hồ Xuân Hương with animated Fresnel sky-reflecting water shader!
+  const lakeShape = new THREE.Shape();
+  const lakePts = [
+    [125, -25], [105, -75], [35, -95], [-55, -82], [-128, -42],
+    [-145, 5], [-122, 52], [-45, 62], [35, 42], [95, 32], [128, 12],
+  ];
+  lakeShape.moveTo(lakePts[0][0], lakePts[0][1]);
+  for (let i = 1; i < lakePts.length; i++) {
+    lakeShape.lineTo(lakePts[i][0], lakePts[i][1]);
+  }
+  lakeShape.closePath();
+
+  const lakeGeo = new THREE.ShapeGeometry(lakeShape, 24);
+  lakeGeo.rotateX(-Math.PI / 2);
+  const lakeMat = createWaterShaderMaterial({
+    shallow: 0x1b7a99,
+    deep: 0x0f4c6e,
+    skyTint: 0xdbeafe,
+    waveAmp: 0.04,
+    sunDir,
+  });
+  waterMaterials.push(lakeMat);
+  const lake = new THREE.Mesh(lakeGeo, lakeMat);
+  lake.position.set(CX, Y + 0.06, CZ);
+  g.add(lake);
+
+  // Suối Cam Ly outlet stream flowing West under Cầu Ông Đạo!
+  const stream = new THREE.Mesh(
+    new THREE.PlaneGeometry(55, 16),
+    lakeMat
+  );
+  stream.rotation.x = -Math.PI / 2;
+  stream.position.set(CX - 155, Y + 0.05, CZ + 4);
+  g.add(stream);
+
+  // Curved Lakeside Ring Road (Đường Trần Quốc Toản + Cầu Ông Đạo)
+  const ringPts = [
+    [CX + 148, Y + 0.10, CZ],        // East Gate / Lâm Viên entry
+    [CX + 125, Y + 0.10, CZ - 92],   // NE curve
+    [CX + 35,  Y + 0.10, CZ - 115],  // North Đồi Cù shore
+    [CX - 65,  Y + 0.10, CZ - 102],  // NW curve
+    [CX - 148, Y + 0.10, CZ - 52],   // Approach Cầu Ông Đạo
+    [CX - 162, Y + 1.15, CZ + 4],    // REAL Arched Cầu Ông Đạo over stream!
+    [CX - 142, Y + 0.10, CZ + 66],   // SW turn
+    [CX - 45,  Y + 0.10, CZ + 84],   // South shore (Nhà thờ Con Gà access)
+    [CX + 45,  Y + 0.10, CZ + 64],   // SE Lâm Viên Plaza front
+    [CX + 122, Y + 0.10, CZ + 46],
+  ];
+  buildSplineRoad(RAPIER, world, g, ringPts, {
+    width: 13.5,
+    closed: true,
+    stepM: 4.0,
+    asphaltMat,
+    curbColor: 0xb8b2a6,
+  });
+
+  // Cầu Ông Đạo white stone balustrades
+  for (const dz of [-14, 14]) {
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 1.1, 22),
+      new THREE.MeshStandardMaterial({ color: 0xede9df, roughness: 0.6 })
+    );
+    rail.position.set(CX - 162 + (dz > 0 ? 7.5 : -7.5), Y + 1.65, CZ + 4);
+    g.add(rail);
+  }
+
+  // Cổng chào Đà Lạt at East Entrance (X = CX + 162 = -798, Z = -170)
+  const gateX = CX + 166;
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x854d27, roughness: 0.7 });
+  for (const dz of [-9.5, 9.5]) {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(1.6, 8.5, 1.6), pillarMat);
+    pil.position.set(gateX, Y + 4.25, CZ + dz);
+    pil.castShadow = true;
+    g.add(pil);
+    addBoxCollider(RAPIER, world, gateX, Y + 4.25, CZ + dz, 1.6, 8.5, 1.6);
+  }
+  const gateSign = new THREE.Mesh(
+    new THREE.BoxGeometry(0.7, 2.2, 21.5),
+    new THREE.MeshStandardMaterial({
+      map: makeSignTexture(['CHÀO MỪNG ĐẾN THÀNH PHỐ ĐÀ LẠT', 'THÀNH PHỐ NGÀN HOA • ĐỘ CAO 1.500m'], {
+        bg: '#14532d',
+        borderColor: '#fde047',
+        color: '#fef9c3',
+      }),
+    })
+  );
+  gateSign.position.set(gateX, Y + 7.9, CZ);
+  g.add(gateSign);
+
+  // Quảng trường Lâm Viên (SE shore: Nụ Atiso + Hoa Dã Quỳ overlooking Hồ Xuân Hương)
+  const plaza = new THREE.Mesh(
+    new THREE.BoxGeometry(58, 0.25, 42),
+    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 })
+  );
+  plaza.position.set(CX + 72, Y + 0.12, CZ + 24);
+  plaza.receiveShadow = true;
+  g.add(plaza);
+
+  // Nụ Atiso (Faceted Emerald Glass Artichoke Bud)
+  const atisoGroup = new THREE.Group();
+  atisoGroup.position.set(CX + 86, Y + 0.25, CZ + 18);
+  const atisoMat = new THREE.MeshPhysicalMaterial({
+    color: 0x10b981,
+    roughness: 0.15,
+    metalness: 0.1,
+    transmission: 0.55,
+    transparent: true,
+    opacity: 0.85,
+  });
+  for (let tier = 0; tier < 5; tier++) {
+    const r = 7.2 - tier * 1.15;
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.72, r, 3.2, 10), atisoMat);
+    cone.position.y = 1.6 + tier * 2.6;
+    cone.rotation.y = tier * 0.32;
+    cone.castShadow = true;
+    atisoGroup.add(cone);
+  }
+  g.add(atisoGroup);
+  addBoxCollider(RAPIER, world, CX + 86, Y + 6, CZ + 18, 12, 12, 12);
+
+  // Hoa Dã Quỳ (Golden Wild Sunflower Dome)
+  const daQuyGroup = new THREE.Group();
+  daQuyGroup.position.set(CX + 56, Y + 0.25, CZ + 28);
+  const dqDome = new THREE.Mesh(
+    new THREE.SphereGeometry(7.5, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    new THREE.MeshPhysicalMaterial({ color: 0x15803d, roughness: 0.25 })
+  );
+  const dqPetals = new THREE.Mesh(
+    new THREE.CylinderGeometry(6.8, 7.2, 0.7, 16),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 })
+  );
+  dqPetals.position.set(0, 5.2, -1.2);
+  dqPetals.rotation.x = 0.42;
+  daQuyGroup.add(dqDome, dqPetals);
+  g.add(daQuyGroup);
+  addBoxCollider(RAPIER, world, CX + 56, Y + 4, CZ + 28, 13, 8, 13);
+
+  // Chợ Đà Lạt (West of Cầu Ông Đạo, facing East +X with multi-tier market facade texture & front stalls!)
+  const choX = CX - 196;
+  const choBody = new THREE.Mesh(
+    new THREE.BoxGeometry(22, 13, 48),
+    new THREE.MeshStandardMaterial({
+      map: pbr.marketFacade || null,
+      color: 0xffffff,
+      roughness: 0.72,
+    })
+  );
+  choBody.position.set(choX, Y + 6.5, CZ + 4);
+  choBody.castShadow = true;
+  g.add(choBody);
+  addBoxCollider(RAPIER, world, choX, Y + 6.5, CZ + 4, 22, 13, 48);
+
+  const choTower = new THREE.Mesh(
+    new THREE.BoxGeometry(12, 18, 14),
+    new THREE.MeshStandardMaterial({ color: 0xefe2c4, roughness: 0.75 })
+  );
+  choTower.position.set(choX + 2, Y + 9.0, CZ + 4);
+  g.add(choTower);
+
+  const choSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(20, 2.6),
+    new THREE.MeshBasicMaterial({
+      map: makeSignTexture(['CHỢ ĐÀ LẠT'], { bg: '#b91c1c', color: '#fef08a', border: true }),
+    })
+  );
+  choSign.rotation.y = Math.PI / 2; // Facing East (+X) toward Hồ Xuân Hương!
+  choSign.position.set(choX + 11.15, Y + 14.2, CZ + 4);
+  g.add(choSign);
+
+  // Front stairs & colorful outdoor market umbrellas IN FRONT of Chợ Đà Lạt (East side!)
+  const umbrellaColors = [0xef4444, 0xf59e0b, 0x3b82f6, 0x10b981];
+  for (let i = -3; i <= 3; i++) {
+    if (i === 0) continue;
+    const ux = choX + 16.5;
+    const uz = CZ + 4 + i * 6.2;
+    const stall = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 1.0, 3.2),
+      new THREE.MeshStandardMaterial({ color: 0x92400e })
+    );
+    stall.position.set(ux, Y + 0.5, uz);
+    const umb = new THREE.Mesh(
+      new THREE.ConeGeometry(2.3, 1.1, 8),
+      new THREE.MeshStandardMaterial({ color: umbrellaColors[Math.abs(i) % 4] })
+    );
+    umb.position.set(ux, Y + 2.5, uz);
+    g.add(stall, umb);
+  }
+
+  // Nhà thờ Con Gà perched on a gentle Southern Hill (Y + 3.5m) with visible front portal & steps!
+  const chX = CX - 45;
+  const chZ = CZ + 124;
+  const chHill = new THREE.Mesh(
+    new THREE.CylinderGeometry(28, 42, 3.6, 20),
+    new THREE.MeshStandardMaterial({ color: 0x45733e, roughness: 0.92 })
+  );
+  chHill.position.set(chX, Y + 1.8, chZ);
+  g.add(chHill);
+  addBoxCollider(RAPIER, world, chX, Y + 1.8, chZ, 52, 3.6, 52);
+
+  const chY = Y + 3.6;
+  const nave = new THREE.Mesh(
+    new THREE.BoxGeometry(14, 12, 32),
+    new THREE.MeshStandardMaterial({ color: 0xf2a990, roughness: 0.72 })
+  );
+  nave.position.set(chX, chY + 6, chZ + 4);
+  nave.castShadow = true;
+  const belfry = new THREE.Mesh(
+    new THREE.BoxGeometry(7.5, 23, 7.5),
+    new THREE.MeshStandardMaterial({ color: 0xee9b7e, roughness: 0.7 })
+  );
+  belfry.position.set(chX, chY + 11.5, chZ - 12);
+  belfry.castShadow = true;
+  // Visible Gothic Wooden Portal PROUD on North face of belfry!
+  const portal = new THREE.Mesh(
+    new THREE.BoxGeometry(3.2, 5.2, 0.4),
+    new THREE.MeshStandardMaterial({ color: 0x4a2816, roughness: 0.8 })
+  );
+  portal.position.set(chX, chY + 2.6, chZ - 15.85);
+  const roseWin = new THREE.Mesh(
+    new THREE.CircleGeometry(1.7, 16),
+    new THREE.MeshBasicMaterial({ color: 0xfde047 })
+  );
+  roseWin.rotation.y = Math.PI;
+  roseWin.position.set(chX, chY + 9.2, chZ - 15.85);
+  const spire = new THREE.Mesh(
+    new THREE.ConeGeometry(4.2, 8.5, 4),
+    new THREE.MeshStandardMaterial({ color: 0x475569 })
+  );
+  spire.position.set(chX, chY + 27.2, chZ - 12);
+  spire.rotation.y = Math.PI / 4;
+  const rooster = new THREE.Mesh(
+    new THREE.BoxGeometry(0.25, 0.8, 1.1),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.2 })
+  );
+  rooster.position.set(chX, chY + 32.0, chZ - 12);
+  // Wide granite staircase connecting lake road up to church portal
+  const chSteps = new THREE.Mesh(
+    new THREE.BoxGeometry(8.5, 3.6, 16),
+    new THREE.MeshStandardMaterial({ color: 0x9ca3af })
+  );
+  chSteps.position.set(chX, Y + 1.8, chZ - 23);
+  g.add(nave, belfry, portal, roseWin, spire, rooster, chSteps);
+
+  // French Colonial Villas scattered naturally on East/SE pine slopes (Trần Hưng Đạo area)
+  const villaCoords = [
+    [CX + 155, Y + 2.0, CZ + 78, 0xfef3c7],
+    [CX + 128, Y + 3.2, CZ + 108, 0xffedd5],
+    [CX + 92,  Y + 2.5, CZ + 122, 0xf3e8ff],
+    [CX + 168, Y + 3.5, CZ - 65, 0xfef9c3],
+    [CX + 145, Y + 2.2, CZ - 128, 0xe0f2fe],
+  ];
+  villaCoords.forEach(([vx, vy, vz, col], idx) => {
+    const mound = new THREE.Mesh(
+      new THREE.CylinderGeometry(14, 20, vy - Y + 0.5, 12),
+      new THREE.MeshStandardMaterial({ color: 0x3f6a38 })
+    );
+    mound.position.set(vx, (Y + vy) * 0.5, vz);
+    const vBody = new THREE.Mesh(
+      new THREE.BoxGeometry(12, 7.5, 9.5),
+      new THREE.MeshStandardMaterial({ color: col, roughness: 0.75 })
+    );
+    vBody.position.set(vx, vy + 3.75, vz);
+    vBody.rotation.y = idx * 0.45;
+    vBody.castShadow = true;
+    const vRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(9.2, 4.2, 4),
+      new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.8 })
+    );
+    vRoof.position.set(vx, vy + 9.6, vz);
+    vRoof.rotation.y = idx * 0.45 + Math.PI / 4;
+    g.add(mound, vBody, vRoof);
+  });
+
+  // Instanced Pines & Mai Anh Đào Blossoms around Đà Lạt (100% clear of road & walkways!)
+  const dlPines = [];
+  const blossoms = [];
+  for (let a = 0; a < 48; a++) {
+    const ang = (a / 48) * Math.PI * 2;
+    const rad = 205 + (a % 4) * 28;
+    dlPines.push({ x: CX + Math.cos(ang) * rad, y: Y, z: CZ + Math.sin(ang) * rad * 0.85, scale: 1.0 + (a % 3) * 0.2 });
+  }
+  // North Đồi Cù pines & lakeside Mai Anh Đào
+  for (let i = 0; i < 18; i++) {
+    const ang = (i / 18) * Math.PI * 2;
+    blossoms.push({
+      x: CX + Math.cos(ang) * 112,
+      y: Y,
+      z: CZ + Math.sin(ang) * 70,
+      scale: 0.95,
+    });
+  }
+  populateInstancedPines(g, dlPines);
+  populateCherryBlossoms(g, blossoms);
+}
+
+// Build Thủ Đô Hà Nội (Oval Hồ Hoàn Kiếm, Đền Ngọc Sơn, Bưu Điện, North 2x3 Phố Cổ Grid, West-NW Ba Đình & Lăng Bác Facing East!)
+export function buildHaNoiCity(RAPIER, world, parent, asphaltMat, pbr = {}, waterMaterials = [], sunDir = null) {
+  const g = new THREE.Group();
+  g.name = 'City_HaNoi';
+  parent.add(g);
+
+  const CX = -53.26;
+  const CZ = -960;
+
+  // Lush Inland Red River Delta Plains with PBR grass texture
+  const plain = new THREE.Mesh(
+    new THREE.PlaneGeometry(1800, 1400),
+    new THREE.MeshStandardMaterial({
+      map: pbr.grassColor || null,
+      color: pbr.grassColor ? 0xc8dab8 : 0x456e3a,
+      roughness: 0.94,
+    })
+  );
+  plain.rotation.x = -Math.PI / 2;
+  plain.position.set(CX - 60, -0.02, CZ - 60);
+  plain.receiveShadow = true;
+  g.add(plain);
+  addBoxCollider(RAPIER, world, CX - 60, -0.52, CZ - 60, 1800, 1.0, 1400);
+
+  // Urban terracotta brick ground apron for Hoàn Kiếm + Phố Cổ + Ba Đình
+  const urbanApron = new THREE.Mesh(
+    new THREE.PlaneGeometry(540, 480),
+    new THREE.MeshStandardMaterial({
+      map: pbr.brickColor || null,
+      color: pbr.brickColor ? 0xd8c8be : 0x8b7e74,
+      roughness: 0.86,
+    })
+  );
+  urbanApron.rotation.x = -Math.PI / 2;
+  urbanApron.position.set(CX - 85, 0.01, CZ - 75);
+  urbanApron.receiveShadow = true;
+  g.add(urbanApron);
+
+  // Organic Oval Hồ Hoàn Kiếm with emerald reflective ripple shader!
+  const ovalShape = new THREE.Shape();
+  ovalShape.absellipse(0, 0, 56, 94, 0, Math.PI * 2, false, 0);
+  const lakeGeo = new THREE.ShapeGeometry(ovalShape, 36);
+  lakeGeo.rotateX(-Math.PI / 2);
+  const hoGuomMat = createWaterShaderMaterial({
+    shallow: 0x1a7a62,
+    deep: 0x0e4f42,
+    skyTint: 0xd1fae5,
+    waveAmp: 0.03,
+    sunDir,
+  });
+  waterMaterials.push(hoGuomMat);
+  const hoGuom = new THREE.Mesh(lakeGeo, hoGuomMat);
+  hoGuom.position.set(CX, 0.05, CZ);
+  g.add(hoGuom);
+
+  // Smooth Oval Lakeside Ring Road (Hàng Khay S, Đinh Tiên Hoàng E, Lê Thái Tổ W, Cầu Gỗ N)
+  const lakeLoop = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    lakeLoop.push([CX + Math.cos(a) * 74, 0.09, CZ + Math.sin(a) * 112]);
+  }
+  buildSplineRoad(RAPIER, world, g, lakeLoop, {
+    width: 13.0,
+    closed: true,
+    stepM: 3.5,
+    asphaltMat,
+    curbColor: 0xb45309,
+  });
+
+  // Tháp Rùa on Southern Islet
+  const goRua = new THREE.Mesh(
+    new THREE.CylinderGeometry(8, 10, 0.6, 16),
+    new THREE.MeshStandardMaterial({ color: 0x3f6a34 })
+  );
+  goRua.position.set(CX, 0.3, CZ + 44);
+  const thapRuaMat = new THREE.MeshStandardMaterial({ color: 0xd6c7a1, roughness: 0.8 });
+  for (let t = 0; t < 3; t++) {
+    const tier = new THREE.Mesh(new THREE.BoxGeometry(5.2 - t * 1.1, 2.3, 3.8 - t * 0.8), thapRuaMat);
+    tier.position.set(CX, 1.6 + t * 2.2, CZ + 44);
+    tier.castShadow = true;
+    g.add(tier);
+  }
+  g.add(goRua);
+
+  // Đảo Ngọc + Đền Ngọc Sơn + Open Tam Quan + Curved Red Cầu Thê Húc (NE of lake!)
+  const ngocX = CX + 18;
+  const ngocZ = CZ - 46;
+  const daoNgoc = new THREE.Mesh(
+    new THREE.CylinderGeometry(13, 15, 0.7, 18),
+    new THREE.MeshStandardMaterial({ color: 0x3b6632 })
+  );
+  daoNgoc.position.set(ngocX, 0.35, ngocZ);
+  const denHall = new THREE.Mesh(
+    new THREE.BoxGeometry(9, 5.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0xfef08a })
+  );
+  denHall.position.set(ngocX - 2, 3.1, ngocZ);
+  const denRoof = new THREE.Mesh(
+    new THREE.ConeGeometry(7.8, 2.8, 4),
+    new THREE.MeshStandardMaterial({ color: 0x991b1b })
+  );
+  denRoof.position.set(ngocX - 2, 7.1, ngocZ);
+  denRoof.rotation.y = Math.PI / 4;
+  g.add(daoNgoc, denHall, denRoof);
+
+  // Open 3-bay Tam Quan Gate & Curved Vermilion Cầu Thê Húc from East Shore (X = CX + 56) to Đảo Ngọc (X = ngocX + 11)
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+  for (let s = 0; s <= 10; s++) {
+    const f = s / 10;
+    const bx = THREE.MathUtils.lerp(CX + 56, ngocX + 11, f);
+    const by = 0.65 + Math.sin(f * Math.PI) * 1.15;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.22, 2.2), redMat);
+    deck.position.set(bx, by, ngocZ);
+    g.add(deck);
+  }
+  for (const dz of [-1.6, 1.6]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.2, 0.7), thapRuaMat);
+    col.position.set(ngocX + 10.5, 2.4, ngocZ + dz);
+    g.add(col);
+  }
+  const tamRoof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.9, 5.2), new THREE.MeshStandardMaterial({ color: 0x991b1b }));
+  tamRoof.position.set(ngocX + 10.5, 4.7, ngocZ);
+  g.add(tamRoof);
+
+  // Bưu Điện Hà Nội standing freely on East Shore with Colonial Window Facade & 3D Clock!
+  const bdX = CX + 96;
+  const bdBody = new THREE.Mesh(
+    new THREE.BoxGeometry(14, 12, 34),
+    new THREE.MeshStandardMaterial({
+      map: pbr.colonialFacade || null,
+      color: 0xffffff,
+      roughness: 0.72,
+    })
+  );
+  bdBody.position.set(bdX, 6.0, CZ);
+  bdBody.castShadow = true;
+  const bdTower = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 17, 11),
+    new THREE.MeshStandardMaterial({ color: 0xf6e6b4, roughness: 0.72 })
+  );
+  bdTower.position.set(bdX - 2.5, 8.5, CZ);
+  const clockFace = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.3, 2.3, 0.3, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
+  );
+  clockFace.rotation.z = Math.PI / 2;
+  clockFace.position.set(bdX - 7.6, 13.5, CZ);
+  const hand1 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.4, 0.16), new THREE.MeshBasicMaterial({ color: 0x111827 }));
+  hand1.position.set(bdX - 7.8, 13.9, CZ - 0.3);
+  hand1.rotation.x = 0.5;
+  const bdSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(10.5, 1.5),
+    new THREE.MeshBasicMaterial({
+      map: makeSignTexture(['BƯU ĐIỆN HÀ NỘI'], { bg: '#991b1b', color: '#fde047' }),
+    })
+  );
+  bdSign.rotation.y = -Math.PI / 2;
+  bdSign.position.set(bdX - 7.62, 10.2, CZ);
+  g.add(bdBody, bdTower, clockFace, hand1, bdSign);
+  addBoxCollider(RAPIER, world, bdX, 6.0, CZ, 14, 12, 34);
+
+  // Kem Tràng Tiền at SE corner of Hồ Gươm!
+  const ttBody = new THREE.Mesh(
+    new THREE.BoxGeometry(14, 8.5, 18),
+    new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
+  );
+  ttBody.position.set(CX + 78, 4.25, CZ + 88);
+  const ttSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(11, 1.6),
+    new THREE.MeshBasicMaterial({
+      map: makeSignTexture(['KEM TRÀNG TIỀN'], { bg: '#15803d', color: '#ffffff' }),
+    })
+  );
+  ttSign.rotation.y = -Math.PI * 0.72;
+  ttSign.position.set(CX + 70.5, 6.8, CZ + 81);
+  g.add(ttBody, ttSign);
+
+  // KHU PHỐ CỔ (36 Phố Phường) — Real 2x3 Drivable Street Grid NORTH of Hồ Gươm!
+  const pcNorthZ1 = CZ - 148;
+  const pcNorthZ2 = CZ - 196;
+  // North-South streets (Hàng Đào & Hàng Ngang) + East-West cross streets (Hàng Bạc & Tạ Hiện)
+  for (const sx of [CX - 34, CX + 34]) {
+    buildSplineRoad(RAPIER, world, g, [[sx, 0.09, CZ - 106], [sx, 0.09, CZ - 215]], {
+      width: 9.5, asphaltMat, sidewalkWidth: 1.4,
+    });
+  }
+  for (const sz of [pcNorthZ1, pcNorthZ2]) {
+    buildSplineRoad(RAPIER, world, g, [[CX - 82, 0.09, sz], [CX + 82, 0.09, sz]], {
+      width: 9.5, asphaltMat, sidewalkWidth: 1.4,
+    });
+  }
+
+  const phoCoPalette = [0xeab308, 0xf59e0b, 0xfef08a, 0xfdba74, 0xe7e5e4];
+  const shopNames = ['PHỐ HÀNG ĐÀO', 'PHỞ BÁT ĐÀN', 'CÀ PHÊ GIẢNG', 'PHỐ HÀNG BẠC', 'PHỐ TẠ HIỆN', 'CHẢ CÁ LÃ VỌNG'];
+  let sIdx = 0;
+  for (const bx of [CX - 58, CX - 14, CX + 14, CX + 58]) {
+    for (const bz of [CZ - 127, CZ - 172]) {
+      const h = 8.5 + ((sIdx * 3) % 5) * 1.6;
+      const house = new THREE.Mesh(
+        new THREE.BoxGeometry(15, h, 18),
+        new THREE.MeshStandardMaterial({
+          map: pbr.colonialFacade || null,
+          color: phoCoPalette[sIdx % phoCoPalette.length],
+          roughness: 0.76,
+        })
+      );
+      house.position.set(bx, h * 0.5, bz);
+      house.castShadow = true;
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(15.6, 0.8, 18.6),
+        new THREE.MeshStandardMaterial({ color: 0x9a3412 })
+      );
+      roof.position.set(bx, h + 0.4, bz);
+      const door = new THREE.Mesh(
+        new THREE.BoxGeometry(5.5, 3.2, 18.3),
+        new THREE.MeshStandardMaterial({ color: 0x5c341e })
+      );
+      door.position.set(bx, 1.6, bz);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(7.5, 1.2),
+        new THREE.MeshBasicMaterial({
+          map: makeSignTexture([shopNames[sIdx % shopNames.length]], { bg: '#7c2d12', color: '#fde047' }),
+        })
+      );
+      sign.position.set(bx, 4.1, bz + 9.2);
+      g.add(house, roof, door, sign);
+      addBoxCollider(RAPIER, world, bx, h * 0.5, bz, 15, h, 18);
+      sIdx++;
+    }
+  }
+
+  // QUẢNG TRƯỜNG BA ĐÌNH & LĂNG CHỦ TỊCH HỒ CHÍ MINH — Accurately West-Northwest of Hồ Gươm, Facing EAST (+X)!
+  const bdPlazaX = CX - 185; // ~185m West of Hồ Gươm
+  const bdPlazaZ = CZ - 95;  // Northwest
+
+  // Điện Biên Phủ Avenue connecting West shore of Hồ Gươm -> Hùng Vương Boulevard (in front of Lăng Bác)
+  buildSplineRoad(RAPIER, world, g, [
+    [CX - 74, 0.09, CZ - 10],
+    [CX - 125, 0.09, CZ - 48],
+    [bdPlazaX + 26, 0.09, bdPlazaZ + 58],
+    [bdPlazaX + 26, 0.09, bdPlazaZ - 68],
+  ], { width: 15.0, asphaltMat, curbColor: 0xd1d5db });
+
+  // Return loop north of Ba Đình back into Phố Cổ
+  buildSplineRoad(RAPIER, world, g, [
+    [bdPlazaX + 26, 0.09, bdPlazaZ - 68],
+    [CX - 82, 0.09, pcNorthZ1],
+  ], { width: 12.0, asphaltMat });
+
+  // 27 Green Grass Parcels of Ba Đình Square (East of Lăng Bác!)
+  const grassParcelMat = new THREE.MeshStandardMaterial({ color: 0x228b22, roughness: 0.85 });
+  for (let gx = 0; gx < 3; gx++) {
+    for (let gz = -4; gz <= 4; gz++) {
+      const parcel = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.12, 9.5), grassParcelMat);
+      parcel.position.set(bdPlazaX - 2 + gx * 9.0, 0.07, bdPlazaZ + gz * 11.2);
+      g.add(parcel);
+    }
+  }
+
+  // Stone Flagstaff Pedestal cleanly on the stone ceremonial terrace (NOT overlapping grass!)
+  const flagX = bdPlazaX - 14;
+  const flagPed = new THREE.Mesh(
+    new THREE.BoxGeometry(4.2, 1.2, 4.2),
+    new THREE.MeshStandardMaterial({ color: 0x64748b })
+  );
+  flagPed.position.set(flagX, 0.6, bdPlazaZ);
+  const flagPole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.22, 22, 10),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7 })
+  );
+  flagPole.position.set(flagX, 11.6, bdPlazaZ);
+  const vnFlag = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.4, 3.6),
+    new THREE.MeshBasicMaterial({
+      map: makeSignTexture(['★'], { bg: '#da251d', color: '#ffff00', border: false, fontSize: 115 }),
+      side: THREE.DoubleSide,
+    })
+  );
+  vnFlag.position.set(flagX + 2.7, 20.6, bdPlazaZ);
+  g.add(flagPed, flagPole, vnFlag);
+
+  // Lăng Chủ tịch Hồ Chí Minh on the WEST side (bdPlazaX - 44), FACING EAST (+X)!
+  const langX = bdPlazaX - 44;
+  const graniteDark = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55 });
+  const graniteMid = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5 });
+  const base1 = new THREE.Mesh(new THREE.BoxGeometry(32, 2.4, 42), graniteDark);
+  base1.position.set(langX, 1.2, bdPlazaZ);
+  const colonnade = new THREE.Mesh(new THREE.BoxGeometry(24, 11.5, 32), new THREE.MeshStandardMaterial({ color: 0x7f1d1d }));
+  colonnade.position.set(langX, 8.1, bdPlazaZ);
+  colonnade.castShadow = true;
+  // Granite columns along East front facade
+  for (let cz = -14; cz <= 14; cz += 4) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(1.5, 11.6, 1.5), graniteMid);
+    col.position.set(langX + 12.1, 8.1, bdPlazaZ + cz);
+    g.add(col);
+  }
+  const attic = new THREE.Mesh(new THREE.BoxGeometry(27, 3.2, 35), graniteMid);
+  attic.position.set(langX, 15.4, bdPlazaZ);
+  const langTitle = new THREE.Mesh(
+    new THREE.PlaneGeometry(20, 1.8),
+    new THREE.MeshBasicMaterial({
+      map: makeSignTexture(['CHỦ TỊCH HỒ CHÍ MINH'], { bg: '#64748b', color: '#991b1b', border: false }),
+    })
+  );
+  langTitle.rotation.y = Math.PI / 2; // Facing EAST (+X) across Ba Đình Square!
+  langTitle.position.set(langX + 13.55, 15.4, bdPlazaZ);
+  g.add(base1, colonnade, attic, langTitle);
+  addBoxCollider(RAPIER, world, langX, 8.0, bdPlazaZ, 32, 16, 42);
+}

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mô Phỏng Lái Xe Toyota Vios 1.5E MT — Nha Trang • Đà Lạt • Hà Nội (Web 3D)</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js",
+      "three/addons/": "./vendor/addons/",
+      "@dimforge/rapier3d-compat": "./vendor/rapier.es.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay">
+    <div class="loader-card">
+      <div class="loader-badge">THREE.JS + RAPIER 3D • PBR ENGINE</div>
+      <h1>Toyota Vios 1.5E MT — Việt Nam Open World</h1>
+      <p id="loading-status">Đang khởi tạo động cơ vật lý Rapier3D...</p>
+      <div class="progress-track">
+        <div id="loading-bar" class="progress-fill"></div>
+      </div>
+      <div class="loader-sub">Nha Trang (Tháp Trầm Hương) • Đèo Khánh Lê (Cua tay áo) • Đà Lạt • Hà Nội</div>
+    </div>
+  </div>
+
+  <!-- 3 Real WebGL RenderTarget Rearview Mirrors -->
+  <div id="mirrors-layer">
+    <div class="mirror-housing mirror-left" title="Gương chiếu hậu trái (Camera RenderTarget thật)">
+      <canvas id="mirror-left-canvas" width="280" height="150"></canvas>
+      <span class="mirror-tag">GƯƠNG TRÁI</span>
+    </div>
+    <div class="mirror-housing mirror-center" title="Gương chiếu hậu trong xe (Camera RenderTarget thật)">
+      <canvas id="mirror-center-canvas" width="380" height="118"></canvas>
+      <span class="mirror-tag">GƯƠNG GIỮA</span>
+    </div>
+    <div class="mirror-housing mirror-right" title="Gương chiếu hậu phải (Camera RenderTarget thật)">
+      <canvas id="mirror-right-canvas" width="280" height="150"></canvas>
+      <span class="mirror-tag">GƯƠNG PHẢI</span>
+    </div>
+  </div>
+
+  <!-- Top Bar: Region Info + Quick Teleports + Settings -->
+  <header id="top-hud">
+    <div class="region-pill">
+      <span class="compass-chip" id="hud-compass">BẮC 0°</span>
+      <div>
+        <div id="hud-region-title">TP. NHA TRANG • ĐƯỜNG TRẦN PHÚ</div>
+        <div id="hud-region-sub">Độ cao: +1.2 m • Tốc độ khung hình: <span id="hud-fps">60</span> FPS</div>
+      </div>
+    </div>
+
+    <div class="teleport-bar">
+      <button class="tp-btn" data-tp="nhatrang" title="Dịch chuyển về Tháp Trầm Hương - Nha Trang">1. Nha Trang</button>
+      <button class="tp-btn" data-tp="pass" title="Dịch chuyển tới chân Đèo Khánh Lê QL.27C">2. Đèo Khánh Lê</button>
+      <button class="tp-btn" data-tp="dalat" title="Dịch chuyển lên Hồ Xuân Hương - Đà Lạt">3. Đà Lạt</button>
+      <button class="tp-btn" data-tp="hanoi" title="Dịch chuyển ra Hồ Hoàn Kiếm & Ba Đình - Hà Nội">4. Hà Nội</button>
+    </div>
+
+    <div class="quick-toggles">
+      <select id="time-select" title="Chọn thời gian & ánh sáng">
+        <option value="dawn" selected>🌅 Bình minh (6:30)</option>
+        <option value="noon">☀️ Trưa nắng biển (11:30)</option>
+        <option value="sunset">🌇 Hoàng hôn (17:40)</option>
+        <option value="night">🌙 Đêm phố đèn (20:30)</option>
+      </select>
+      <button id="btn-cam" class="ctrl-btn">🎥 Góc nhìn: Khoang lái (V)</button>
+      <button id="btn-trans" class="ctrl-btn active">⚙️ Số sàn 5MT (M)</button>
+      <button id="btn-autoclutch" class="ctrl-btn">🦶 Hỗ trợ côn: TẮT (U)</button>
+      <button id="btn-mirrors" class="ctrl-btn active">🪞 3 Gương thật</button>
+      <span id="gp-badge" class="ctrl-btn" title="Cắm tay cầm Xbox/PS và bấm 1 nút bất kỳ để kích hoạt">🎮 Tay cầm: Chưa cắm</span>
+      <button id="btn-help" class="ctrl-btn">❓ Phím tắt</button>
+    </div>
+  </header>
+
+  <!-- Center Toast Notification -->
+  <div id="toast-msg" class="toast-hidden">Giữ phím I (hoặc bấm nút Đề Máy) để nổ máy</div>
+
+  <!-- Help Panel -->
+  <aside id="help-panel">
+    <div class="help-header">
+      <strong>HƯỚNG DẪN LÁI XE TOYOTA VIOS 1.5E MT</strong>
+      <button id="btn-close-help" title="Đóng">✕</button>
+    </div>
+    <ul>
+      <li style="color:#38bdf8;font-weight:700;margin-top:2px;">🎮 TAY CẦM (CHUẨN 100% ROBLOX STUDIO):</li>
+      <li><kbd>RT</kbd> Ga • <kbd>LT</kbd> Phanh • <kbd>Cần trái</kbd> Lái • <kbd>L3</kbd> Còi</li>
+      <li><kbd>Cần phải ↓</kbd> Đạp côn (chốt côn mượt) • <kbd>←/→</kbd> Quay đầu (nấc gương 38°/56°) • <kbd>↑</kbd> Ngoái sau</li>
+      <li><kbd>RB</kbd> / <kbd>LB</kbd> Lên số / Về số • <kbd>D-pad ↓</kbd> Phanh tay • <kbd>Giữ D-pad ↑</kbd> Đề / Tắt máy</li>
+      <li><kbd>D-pad ←/→</kbd> Xi-nhan (giữ 0.45s = Khẩn cấp Hazard)</li>
+      <li><kbd>A</kbd> Đổi góc nhìn (giữ 1s: TCS) • <kbd>B</kbd> Đèn pha (giữ 1s: ABS) • <kbd>Giữ X 1s</kbd> Số sàn ↔ Tự động</li>
+      <li><kbd>View/Back</kbd> Ngoái nhìn sau (giữ 1s: Đặt lại xe) • <kbd>R3</kbd> Khóa (tránh bấm nhầm côn)</li>
+      <li style="color:#38bdf8;font-weight:700;margin-top:6px;">⌨️ BÀN PHÍM & CHUỘT:</li>
+      <li><kbd>W/S/A/D</kbd> Ga/Phanh/Lái • <kbd>Shift trái</kbd> Côn • <kbd>E/Q</kbd> Lên/Về số • <kbd>Giữ I</kbd> Đề/Tắt máy</li>
+      <li><kbd>Space</kbd> Phanh tay • <kbd>V</kbd> Góc nhìn • <kbd>M</kbd> 5MT↔AT • <kbd>U</kbd> Hỗ trợ côn • <kbd>Z/C/H/L/G</kbd> Đèn/Còi • <kbd>, / .</kbd> Nhìn hai bên</li>
+    </ul>
+  </aside>
+
+  <!-- Bottom Instrument Cluster (Toyota Vios 1.5E MT) -->
+  <footer id="bottom-cluster">
+    <!-- Pedals: Clutch, Brake, Throttle -->
+    <div class="pedals-card">
+      <div class="pedal-col">
+        <div class="pedal-bar-bg">
+          <div class="bite-zone" title="Vùng điểm bám côn (28% - 68%)"></div>
+          <div id="bar-clutch" class="pedal-fill clutch-fill"></div>
+        </div>
+        <span>CÔN</span>
+      </div>
+      <div class="pedal-col">
+        <div class="pedal-bar-bg">
+          <div id="bar-brake" class="pedal-fill brake-fill"></div>
+        </div>
+        <span>PHANH</span>
+      </div>
+      <div class="pedal-col">
+        <div class="pedal-bar-bg">
+          <div id="bar-gas" class="pedal-fill gas-fill"></div>
+        </div>
+        <span>GA</span>
+      </div>
+    </div>
+
+    <!-- Main Analog + Digital Cluster -->
+    <div class="cluster-main">
+      <canvas id="tacho-canvas" width="170" height="170"></canvas>
+
+      <div class="cluster-center">
+        <div class="turn-row">
+          <span id="ind-left" class="turn-arrow">◄</span>
+          <span id="ind-engine" class="status-chip warn">MÁY TẮT</span>
+          <span id="ind-right" class="turn-arrow">►</span>
+        </div>
+        <div class="gear-box">
+          <span id="hud-gear">N</span>
+          <small id="hud-trans-mode">5MT</small>
+        </div>
+        <div class="speed-readout">
+          <span id="hud-speed">0</span>
+          <small>km/h</small>
+        </div>
+        <div class="warning-lamps">
+          <span id="lamp-park" class="lamp active" title="Phanh tay (Space)">(!) PHANH TAY</span>
+          <span id="lamp-abs" class="lamp ok" title="Chống bó cứng phanh (B)">ABS</span>
+          <span id="lamp-head" class="lamp" title="Đèn pha (L)">≡D</span>
+        </div>
+      </div>
+
+      <!-- Steering Wheel & Ignition Quick Actions -->
+      <div class="cluster-actions">
+        <div class="steer-mini-wrap">
+          <div id="steer-mini-wheel" class="steer-mini-wheel">
+            <div class="spoke"></div>
+          </div>
+          <small id="hud-steer-deg">0° • Lái thật (K)</small>
+        </div>
+        <button id="btn-ignition" class="ignition-btn">⚡ ĐỀ MÁY (I)</button>
+        <button id="btn-handbrake" class="hb-btn active">PHANH TAY (Space)</button>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
