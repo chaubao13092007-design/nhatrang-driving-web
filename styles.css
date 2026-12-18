@@ -92,69 +92,6 @@ body, html {
   color: #64748b;
 }
 
-/* 3 Real RenderTarget Rearview Mirrors */
-#mirrors-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 12;
-  pointer-events: none;
-}
-
-#mirrors-layer.hidden {
-  display: none;
-}
-
-.mirror-housing {
-  position: absolute;
-  background: #0d1117;
-  border: 4px solid #1e242d;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-  overflow: hidden;
-}
-
-.mirror-housing canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform: scaleX(-1); /* Real mirror reflection */
-}
-
-.mirror-center {
-  top: 122px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 290px;
-  height: 84px;
-  border-radius: 14px 14px 20px 20px;
-}
-
-.mirror-left {
-  bottom: 205px;
-  left: 16px;
-  width: 228px;
-  height: 124px;
-  border-radius: 26px 12px 12px 18px;
-}
-
-.mirror-right {
-  bottom: 205px;
-  right: 16px;
-  width: 228px;
-  height: 124px;
-  border-radius: 12px 26px 18px 12px;
-}
-
-.mirror-tag {
-  position: absolute;
-  bottom: 4px;
-  right: 9px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  color: rgba(255, 255, 255, 0.65);
-  text-shadow: 0 1px 3px #000;
-}
-
 /* Top Bar */
 #top-hud {
   position: fixed;
@@ -586,4 +523,30 @@ kbd {
   background: rgba(185, 28, 28, 0.35);
   border-color: #ef4444;
   color: #fca5a5;
+}
+
+/* Giao diện tự lùi lại cho giống đang ngồi lái thật */
+#top-hud,
+#bottom-cluster {
+  transition: opacity 0.6s ease;
+}
+
+/* Không rê chuột vài giây: thanh trên mờ đi (rê chuột lên là hiện lại) */
+body.ui-idle #top-hud {
+  opacity: 0;
+}
+
+body.ui-idle #top-hud:hover {
+  opacity: 1;
+}
+
+/* Ngồi trong xe: đồng hồ thật nằm trên táp-lô, bảng phụ dưới màn hình ẩn (phím N để hiện) */
+body.cockpit-view:not(.hud-forced) #bottom-cluster {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Thông báo nhỏ gọn, không che đường */
+#toast-msg {
+  max-width: min(560px, 80vw);
 }

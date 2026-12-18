@@ -1,73 +1,144 @@
 import * as THREE from 'three';
 
-// Exact Toyota Vios 1.5E MT (2NR-FE 1.5L + C50 5-Speed Manual) parameters ported from Vios.lua & Config.lua
+// Toyota Vios 1.5E MT (2NR-FE 1.5L + 5-speed manual, FWD).
+// [SỬA 2026-12-17] Thông số chỉnh lại cho giống xe thật: trọng tâm thấp và lệch trước 61/39,
+// lốp Magic Formula có giảm bám theo tải, côn/chết máy theo mô-men thật, phanh ABS từng bánh.
 export const VIOS_CONFIG = {
-  mass: 1110,
+  // [SỬA 2026-12-17 lần 2] Số liệu lấy theo 3 file bản Roblox (Config.lua, Vios.lua, CarPhysics.lua)
+  // trên máy bạn; chỗ nào số Roblox lệch xe Vios thật thì giữ số thật và ghi chú "GIỮ SỐ THẬT".
+  mass: 1150, // [SỬA vòng kiểm tra 3] kg, xe + tài xế: Vios E MT nặng 1075–1090 kg không tải + người lái ~70 kg (Roblox 1110)
   wheelbase: 2.55,
   trackFront: 1.475,
   trackRear: 1.46,
   wheelRadius: 0.30,
   wheelInertia: 0.85,
   frontWeight: 0.61,
+  comHeight: 0.54, // trọng tâm cao 0,54 m so với mặt đường (sedan hạng B)
+  inertiaPitch: 1700, // kg·m² chúi đầu (tăng theo khối lượng mới)
+  inertiaYaw: 1850, // kg·m² xoay thân (≈ khối lượng × a × b của xe 1150 kg)
+  inertiaRoll: 445, // kg·m² nghiêng thân (tăng theo khối lượng mới)
 
-  // Suspension (1.26 Hz front / 1.39 Hz rear sedan ride)
-  restLength: 0.38,
-  maxJounce: 0.09,
+  // Hệ thống treo (lò xo, giảm chấn, cao su chặn, thanh cân bằng theo bản Roblox)
+  restLength: 0.38, // giữ 0,38 vì mô hình 3D bản web đặt bánh theo số này (Roblox 0,40 là theo mô hình Roblox)
+  restLengthFront: 0.421, // [MỚI vòng kiểm tra 5] cầu trước gánh 61% nên lò xo trước nén nhiều hơn: cho chân trước dài hơn 4,1 cm để xe đứng yên nằm ngang (trước chúi đầu 1,1°)
   springKFront: 21000,
   springKRear: 17000,
-  damperBumpFront: 1550,
-  damperReboundFront: 2150,
-  damperBumpRear: 1300,
-  damperReboundRear: 1800,
-  antiRollFront: 4200,
-  antiRollRear: 1600,
+  damperBumpFront: 1500, // [SỬA] theo Roblox
+  damperReboundFront: 2100,
+  damperBumpRear: 1250,
+  damperReboundRear: 1750,
+  damperKneeVel: 0.24, // [MỚI] giảm chấn "digressive": nén nhanh quá 0,24 m/s thì cứng thêm ít hơn (êm qua ổ gà)
+  highSpeedDamperRatio: 0.32,
+  reboundKneeVel: 0.4, // [MỚI vòng kiểm tra 3] chiều trả cũng có van xả khi bánh duỗi nhanh (qua hết gờ bánh rơi xuống nhanh hơn, thân xe không bị 'hẫng')
+  reboundHighRatio: 0.5,
+  bumpStopJounce: 0.07, // [SỬA vòng kiểm tra 3] nén quá 7 cm so với lúc đứng yên mới chạm cao su chặn (McPherson Vios còn ~7–8 cm hành trình nén)
+  bumpStopJounceRear: 0.085, // dầm xoắn sau còn nhiều hành trình nén hơn (~8–9 cm)
+  bumpStopLinear: 20000, // [SỬA vòng kiểm tra 3] cao su chặn bằng xốp PU: lúc đầu mềm rồi cứng dần
+  bumpStopK: 3000000,
+  bumpStopDamper: 1000,
+  bumpStopReturn: 0.3, // GIỮ SỐ THẬT: cao su chặn khi bung ra chỉ trả 30% lực (Roblox trả 100%)
+  // [MỚI vòng kiểm tra 3] Khối lượng bánh + moay-ơ + phanh (không treo) và độ đàn hồi đứng của lốp:
+  // qua gờ, lốp bẹp xuống và bánh nảy lên trước, thân xe chỉ nhận lực qua lò xo + giảm chấn nên êm hơn nhiều.
+  unsprungMass: 35, // kg mỗi bánh (lốp 185/60R15 + vành thép + phanh + nửa cánh tay đòn)
+  tyreVertK: 200000, // N/m độ cứng đứng của lốp 185/60R15 bơm 2,3 bar
+  tyreVertC: 1200, // N·s/m giảm chấn trong thành lốp
+  contactOffsets: [-0.2, -0.15, -0.1, -0.05, 0, 0.05, 0.1, 0.15, 0.2], // m, dò mặt đường ở 9 điểm dọc vòng bánh
+  tyreEnvelopeLen: 0.32, // m, lốp 'ôm' mấp mô ngắn hơn ~2 lần chiều dài vết tiếp xúc (gờ vuông được làm tròn như lốp thật)
+  tyreMaxDefl: 0.07, // m, lốp bẹp tối đa ~7 cm trước khi vành chạm (gờ cao hơn thì vành đẩy bánh lên như bánh cứng)
+  antiRollFront: 7000, // [SỬA vòng kiểm tra 3] 4200 → 7000: lốp có độ nhún nên thân nghiêng thêm, tăng thanh cân bằng để giữ ~5,7 °/g
+  antiRollRear: 2600, // [SỬA vòng kiểm tra 3] 1600 → 2600
+  rollCenterFront: 0.09, // [SỬA] tâm nghiêng McPherson trước, theo Roblox
+  rollCenterRear: 0.14, // [SỬA] tâm nghiêng dầm xoắn sau, theo Roblox
+  antiDive: 0.15, // [MỚI] hình học treo chống chúi đầu khi phanh
+  antiSquat: 0.10,
+  staticCamberFront: -0.8, // [MỚI] độ chụm bánh (camber) và mất bám khi thân xe nghiêng
+  staticCamberRear: -1.2,
+  camberGainFront: -3.8,
+  camberGainRear: -5.5,
+  camberGripLoss: 0.018,
 
-  // Tires (185/60R15 eco touring)
-  grip: 1.02,
+  // Lốp 185/60R15 (Magic Formula, gộp trượt dọc + ngang)
+  grip: 0.92, // [SỬA vòng kiểm tra 4] 0.95 → 0.92: lốp xe phổ thông (185/60R15) cua tối đa ~0,8–0,85 g, phanh 100–0 ~42 m như Vios đo thật
   gripFront: 1.0,
-  gripRear: 1.08,
-  peakSlipRatio: 0.12,
-  peakSlipAngleDegFront: 9.0,
-  peakSlipAngleDegRear: 8.0,
+  gripRear: 1.12, // [SỬA vòng kiểm tra 1] 1.06 → 1.12: xe hơi thiếu lái nhẹ như xe cầu trước thật (độ thiếu lái 1,5–4 °/g)
+  loadSensitivity: 0.11, // [SỬA] bám giảm theo (tải / tải tĩnh)^-0,11 như Roblox
+  lowSpeedRef: 2.0,
+  peakSlipRatio: 0.12, // [SỬA] theo Roblox
+  peakSlipAngleDegFront: 8.4, // [SỬA vòng kiểm tra 3] 9.2 → 8.4: lốp ăn lái nhanh hơn chút, đánh lái gấp xe không 'vọt' quá đà
+  peakSlipAngleDegRear: 5.8, // [SỬA vòng kiểm tra 3] 7.0 → 5.8 (giữ độ thiếu lái ~2 °/g, đuôi xe 'đầm' hơn khi đánh lái gấp); [SỬA vòng kiểm tra 1] 8.0 → 7.0: lốp sau 'cứng' hơn lốp trước, trước đây độ thiếu lái chỉ 1,2 °/g
+  corneringLoadExp: 0.35, // [MỚI] bánh chịu tải nặng đạt bám đỉnh ở góc trượt lớn hơn -> đầu xe ì như sedan cầu trước
+  tyreRelaxLength: 0.35, // [SỬA vòng kiểm tra 3] 0.6 → 0.35: thành lốp cần lăn ~0,35 m mới sinh đủ lực ngang (lốp trễ một chút khi đánh lái)
+  gripLongFactor: 1.01, // [SỬA vòng kiểm tra 4] 1.08 → 1.01: lốp xe phổ thông bám dọc gần bằng bám ngang (trước phanh 38 m, Vios đo thật 43 m)
+  shapeLong: 1.35, // [SỬA vòng kiểm tra 1] Roblox 1.5 làm lốp mất bám quá nhiều khi quay trơn (còn ~71%), nhả côn gấp bánh quay trơn 2 s.
+  // 1.35: khi trượt hẳn lốp còn ~85% độ bám tốt nhất (lốp thật trên đường khô 80–90%); bánh quay trơn ~0,8 s.
+  shapeLat: 1.41, // [SỬA] TireFalloffLat của Roblox
+  slideGripMin: 0.86, // [SỬA vòng kiểm tra 4] 0.82 → 0.86 (không ABS dài hơn có ABS ~23%); [MỚI vòng kiểm tra 3] lốp trượt hẳn (bánh bó cứng khi phanh không ABS) còn ~75% độ bám tốt nhất như lốp thật,
+  // trước đây còn ~89% nên phanh bó bánh chỉ dài hơn có ABS 6% (xe thật 15–25%)
 
-  // Engine 2NR-FE 1.5L (107 hp @ 6000, 140 Nm @ 4200)
-  engineInertia: 0.125,
+  // Máy 2NR-FE 1.5L (107 mã lực @ 6000, 140 Nm @ 4200)
+  engineInertia: 0.125, // [SỬA] theo Roblox
   idleRPM: 800,
-  stallRPM: 420,
+  stallRPM: 430, // [SỬA] theo Roblox
   redlineRPM: 6300,
-  frictionBase: 11,
+  frictionBase: 11, // [SỬA] theo Roblox
   frictionPerRPM: 0.0065,
-  idleGain: 0.58,
-  idleTorqueMax: 88,
+  closedThrottlePump: 3, // [MỚI vòng kiểm tra 4, SỬA vòng 5: 8 → 3] N·m cản thêm mỗi 1000 v/p trên pumpStartRPM khi nhả hết ga: phanh động cơ số 3 ở 80 km/h ~0,09 g, số N 6300 → 1000 v/p ~2 s
+  pumpStartRPM: 1000, // [SỬA vòng kiểm tra 5] 1500 → 1000
+  idleGain: 0.9, // [SỬA vòng kiểm tra 2] 0.55 → 0.9: bộ giữ ga cầm chừng (ECU) phản ứng mạnh hơn khi máy bị kéo tụt vòng tua
+  idleTorqueMax: 110, // [SỬA vòng kiểm tra 2] 84 → 110: nhả côn từ từ không ga ở số 1 / số lùi thì xe bò đi như xe thật, không chết máy
+  engineOffDrag: 40, // GIỮ SỐ THẬT: máy tắt mà cài số thì nén xi-lanh giữ xe trên dốc (Roblox chỉ lấy 2 lần ma sát)
   throttleExp: 0.65,
+  // [MỚI vòng kiểm tra 2] Kiểm soát lực kéo (TRC) và Hỗ trợ khởi hành ngang dốc (HAC): Vios E 1.5 MT đời 2023–2024
+  // có cả hai (bảng thông số bonbanh.com). TRC bật sẵn khi nổ máy như xe thật, phím T để tắt/bật.
+  // [MỚI vòng kiểm tra 3] Cân bằng điện tử VSC: thân xe xoay nhanh hơn tay lái yêu cầu (văng đuôi) thì phanh bánh trước phía ngoài,
+  // xoay chậm hơn nhiều (trượt đầu) thì phanh bánh sau phía trong và giảm ga. Bật/tắt chung với TRC (phím T).
+  vscDeadband: 0.05, // rad/s, sai lệch tốc độ xoay nhỏ hơn mức này thì không can thiệp (lái bình thường không bị phanh)
+  vscGainOver: 9000, // N phanh mỗi rad/s sai lệch khi văng đuôi
+  vscGainUnder: 5000, // N phanh mỗi rad/s sai lệch khi trượt đầu
+  vscMaxBrake: 3500, // N lực phanh tối đa VSC bóp vào một bánh
+  vscUndersteerK: 0.0036, // rad/(m/s²) ≈ 2 °/g: độ thiếu lái vốn có của xe, để VSC không 'cãi' lúc cua bình thường
+  vscMinSpeed: 4.2, // m/s (~15 km/h): chậm hơn thì VSC nghỉ
+  trcSlipOn: 1.25, // TRC can thiệp khi bánh trước quay trơn quá 1,25 lần điểm bám tốt nhất
+  trcBrakeForce: 1800, // N, lực phanh tối đa TRC bóp vào bánh trước đang quay trơn
+  hacGrade: 0.03, // HAC chỉ giữ xe khi dốc từ 3% trở lên
+  hacHoldTime: 2.0, // giây, HAC giữ phanh tối đa 2 giây sau khi nhả chân phanh (catalogue Toyota)
+  throttleResponse: 14, // [MỚI] bướm ga điện tử phản ứng sau ~0,07 s như Roblox
   torqueCurve: [
-    [1000, 98],
+    [1000, 98], // [SỬA] theo Roblox
     [2000, 120],
     [3000, 130],
     [4200, 140],
     [5000, 137],
-    [6000, 124],
-    [6300, 114],
+    [6000, 127], // GIỮ SỐ THẬT: Roblox 124 Nm chỉ ra ~104 mã lực, xe thật 107 mã lực @ 6000
+    [6300, 118], // GIỮ SỐ THẬT: Roblox 114 Nm
   ],
 
-  // C50 5-Speed Manual Gearbox (FWD)
-  gears: [3.545, 1.913, 1.310, 1.027, 0.850],
+  // Hộp số sàn 5 cấp (cầu trước, vi sai thường)
+  gears: [3.545, 1.913, 1.310, 0.969, 0.815], // [SỬA vòng kiểm tra 1] số 4, 5 theo thông số Toyota (trước 1.027 / 0.850)
   reverseRatio: 3.214,
   finalDrive: 4.294,
   drivetrainEff: 0.91,
   clutchMaxTorque: 260,
+  clutchExp: 2, // [SỬA] lực côn = tối đa × e² như Roblox (lần trước e^1,6)
   clutchBiteEnd: 0.68,
   clutchBiteStart: 0.28,
   clutchShiftMin: 0.78,
+  torqueConverterK: 215, // chỉ dùng khi chọn hộp số tự động
 
-  // Brakes & Aero & Steering
-  brakeForce: 16500,
-  brakeBias: 0.64,
-  handbrakeForce: 5800,
-  dragCoef: 0.40,
-  rollingResistance: 0.011,
+  // Phanh, gió, lái
+  brakeForce: 16000, // [SỬA] theo Roblox
+  brakeBias: 0.64, // [SỬA] theo Roblox (có EBD chia lại phanh sau)
+  ebd: true, // [MỚI] bánh sau càng nhẹ tải càng bớt phanh
+  absSlipThreshold: 1.12, // [MỚI] ABS nhả khi bánh trượt quá 1,12 lần điểm bám tốt nhất (như Roblox)
+  handbrakeForce: 5500, // [SỬA] theo Roblox
+  absMinSpeed: 1.2, // [SỬA] m/s, dưới tốc độ này ABS nghỉ (Roblox 1,2)
+  dragCoef: 0.40, // [SỬA] theo Roblox
+  rollingResistance: 0.011, // [SỬA] theo Roblox
+  rollingResistanceSpeed: 0.45, // [SỬA] cản lăn × (1 + 0,45·(v / 100 km/h)²) như Roblox
   maxSteerDeg: 34.5,
-  steeringRatio: 16.0,
+  steeringRatio: 16.5, // [SỬA] theo Roblox (vô lăng trong xe quay theo tỉ số này)
+  steerComplianceDegPerKN: 0.2, // [MỚI] lực ngang ép bánh trước làm bánh quay ít hơn vô lăng một chút
+  steerLagS: 0.06, // [MỚI] bánh xe theo vô lăng trễ ~0,06 s (trục lái, trợ lực điện)
 };
 
 function clamp(v, a, b) {
@@ -86,6 +157,13 @@ function sampleCurve(curve, x) {
   return curve[curve.length - 1][1];
 }
 
+// [MỚI] giảm chấn digressive (Roblox): dưới "knee" tỉ lệ thuận, trên đó chỉ tăng thêm hiRatio phần
+function digressive(v, kLow, knee, hiRatio) {
+  const av = Math.abs(v);
+  if (av <= knee) return v * kLow;
+  return Math.sign(v) * (knee * kLow + (av - knee) * kLow * hiRatio);
+}
+
 function ackermann(steerRad, isLeft, wb, track) {
   const s = Math.abs(steerRad);
   if (s < 1e-4) return 0;
@@ -96,6 +174,47 @@ function ackermann(steerRad, isLeft, wb, track) {
   const isInner = (steerRad > 0 && isLeft) || (steerRad < 0 && !isLeft);
   const raw = isInner ? inner : outer;
   return Math.sign(steerRad) * (s + (raw - s) * 0.85);
+}
+
+
+// [SỬA] Tách các mặt vải be (trần, cột kính, tấm che nắng) của khoang lái sang vật liệu vải riêng.
+// Vải nằm ở ô màu be của ảnh atlas (u ≈ 0,8125, v ≈ 0,1875).
+function splitCabinFabric(mesh, baseMat) {
+  const g = mesh.geometry;
+  const uv = g.attributes.uv;
+  if (!uv) return;
+  const idx = g.index ? Array.from(g.index.array) : [...Array(g.attributes.position.count).keys()];
+  const rest = [], fabric = [];
+  for (let i = 0; i < idx.length; i += 3) {
+    let u = 0, v = 0;
+    for (let k = 0; k < 3; k++) { u += uv.getX(idx[i + k]); v += uv.getY(idx[i + k]); }
+    u /= 3; v /= 3;
+    (Math.abs(u - 0.8125) < 0.012 && Math.abs(v - 0.1875) < 0.012 ? fabric : rest).push(idx[i], idx[i + 1], idx[i + 2]);
+  }
+  if (!fabric.length) return;
+  const ng = g.clone();
+  ng.setIndex([...rest, ...fabric]);
+  ng.clearGroups();
+  ng.addGroup(0, rest.length, 0);
+  ng.addGroup(rest.length, fabric.length, 1);
+  mesh.geometry = ng;
+  const fab = new THREE.MeshStandardMaterial({
+    map: baseMat.map,
+    color: new THREE.Color(0.66, 0.66, 0.66),
+    roughness: 0.97,
+    metalness: 0,
+    envMapIntensity: 0.15,
+    side: THREE.DoubleSide,
+  });
+  fab.name = 'Vios_CabinFabric';
+  fab.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <aomap_fragment>',
+      '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.45;\n\treflectedLight.indirectSpecular *= 0.2;'
+    );
+  };
+  fab.customProgramCacheKey = () => 'vios-cabin-fabric';
+  mesh.material = [baseMat, fab];
 }
 
 export class ViosVehicle {
@@ -120,15 +239,33 @@ export class ViosVehicle {
     this.comHeightOffset = 0.52;
     const rbDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(-45.5, 1.2, 11.2)
-      .setLinearDamping(0.05)
-      .setAngularDamping(0.35)
+      // [SỬA] Bỏ "giảm chấn ảo" của Rapier: trước đây nó như một lực cản vô hình ~1400 N ở 90 km/h
+      // (xe không lên nổi tốc độ). Lực cản giờ chỉ còn gió + lăn bánh như xe thật.
+      .setLinearDamping(0.0)
+      .setAngularDamping(0.02)
       .setCanSleep(false);
     this.body = world.createRigidBody(rbDesc);
 
     // Upper chassis collider (raised slightly above wheels so suspension rays touch ground cleanly)
+    // [SỬA] Trọng tâm đặt đúng chỗ của xe thật: cao 0,54 m, lệch về trước để cầu trước gánh 61%.
+    // Trước đây khối lượng nằm giữa hộp va chạm (cao ~0,74 m, chia 50/50) nên xe chúi và tự trôi.
+    const restAtCom = this.C.restLengthFront * this.C.frontWeight + this.C.restLength * (1 - this.C.frontWeight); // [vòng 5] chân trước dài hơn
+    const groundLocalY = 0.04 - restAtCom + 0.14 - this.C.wheelRadius; // ≈ -0.52
+    const comLocal = {
+      x: 0,
+      // [SỬA vòng kiểm tra 1] Rapier tính trọng tâm theo tâm hộp va chạm (hộp đặt cao hơn thân 0,22 m),
+      // nên phải trừ 0,22 m. Trước đây trọng tâm thực tế nằm ở ~0,76 m thay vì 0,54 m → xe nghiêng quá nhiều.
+      y: groundLocalY + this.C.comHeight - 0.22,
+      z: -this.C.wheelbase * 0.5 + (1 - this.C.frontWeight) * this.C.wheelbase,
+    };
     const colDesc = RAPIER.ColliderDesc.cuboid(0.83, 0.44, 2.08)
-      .setTranslation(0, 0.22, 0)
-      .setMass(this.C.mass)
+      .setTranslation(0, 0.22, 0) // hộp va chạm cao hơn 0,22 m (trọng tâm phía trên đã trừ khoảng này)
+      .setMassProperties(
+        this.C.mass,
+        comLocal,
+        { x: this.C.inertiaPitch, y: this.C.inertiaYaw, z: this.C.inertiaRoll },
+        { x: 0, y: 0, z: 0, w: 1 }
+      )
       .setFriction(0.35)
       .setRestitution(0.08);
     this.chassisCollider = world.createCollider(colDesc, this.body);
@@ -147,18 +284,31 @@ export class ViosVehicle {
     this.wheels = defs.map((d) => {
       const staticLoad = this.C.mass * 9.81 * (d.front ? this.C.frontWeight : 1 - this.C.frontWeight) * 0.5;
       const k = d.front ? this.C.springKFront : this.C.springKRear;
-      const staticComp = clamp(staticLoad / k, 0.03, this.C.restLength * 0.7);
+      const rest = d.front ? this.C.restLengthFront : this.C.restLength; // [MỚI vòng kiểm tra 5]
+      // [SỬA vòng kiểm tra 3] lò xo chỉ gánh phần thân (tải bánh trừ khối lượng không treo); lốp bẹp thêm tải/độ cứng lốp
+      const staticComp = clamp((staticLoad - this.C.unsprungMass * 9.81) / k, 0.03, rest * 0.7);
+      const tyreDefl0 = staticLoad / this.C.tyreVertK;
       const steerNode = new THREE.Group();
       const spinNode = new THREE.Group();
-      steerNode.position.set(d.mount.x, mountY - (this.C.restLength - staticComp), d.mount.z);
+      steerNode.position.set(d.mount.x, mountY - (rest - staticComp), d.mount.z);
       steerNode.add(spinNode);
       this.carGroup.add(steerNode);
       return {
         ...d,
         springK: k,
+        rest,
         damperBump: d.front ? this.C.damperBumpFront : this.C.damperBumpRear,
         damperRebound: d.front ? this.C.damperReboundFront : this.C.damperReboundRear,
         staticComp,
+        tyreDefl0,
+        hub: staticComp, // [MỚI vòng kiểm tra 3] độ nén giảm xóc theo vị trí bánh thật (có quán tính riêng)
+        hubVel: 0,
+        cgLast: null,
+        staticLoad, // [MỚI] tải đứng yên của bánh (dùng cho bám theo tải và EBD)
+        compVel: 0,
+        tanA: 0,
+        camberGrip: 1,
+        lastFy: 0,
         comp: staticComp,
         lastComp: staticComp,
         grounded: false,
@@ -192,8 +342,16 @@ export class ViosVehicle {
     this.speedMS = 0;
     this.abs = true;
     this.absActive = false;
-    this.tcs = false;
+    this.tcs = true; // [SỬA vòng kiểm tra 2] xe thật bật TRC sẵn mỗi khi nổ máy
     this.tcsActive = false;
+    this.trcCut = 1; // phần ga TRC cho phép (1 = không cắt)
+    this.hacArmed = false;
+    this.hacActive = false;
+    this.hacTimer = 0;
+    this.lastDriveForce = 0;
+    this.vscActive = false;
+    this.vscBrake = [0, 0, 0, 0];
+    this.vscCut = 1;
     this.tireSlip = 0;
 
     this.ignitionHeldTime = 0;
@@ -218,6 +376,7 @@ export class ViosVehicle {
     modelWrap.rotation.y = Math.PI;
     modelWrap.position.y = -this.comHeightOffset;
     this.carGroup.add(modelWrap);
+    this.modelWrap = modelWrap; // [MỚI] gương thật và đồng hồ táp-lô gắn vào đây
 
     const wheelMeshes = {};
     let steerMesh = null;
@@ -267,6 +426,32 @@ export class ViosVehicle {
           obj.material = src.clone();
           if (obj.material.envMapIntensity !== undefined) obj.material.envMapIntensity = 1.0;
         }
+      }
+
+      // [MỚI] Kính cửa sổ và kính đèn không chặn nắng: nắng chiếu qua kính vào khoang lái như xe thật
+      // (trước đây kính đổ bóng như tấm tôn nên khoang lái chỉ còn ánh sáng trời đều đều, trông bệt và sáng trắng).
+      if (obj.name === 'Vios_Glass' || obj.name === 'Vios_LightGlass') obj.castShadow = false;
+
+      // [MỚI] Khoang lái bị mui, cột, cửa che bớt ánh sáng trời: giảm phần ánh sáng gián tiếp (trời, môi trường)
+      // trên nội thất còn ~40%. Nắng chiếu thẳng qua kính vẫn sáng đủ. Cột A màu be hết bị trắng bệch.
+      if (obj.name.includes('Interior') || obj.name === 'Vios_SteeringWheel') {
+        const m = obj.material;
+        if (m && m.isMeshStandardMaterial) {
+          m.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              '#include <aomap_fragment>',
+              '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.4;\n\treflectedLight.indirectSpecular *= 0.3;'
+            );
+          };
+          m.customProgramCacheKey = () => 'vios-cabin-occlusion';
+          if (m.envMapIntensity !== undefined) m.envMapIntensity = 0.6;
+          // [SỬA] Nhựa nội thất trước đây bóng như kính (độ nhám 0,26) → nhựa mờ như xe thật
+          m.roughness = 0.68;
+          m.metalness = 0;
+        }
+        // [SỬA] Trần xe, cột kính (cột A) và nỉ màu be: tách ra vật liệu vải mờ, tối hơn, không phản chiếu trời.
+        // Trước đây cột A trái hiện thành một mảng trắng to vì vải be dùng chung vật liệu bóng với nhựa.
+        if (obj.name === 'Vios_Interior_Cabin' && m && m.isMeshStandardMaterial) splitCabinFabric(obj, m);
       }
 
       if (obj.name.startsWith('Vios_Wheel_')) {
@@ -353,15 +538,34 @@ export class ViosVehicle {
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawRad);
     this.body.resetForces(true);
     this.body.resetTorques(true);
-    this.body.setTranslation({ x, y, z }, true);
+    // [MỚI] Đặt xe đúng độ cao đứng yên trên mặt đường bên dưới (dò tia xuống tối đa 6 m), thay vì thả rơi
+    // 0,4–1,2 m: giảm chấn kiểu Roblox êm hơn khi bị dập mạnh nên rơi từ cao xe sẽ nảy và trôi vài mét.
+    let yUse = y;
+    const rideH = this.wheels.reduce((a, w) => a + (this.C.wheelRadius + w.rest - w.staticComp - w.tyreDefl0 - w.mount.y), 0) / this.wheels.length;
+    if (typeof this.world.updateSceneQueries === 'function') this.world.updateSceneQueries(); // mặt đất mới tạo cũng dò được
+    const hit = this.world.castRay(new this.RAPIER.Ray({ x, y: y + 0.5, z }, { x: 0, y: -1, z: 0 }), 6.5, true, undefined, undefined, this.chassisCollider, this.body);
+    if (hit) yUse = Math.max(y + 0.5 - hit.timeOfImpact + rideH + 0.01, y - 6);
+    this.body.setTranslation({ x, y: yUse, z }, true);
     this.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     for (const w of this.wheels) {
       w.omega = 0;
+      w.absP = 1;
+      w.kappa = 0;
+      w.anchor = null;
       w.comp = w.staticComp;
       w.lastComp = w.staticComp;
+      w.compVel = 0; // [MỚI]
+      w.hub = w.staticComp;
+      w.hubVel = 0;
+      w.cgLast = null;
+      w.tanA = 0;
+      w.lastFy = 0;
     }
+    this.steerCompliance = 0; // [MỚI]
+    this.prevLinVel = null;
+    this.rackAngle = 0;
     this.speedMS = 0;
     if (this.transmission === 'Manual') this.gear = 0;
     this.syncVisuals(0);
@@ -431,6 +635,17 @@ export class ViosVehicle {
         }
         this.gear = -1;
       } else if (this.gear > -1) {
+        // [MỚI vòng kiểm tra 1] Chặn về số quá thấp: nếu về số mà máy sẽ quay quá 7100 v/p (vạch đỏ + 800) thì
+        // không cho vào số đó. Cần số chỉ dừng ở N (như cần số thật: rút khỏi số đang chạy nhưng không đẩy vào được số thấp).
+        if (this.gear >= 2) {
+          const newRpm = (Math.abs(this.speedMS) / this.C.wheelRadius) * this.C.gears[this.gear - 2] * this.C.finalDrive * 60 / (Math.PI * 2);
+          if (newRpm > this.C.redlineRPM + 800) {
+            const target = this.gear - 1;
+            this.gear = 0;
+            this.say(`⚠️ Số thấp quá! Về số ${target} lúc này máy sẽ vọt lên ${Math.round(newRpm / 100) * 100} v/p, nên cần số dừng ở N`);
+            return true;
+          }
+        }
         this.gear--;
       }
       return true;
@@ -451,6 +666,7 @@ export class ViosVehicle {
 
   updateIgnition(dt, held) {
     if (held) {
+      this.crankTimer = 0; // giữ phím đề thì bỏ lệnh đề của nút bấm
       this.ignitionHeldTime += dt;
       if (!this.engineOn && !this.ignitionUsed) {
         const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
@@ -488,7 +704,9 @@ export class ViosVehicle {
         this.say('Đã tắt máy.');
       }
     } else {
-      this.cranking = false;
+      // [SỬA] Chỉ tắt trạng thái đề khi KHÔNG có lệnh đề từ nút "ĐỀ MÁY" đang chạy
+      // (trước đây dòng này xoá cranking mỗi bước nên nút ĐỀ MÁY không bao giờ nổ máy).
+      if (!(this.crankTimer > 0)) this.cranking = false;
       this.ignitionHeldTime = 0;
       this.ignitionUsed = false;
     }
@@ -517,15 +735,35 @@ export class ViosVehicle {
     this.say('Đang đề máy...');
   }
 
+  // [SỬA 2026-12-17] Viết lại toàn bộ vòng vật lý cho giống xe thật:
+  //  - lực lốp Magic Formula (dọc + ngang gộp chung), bám giảm dần khi bánh chịu tải nặng
+  //  - bánh xe tính "ẩn" (implicit) nên không rung lắc ở 120 Hz, phanh khoá bánh kiểu ma sát thật
+  //  - côn: khi đủ lực thì khoá cứng máy với bánh, thiếu lực thì trượt -> nhả côn nhanh không ga sẽ chết máy
+  //  - máy: ga-lăng-ti tự giữ 800 v/p, phanh động cơ khi nhả ga, tắt máy mà cài số thì xe bị giữ lại
+  //  - ABS từng bánh nhả/đạp ~10 lần mỗi giây, nghỉ dưới ~6 km/h
+  //  - lực mặt đường đẩy theo pháp tuyến mặt đường -> xe số N trên đường bằng đứng yên, không tự trôi
   step(dt, controls) {
     // IMPORTANT: Clear persistent Rapier force/torque accumulators from previous step!
     this.body.resetForces(true);
     this.body.resetTorques(true);
 
     const C = this.C;
-    this.throttle = clamp(controls.throttle, 0, 1);
+    // [SỬA] bướm ga điện tử: ga thật đuổi theo chân ga trong ~0,07 s (Roblox ThrottleResponse)
+    if (this.throttleSmooth === undefined) this.throttleSmooth = 0;
+    this.throttleSmooth += (clamp(controls.throttle, 0, 1) - this.throttleSmooth) * Math.min(1, dt * C.throttleResponse);
+    this.throttle = this.throttleSmooth;
     this.brakePedal = clamp(controls.brake, 0, 1);
-    this.steerAngle = clamp(controls.steerAngle, -THREE.MathUtils.degToRad(C.maxSteerDeg), THREE.MathUtils.degToRad(C.maxSteerDeg));
+    const hardMax = THREE.MathUtils.degToRad(C.maxSteerDeg);
+    this.steerAngle = clamp(controls.steerAngle, -hardMax, hardMax); // góc tài xế đánh (vô lăng trong xe)
+    // [MỚI] Đàn hồi hệ lái + độ trễ hệ lái (như Roblox): lực ngang ở bánh trước làm bánh quay ít hơn vô lăng,
+    // và bánh đi theo vô lăng trễ ~0,06 s. Góc trái dương, lực ngang sang phải dương -> cộng lực vào góc là giảm góc.
+    if (this.steerCompliance === undefined) this.steerCompliance = 0;
+    const fyFront = (this.wheels[0].lastFy || 0) + (this.wheels[1].lastFy || 0);
+    const complTarget = THREE.MathUtils.degToRad((C.steerComplianceDegPerKN * fyFront) / 1000);
+    this.steerCompliance += (complTarget - this.steerCompliance) * clamp(dt * 25, 0, 1);
+    const effSteer = clamp(this.steerAngle + this.steerCompliance, -hardMax, hardMax);
+    if (this.rackAngle === undefined) this.rackAngle = effSteer;
+    this.rackAngle += (effSteer - this.rackAngle) * clamp(dt / C.steerLagS, 0, 1);
     this.horn = !!controls.horn;
 
     // Auto-clutch assist option for smooth keyboard driving if toggled
@@ -535,7 +773,7 @@ export class ViosVehicle {
           this.clutchPedal = 0;
         } else {
           const targetBite = this.throttle > 0.05
-            ? clamp(1.0 - (this.rpm - 950) / 850, 0, 0.72)
+            ? clamp(1.0 - (this.rpm - 1100) / 900, 0, 0.72)
             : (Math.abs(this.speedMS) < 2.2 ? 1.0 : 0.0);
           this.clutchPedal += (targetBite - this.clutchPedal) * Math.min(1, dt * 10);
         }
@@ -551,11 +789,16 @@ export class ViosVehicle {
       this.updateIgnition(dt, !!controls.ignitionHeld);
     }
 
-    // TCS throttle trim when drive wheels spin excessively
+    // [SỬA vòng kiểm tra 2] TRC kiểu Toyota: bánh trước quay trơn quá điểm bám → giảm mô-men máy thật nhanh,
+    // bánh bám lại → trả ga từ từ. (Bản cũ chỉ nhân ga 0,4 khi trượt gấp 2,2 lần, lại tắt sẵn.)
     this.tcsActive = false;
-    if (this.tcs && this.tireSlip > 0.32 && this.throttle > 0.2) {
-      this.throttle *= 0.45;
+    const driveSlip = Math.max(Math.abs(this.wheels[0].kappa || 0), Math.abs(this.wheels[1].kappa || 0));
+    const trcOn = C.peakSlipRatio * C.trcSlipOn;
+    if (this.tcs && this.engineOn && driveSlip > trcOn && this.throttle > 0.05 && this.brakePedal < 0.1) {
+      this.trcCut = Math.max(0.1, this.trcCut - dt * 6 * (Math.min(1, (driveSlip - trcOn) / C.peakSlipRatio) + 0.3));
       this.tcsActive = true;
+    } else {
+      this.trcCut = this.tcs ? Math.min(1, this.trcCut + dt * 3) : 1;
     }
 
     // Starter cranking (from UI button click)
@@ -572,263 +815,498 @@ export class ViosVehicle {
       }
     }
 
-    // Read chassis pose & velocities from Rapier
+    // Read chassis pose & velocities from Rapier (linvel is the velocity of the centre of mass)
     const t = this.body.translation();
     const r = this.body.rotation();
     const lv = this.body.linvel();
     const av = this.body.angvel();
+    const cm = this.body.worldCom();
 
     const q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
     const pos = new THREE.Vector3(t.x, t.y, t.z);
+    const com = new THREE.Vector3(cm.x, cm.y, cm.z);
     const linVel = new THREE.Vector3(lv.x, lv.y, lv.z);
     const angVel = new THREE.Vector3(av.x, av.y, av.z);
 
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
     const down = up.clone().negate();
+    const rightV = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
 
     this.speedMS = linVel.dot(forward);
 
-    // Automatic transmission shift logic
-    if (this.transmission === 'Auto' && this.selector === 'D' && this.engineOn) {
-      if (this.rpm > 4800 && this.gear < C.gears.length) this.gear++;
-      else if (this.rpm < 1550 && this.gear > 1) this.gear--;
+    // Automatic transmission: shift points follow the throttle like a real AT
+    this.shiftCooldown = Math.max(0, (this.shiftCooldown || 0) - dt);
+    if (this.transmission === 'Auto' && this.selector === 'D' && this.engineOn && this.shiftCooldown <= 0) {
+      const g = Math.max(1, this.gear);
+      const wheelRpmPerRatio = (Math.abs(this.speedMS) / C.wheelRadius) * C.finalDrive * 60 / (Math.PI * 2);
+      const upAt = 1900 + this.throttle * 3900;
+      const downAt = 1150 + this.throttle * 1900;
+      if (g < C.gears.length && wheelRpmPerRatio * C.gears[g - 1] > upAt) {
+        this.gear = g + 1; this.shiftCooldown = 0.7;
+      } else if (g > 1 && wheelRpmPerRatio * C.gears[g - 1] < downAt && wheelRpmPerRatio * C.gears[g - 2] < 5600) {
+        this.gear = g - 1; this.shiftCooldown = 0.7;
+      }
     }
 
     // 1. Raycast Suspension for 4 Wheels
-    const maxRay = C.restLength + C.wheelRadius + 0.12;
+    // [SỬA vòng kiểm tra 3] Dò mặt đường ở 5 điểm dọc vòng bánh (bánh tròn lăn lên gờ), rồi tính bánh xe như một khối
+    // ~35 kg nối với thân qua lò xo + giảm chấn và với mặt đường qua độ đàn hồi của lốp. Trước đây bánh "dính" vào mặt đường
+    // và độ nén nhảy tức thì khi gặp gờ, nên gờ 8 cm ở 20 km/h giật thân xe tới ~1,4 g (xe thật 0,3–0,5 g).
+    const maxRay = C.restLengthFront + C.wheelRadius + 0.12;
+    const Rw0 = C.wheelRadius;
+    const gW = this.world.gravity;
+    const gUp = gW.x * up.x + gW.y * up.y + gW.z * up.z; // trọng lực theo trục đứng của thân (≈ -9,81)
+    let aBodyUp = 0;
+    if (this.prevLinVel) {
+      aBodyUp = ((linVel.x - this.prevLinVel.x) * up.x + (linVel.y - this.prevLinVel.y) * up.y + (linVel.z - this.prevLinVel.z) * up.z) / dt;
+      aBodyUp = clamp(aBodyUp, -60, 60);
+    }
+    this.prevLinVel = linVel.clone();
     for (const w of this.wheels) {
-      w.steer = w.front ? ackermann(this.steerAngle, w.isLeft, C.wheelbase, C.trackFront) : 0;
+      w.steer = w.front ? ackermann(this.rackAngle, w.isLeft, C.wheelbase, C.trackFront) : 0;
       const worldMount = w.mount.clone().applyQuaternion(q).add(pos);
-      const ray = new this.RAPIER.Ray(
-        { x: worldMount.x, y: worldMount.y, z: worldMount.z },
-        { x: down.x, y: down.y, z: down.z }
-      );
-      const hit = this.world.castRay(ray, maxRay, true, undefined, undefined, this.chassisCollider, this.body);
+      // độ cao mặt đường ở từng điểm (quy ra độ nén), và bao của bánh tròn cứng
+      let gSum = 0, wSum = 0, rigid = -1, best = null, bestX = 0, center = null;
+      for (const x of C.contactOffsets) {
+        const org = worldMount.clone().addScaledVector(forward, x);
+        const ray = new this.RAPIER.Ray({ x: org.x, y: org.y, z: org.z }, { x: down.x, y: down.y, z: down.z });
+        const hit = this.world.castRayAndGetNormal(ray, maxRay + 0.1, true, undefined, undefined, this.chassisCollider, this.body);
+        const gx = hit ? w.rest + Rw0 - hit.timeOfImpact : -0.5; // mặt đường cao bao nhiêu so với lúc bánh vừa chạm
+        const wx = Math.pow(Math.cos((Math.PI * 0.5 * x) / C.tyreEnvelopeLen), 2);
+        gSum += wx * gx; wSum += wx;
+        const c = gx - (Rw0 - Math.sqrt(Rw0 * Rw0 - x * x)); // độ nén nếu bánh cứng chạm điểm này
+        if (hit && c > rigid) { rigid = c; best = hit; bestX = x; }
+        if (x === 0 && hit) center = hit;
+      }
+      // lốp ôm mấp mô: lấy độ cao trung bình có trọng số quanh vết tiếp xúc, nhưng không để vành 'xuyên' gờ cao
+      let cg = Math.max(gSum / wSum, rigid - C.tyreMaxDefl);
+      if (cg > rigid) cg = rigid; // không cao hơn bánh cứng (mép ổ gà, chạy ra khỏi mép đường)
+      if (center && rigid - (w.rest + Rw0 - center.timeOfImpact) < 0.005) { best = center; bestX = 0; }
       w.lastComp = w.comp;
-      if (hit && hit.timeOfImpact <= C.restLength + C.wheelRadius) {
-        w.grounded = true;
-        const suspLen = Math.max(0.10, hit.timeOfImpact - C.wheelRadius);
-        w.comp = clamp(C.restLength - suspLen, 0, C.restLength - 0.10);
-        w.hitPoint = worldMount.clone().addScaledVector(down, hit.timeOfImpact);
+      const touching = best !== null && cg > 0;
+      if (touching) {
+        w.hitPoint = worldMount.clone().addScaledVector(forward, bestX).addScaledVector(down, best.timeOfImpact);
+        const n = new THREE.Vector3(best.normal.x, best.normal.y, best.normal.z);
+        if (n.dot(up) < 0) n.negate();
+        w.normal = n.lengthSq() > 0.5 ? n.normalize() : up.clone();
       } else {
-        w.grounded = false;
-        w.comp = 0;
-        w.fz = 0;
         w.hitPoint = null;
       }
+      // tốc độ mặt đường dâng lên dưới bánh (để tính giảm chấn của lốp), làm mượt nhẹ
+      const cgUse = touching ? cg : -1;
+      const cgRate = touching && w.cgLast !== null && w.cgLast > -0.5 ? clamp((cgUse - w.cgLast) / dt, -8, 8) : 0;
+      w.cgPrev = w.cgLast;
+      w.cgLast = cgUse;
+      w.cgNow = cgUse;
+      w.cgRate = cgRate;
+      // camber: thân xe nghiêng khi cua làm bánh ngoài nghiêng dương -> mất bám (như Roblox)
+      const camberDeg = (w.front ? C.staticCamberFront : C.staticCamberRear)
+        + (w.front ? C.camberGainFront : C.camberGainRear) * (w.hub - w.staticComp);
+      let effCamber = camberDeg;
+      if (touching) {
+        const rollRad = Math.asin(clamp(rightV.dot(w.normal), -0.7, 0.7));
+        effCamber = camberDeg - (w.isLeft ? -1 : 1) * THREE.MathUtils.radToDeg(rollRad);
+      }
+      w.camberGrip = clamp(1 - Math.abs(effCamber + 1.5) * C.camberGripLoss, 0.78, 1.02);
     }
 
-    // Anti-roll bar forces (FL-FR and RL-RR)
-    const arFront = (this.wheels[0].comp - this.wheels[1].comp) * C.antiRollFront;
-    const arRear = (this.wheels[2].comp - this.wheels[3].comp) * C.antiRollRear;
+    // Anti-roll bar forces (FL-FR and RL-RR) - theo vị trí bánh đầu bước tính
+    const arFront = (this.wheels[0].hub - this.wheels[1].hub) * C.antiRollFront;
+    const arRear = (this.wheels[2].hub - this.wheels[3].hub) * C.antiRollRear;
     const arForces = [arFront, -arFront, arRear, -arRear];
-    const maxWheelFz = C.mass * 9.81 * 1.35; // Prevent physics spike on teleport/curb impact
 
+    // Lực lò xo + giảm chấn + cao su chặn theo độ nén và tốc độ nén của bánh
+    const suspForce = (w, comp, vel, ar) => {
+      // [SỬA] giảm chấn digressive khi nén + cao su chặn hành trình lũy tiến (như Roblox).
+      // GIỮ SỐ THẬT 2 chỗ: chiều trả (rebound) giữ tuyến tính, và cao su chặn trả lại chỉ 30% lực khi bung ra.
+      const fDamp = vel > 0
+        ? digressive(vel, w.damperBump, C.damperKneeVel, C.highSpeedDamperRatio)
+        : digressive(clamp(vel, -3.5, 3.5), w.damperRebound, C.reboundKneeVel, C.reboundHighRatio);
+      let f = comp * w.springK + fDamp + ar;
+      const ex = comp - (w.staticComp + (w.front ? C.bumpStopJounce : C.bumpStopJounceRear));
+      if (ex > 0) {
+        const bs = C.bumpStopLinear * ex + C.bumpStopK * ex * ex;
+        f += (vel < 0 ? bs * C.bumpStopReturn : bs) + digressive(Math.max(0, vel), C.bumpStopDamper, 0.35, 0.35);
+      }
+      // GIỮ SỐ THẬT: lúc bánh bung ra, lực đẩy tối đa chỉ 2,5 lần tải tĩnh
+      return clamp(f, 0, w.staticLoad * (vel < 0 ? 2.5 : 4.2));
+    };
+
+    const SUB = 4;
+    const h = dt / SUB;
+    const mU = C.unsprungMass;
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
-      if (!w.grounded) continue;
-      const compVel = clamp((w.comp - w.lastComp) / dt, -3.5, 3.5);
-      const dCoeff = compVel >= 0 ? w.damperBump : w.damperRebound;
-      let fSusp = w.comp * w.springK + compVel * dCoeff + arForces[i];
-      const over = w.comp - (w.staticComp + C.maxJounce * 0.75);
-      if (over > 0) fSusp += over * 22000;
-      w.fz = clamp(fSusp, 0, maxWheelFz);
+      let fsSum = 0, ftSum = 0;
+      const hubVel0 = w.hubVel;
+      for (let k = 0; k < SUB; k++) {
+        let ft = 0;
+        if (w.cgNow > -0.5) {
+          // mặt đường dâng dần trong bước tính (nội suy) thay vì nhảy một lần
+          const cgK = w.cgPrev !== null && w.cgPrev > -0.5 ? w.cgPrev + (w.cgNow - w.cgPrev) * ((k + 1) / SUB) : w.cgNow;
+          const defl = cgK - w.hub;
+          if (defl > 0) ft = Math.max(0, C.tyreVertK * defl + C.tyreVertC * (w.cgRate - w.hubVel));
+        }
+        const fs = suspForce(w, w.hub, w.hubVel, arForces[i]);
+        // bánh: lốp đẩy lên, lò xo đẩy xuống, trọng lực, và thân xe đang tăng/giảm tốc theo phương đứng
+        const acc = (ft - fs) / mU + gUp - aBodyUp;
+        w.hubVel += acc * h;
+        w.hub += w.hubVel * h;
+        if (w.hub < 0) { w.hub = 0; if (w.hubVel < 0) w.hubVel = 0; }
+        if (w.hub > w.rest) { w.hub = w.rest; if (w.hubVel > 0) w.hubVel = 0; }
+        fsSum += fs; ftSum += ft;
+      }
+      w.comp = w.hub;
+      w.compVel = w.hubVel;
+      w.rawCompVel = w.hubVel;
+      w.fz = ftSum / SUB; // tải lốp lên mặt đường (dùng cho độ bám)
+      w.grounded = w.hitPoint !== null && w.fz > 0;
+      // lực lên thân xe = lực lốp trừ phần làm bánh tăng tốc lên/xuống (khối thân Rapier đã gồm cả khối bánh)
+      w.fBody = ftSum / SUB - (mU * (w.hubVel - hubVel0)) / dt;
+      if (!w.grounded) w.fz = 0;
     }
 
-    // 2. Engine, Clutch & FWD Drivetrain
-    const ratio = this.getRatio();
-    const totalRatio = ratio * C.finalDrive;
-    const frontOmegaAvg = (this.wheels[0].omega + this.wheels[1].omega) * 0.5;
-
-    // Clutch engagement factor (0 = disengaged, 1 = fully locked)
-    let clutchEngage = 0;
-    if (this.transmission === 'Manual') {
-      if (ratio !== 0) {
-        clutchEngage = clamp((C.clutchBiteEnd - this.clutchPedal) / (C.clutchBiteEnd - C.clutchBiteStart), 0, 1);
-      }
-    } else if (this.selector === 'D' || this.selector === 'R') {
-      // Torque converter coupling
-      clutchEngage = clamp((this.rpm - 750) / 900, 0.14, 1.0);
-    }
-
-    let driveWheelTorqueEach = 0;
-    if (this.engineOn) {
-      const curRpm = Math.max(250, (this.engineOmega * 60) / (Math.PI * 2));
-      const maxT = sampleCurve(C.torqueCurve, curRpm);
-      const thrShaped = Math.pow(this.throttle, C.throttleExp);
-      let engTorque = thrShaped * maxT;
-
-      // Electronic idle air governor
-      if (curRpm < C.idleRPM) {
-        const idleBoost = clamp((C.idleRPM - curRpm) * C.idleGain, 0, C.idleTorqueMax);
-        engTorque = Math.max(engTorque, idleBoost);
-      }
-      // Rev limiter at 6350 RPM
-      if (curRpm > C.redlineRPM) {
-        engTorque *= clamp(1 - (curRpm - C.redlineRPM) / 140, 0, 1);
-      }
-      const frictionT = C.frictionBase + curRpm * C.frictionPerRPM;
-      const netEngineT = engTorque - frictionT;
-
-      if (Math.abs(totalRatio) > 0.01 && clutchEngage > 0.005) {
-        const coupledEngineOmega = frontOmegaAvg * totalRatio;
-        const omegaDiff = this.engineOmega - coupledEngineOmega;
-        const maxCap = clutchEngage * C.clutchMaxTorque;
-        const clutchT = clamp(omegaDiff * 14.0 + netEngineT * clutchEngage, -maxCap, maxCap);
-        this.clutchSlip = clamp(Math.abs(omegaDiff) / 120, 0, 1) * clutchEngage;
-
-        this.engineOmega += ((netEngineT - clutchT) / C.engineInertia) * dt;
-        const totalWheelT = clutchT * totalRatio * C.drivetrainEff;
-        driveWheelTorqueEach = totalWheelT * 0.5;
-      } else {
-        this.clutchSlip = 0;
-        this.engineOmega += (netEngineT / C.engineInertia) * dt;
-      }
-
-      this.rpm = (this.engineOmega * 60) / (Math.PI * 2);
-
-      // Realistic Manual Stall check!
-      if (this.transmission === 'Manual' && !this.autoClutch && this.rpm < C.stallRPM && clutchEngage > 0.35) {
-        this.engineOn = false;
-        this.engineOmega = 0;
-        this.rpm = 0;
-        this.say('💥 Chết máy! Nhả ga, đạp hết côn (Left Shift) hoặc về N rồi giữ I để đề lại.');
-      } else {
-        this.engineOmega = Math.max((380 * Math.PI * 2) / 60, this.engineOmega);
-        this.rpm = (this.engineOmega * 60) / (Math.PI * 2);
-      }
-    } else {
-      this.clutchSlip = 0;
-      if (!this.cranking) {
-        this.engineOmega = Math.max(0, this.engineOmega - 65 * dt);
-        this.rpm = (this.engineOmega * 60) / (Math.PI * 2);
-      }
-    }
-
-    // 3. Apply Suspension + Pacejka Tire Forces to Rapier Chassis
-    this.absActive = false;
-    let maxSlip = 0;
-
+    // 2. Tyre state before the drivetrain solve (slip, force and its slope for the implicit wheel update)
+    const Rw = C.wheelRadius;
+    const nominalWheelLoad = (C.mass * 9.81) / 4;
     for (const w of this.wheels) {
-      if (!w.grounded) {
-        w.omega *= 0.98;
-        continue;
-      }
-
-      // Wheel contact velocity: v_point = v_cm + omega x r
-      const rVec = w.hitPoint.clone().sub(pos);
+      w.fx0 = 0; w.kSlope = 0; w.vx = 0; w.vy = 0; w.mu = 0;
+      if (!w.grounded || w.fz <= 0) { w.tanA *= 1 - Math.min(1, dt * 12); continue; }
+      const n = w.normal;
+      const rVec = w.hitPoint.clone().sub(com);
       const ptVel = linVel.clone().add(new THREE.Vector3().crossVectors(angVel, rVec));
+      const wf = forward.clone().applyAxisAngle(up, w.steer);
+      const wF = wf.addScaledVector(n, -wf.dot(n)).normalize(); // wheel heading in the road plane
+      const wR = new THREE.Vector3().crossVectors(wF, n).normalize();
+      w.wF = wF; w.wR = wR;
+      w.vx = ptVel.dot(wF);
+      w.vy = ptVel.dot(wR);
+      // [SỬA] bám theo tải giống Roblox: (tải / tải tĩnh)^-0,11, nhân thêm mất bám do camber
+      const loadRatio = clamp(w.fz / Math.max(w.staticLoad, 500), 0.25, 3.0);
+      w.mu = C.grip * (w.front ? C.gripFront : C.gripRear) * Math.pow(loadRatio, -C.loadSensitivity) * w.camberGrip;
+      w.vRef = Math.max(Math.abs(w.vx), C.lowSpeedRef);
+      // [MỚI] góc trượt đỉnh lớn dần theo tải (CorneringLoadExp của Roblox)
+      w.ap = Math.tan(THREE.MathUtils.degToRad(w.front ? C.peakSlipAngleDegFront : C.peakSlipAngleDegRear))
+        * Math.pow(clamp(w.fz / nominalWheelLoad, 0.3, 2.5), C.corneringLoadExp);
+      // [MỚI] độ trễ thành lốp (relaxation length): góc trượt "thật" đuổi theo góc trượt hình học sau ~0,6 m lăn
+      const targetTan = w.vy / Math.max(Math.abs(w.vx), 1.0);
+      const tau = C.tyreRelaxLength / Math.max(Math.abs(w.vx), 2.5);
+      w.tanA += (targetTan - w.tanA) * clamp(dt / Math.max(tau, dt), 0, 1);
+      const kappa = (w.omega * Rw - w.vx) / w.vRef;
+      const f0 = this.tyreForce(w, kappa, w.tanA);
+      const f1 = this.tyreForce(w, kappa + 0.004, w.tanA);
+      w.fx0 = f0.fx;
+      // [SỬA vòng kiểm tra 1] Lấy độ dốc lớn hơn giữa độ dốc tại chỗ và "độ dốc về điểm không trượt" (lực / độ trượt).
+      // Nếu chỉ dùng độ dốc tại chỗ, quanh đỉnh bám nó gần 0 nên bánh tự do (bánh sau) bị lắc qua lại mỗi bước tính,
+      // và lực lốp lắc không đều làm xe đứng yên ở số N tự bò lùi. Cách này giữ bánh quay khớp mặt đường.
+      const secant = Math.abs(kappa) > 1e-4 ? Math.abs(f0.fx / kappa) : 0;
+      w.kSlope = Math.max(0, (f1.fx - f0.fx) / 0.004, secant) * Rw / w.vRef; // dFx/dω  (N per rad/s)
+    }
 
-      // Wheel local horizontal axes
-      const wForward = forward.clone().applyAxisAngle(up, w.steer).normalize();
-      const wRight = new THREE.Vector3().crossVectors(wForward, up).normalize();
+    // [MỚI vòng kiểm tra 2] HAC: đứng yên trên dốc, đạp phanh rồi nhả → xe tự giữ phanh tối đa 2 giây
+    // (đủ thời gian chuyển chân sang ga và nhả côn), nhả ra khi lực kéo của máy đủ thắng dốc.
+    {
+      const g = this.world.gravity;
+      const gLen = Math.hypot(g.x, g.y, g.z) || 9.81;
+      const sinUp = -(g.x * forward.x + g.y * forward.y + g.z * forward.z) / gLen; // >0: mũi xe hướng lên dốc
+      const reverse = this.transmission === 'Manual' ? this.gear === -1 : this.selector === 'R';
+      const dir = reverse ? -1 : 1;
+      const upAlong = sinUp * dir;
+      const stopped = Math.abs(this.speedMS) < 0.3;
+      if (!this.hacActive) {
+        if (stopped && this.brakePedal > 0.3 && upAlong > C.hacGrade && this.throttle < 0.05 && !this.parkingBrake) this.hacArmed = true;
+        else if (!stopped || upAlong <= C.hacGrade) this.hacArmed = false;
+        if (this.hacArmed && this.brakePedal < 0.05) {
+          this.hacActive = true;
+          this.hacArmed = false;
+          this.hacTimer = C.hacHoldTime;
+        }
+      } else {
+        this.hacTimer -= dt;
+        const slopeForce = C.mass * 9.81 * Math.max(upAlong, 0);
+        if (this.hacTimer <= 0 || this.brakePedal > 0.3 || this.parkingBrake || this.speedMS * dir > 0.3 || upAlong <= C.hacGrade * 0.5 ||
+            this.lastDriveForce * dir > 0.9 * slopeForce) {
+          this.hacActive = false;
+        }
+      }
+      const slopeF = C.mass * 9.81 * Math.max(upAlong, 0);
+      // giữ đủ chống trôi dốc, rồi nhả dần theo lực kéo máy để không ghì máy tới chết
+      this.hacHoldF = this.hacActive
+        ? Math.min(2500, (slopeF * 1.6) / 4) * Math.min(1, this.hacTimer / 0.25) * clamp(1.15 - (this.lastDriveForce * dir) / Math.max(slopeF, 1), 0, 1)
+        : 0;
+    }
 
-      const vx = ptVel.dot(wForward);
-      const vy = ptVel.dot(wRight);
+    // [MỚI vòng kiểm tra 3] VSC (cân bằng điện tử) kiểu đơn giản: so tốc độ xoay thân xe với tốc độ xoay "lẽ ra phải có"
+    // theo góc lái; xoay nhiều quá (văng đuôi) thì bóp phanh bánh trước phía ngoài, xoay ít quá (trượt đầu) thì bóp
+    // bánh sau phía trong và bớt ga. Bật/tắt cùng TRC (phím T).
+    this.vscActive = false;
+    this.vscCut = Math.min(1, this.vscCut + dt * 2.5);
+    for (let i = 0; i < 4; i++) this.vscBrake[i] = 0;
+    if (this.tcs && this.speedMS > C.vscMinSpeed) {
+      const v = this.speedMS;
+      const yaw = angVel.dot(up);
+      let rRef = (v * this.rackAngle) / (C.wheelbase + C.vscUndersteerK * v * v);
+      const rMax = (0.85 * C.grip * 9.81) / v;
+      rRef = clamp(rRef, -rMax, rMax);
+      const e = yaw - rRef;
+      const db = C.vscDeadband + 0.15 * Math.abs(rRef);
+      if (Math.abs(e) > db) {
+        const ex = Math.abs(e) - db;
+        const turnSign = Math.abs(rRef) > 0.02 ? Math.sign(rRef) : Math.sign(yaw);
+        const over = e * turnSign > 0; // xoay quá tay theo chiều cua = văng đuôi
+        const right = e > 0; // cần mô-men xoay sang phải -> phanh bánh bên phải
+        const idx = (over ? 0 : 2) + (right ? 1 : 0);
+        this.vscBrake[idx] = Math.min(C.vscMaxBrake, ex * (over ? C.vscGainOver : C.vscGainUnder));
+        if (!over) this.vscCut = Math.max(0.3, this.vscCut - dt * 4 * Math.min(1, ex / 0.1));
+        this.vscActive = true;
+      }
+    }
 
-      // Braking torque with closed-loop ABS
+    // 3. Brake torques (per-wheel ABS modulator)
+    this.absActive = false;
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i];
       let brakeF = this.brakePedal * C.brakeForce * (w.front ? C.brakeBias : 1 - C.brakeBias) * 0.5;
+      // [MỚI] EBD: bánh sau càng nhẹ tải (phanh chúi đầu, bánh trong khi cua) càng bớt phanh - như Roblox
+      if (C.ebd && !w.front && brakeF > 0) brakeF *= clamp((w.grounded ? w.fz : w.staticLoad) / w.staticLoad, 0.25, 1);
+      // [SỬA] ABS: ngưỡng nhả giống Roblox (bánh trượt quá 1,12 lần điểm bám tốt nhất). Cách nhả thì giữ kiểu
+      // bơm áp suất như ABS thật (nhả nhanh, đạp lại chậm ~10 lần/giây): cách "giới hạn mô-men" của Roblox cần
+      // bước tính 480 lần/giây, ở 120 lần/giây của bản web nó làm quãng phanh dài thêm ~6 m so với xe thật.
+      if (w.absP === undefined) w.absP = 1;
+      if (this.abs && brakeF > 0 && w.grounded && Math.abs(w.vx) > C.absMinSpeed) {
+        const brkSlip = -((w.omega * Rw - w.vx) / w.vRef) * Math.sign(w.vx);
+        if (brkSlip > C.peakSlipRatio * C.absSlipThreshold) w.absP -= dt * 14;
+        else if (brkSlip < C.peakSlipRatio * 0.7) w.absP += dt * 5;
+        w.absP = clamp(w.absP, 0.08, 1);
+        if (w.absP < 0.97) this.absActive = true;
+      } else {
+        w.absP = 1;
+      }
+      brakeF *= w.absP;
+      if (this.hacHoldF > 0) brakeF = Math.max(brakeF, this.hacHoldF); // [MỚI vòng kiểm tra 2] HAC giữ xe
+      // [MỚI vòng kiểm tra 2] TRC bóp phanh bánh trước đang quay trơn (vi sai thường: một bánh quay tít thì bánh kia mất lực)
+      if (w.front && this.tcs && this.throttle > 0.05 && this.brakePedal < 0.1) {
+        const sl = Math.abs(w.kappa || 0);
+        brakeF += C.trcBrakeForce * clamp((sl - C.peakSlipRatio * C.trcSlipOn) / C.peakSlipRatio, 0, 1);
+      }
+      if (this.vscBrake[i] > 0 && w.grounded) {
+        // VSC không được làm bó cứng bánh: bánh trượt phanh quá điểm bám thì bớt lực
+        const vr = Math.max(Math.abs(w.vx), 1);
+        const bs = -((w.omega * Rw - w.vx) / vr) * Math.sign(w.vx);
+        brakeF += this.vscBrake[i] * clamp(1.5 - bs / C.peakSlipRatio, 0, 1);
+      }
       if (!w.front && this.parkingBrake) brakeF += C.handbrakeForce * 0.5;
       if (this.transmission === 'Auto' && this.selector === 'P' && w.front) brakeF += 6000;
+      w.brakeT = brakeF * Rw;
+      w.iEff = C.wheelInertia + dt * w.kSlope * Rw;
+    }
 
-      const wheelDriveT = w.front ? driveWheelTorqueEach : 0;
-      const maxTireF = w.fz * C.grip * (w.front ? C.gripFront : C.gripRear);
-
-      // Integrate wheel angular speed
-      const freeRollingOmega = vx / C.wheelRadius;
-      if (Math.abs(wheelDriveT) > 1 || brakeF > 5) {
-        const slipSpeed = w.omega * C.wheelRadius - vx;
-        const refV = Math.max(Math.abs(vx), 2.2);
-        let kappa = slipSpeed / refV;
-
-        // Closed-loop ABS prevents lockup under heavy braking
-        if (this.abs && this.brakePedal > 0.1 && !this.parkingBrake && kappa < -C.peakSlipRatio * 1.18 && Math.abs(vx) > 2.0) {
-          brakeF *= 0.25;
-          this.absActive = true;
+    // 4. Engine torque (net at the crank) and its stiffness for the implicit update
+    const ratio = this.getRatio();
+    const G = ratio * C.finalDrive;
+    const eta = C.drivetrainEff;
+    let rpmNow = (this.engineOmega * 60) / (Math.PI * 2);
+    const fricT = C.frictionBase + Math.abs(rpmNow) * C.frictionPerRPM;
+    let engT = 0;
+    let engK = 0; // -dT/dω (≥0)
+    const crankingNow = this.cranking && this.crankTimer > 0;
+    if (this.engineOn) {
+      // [SỬA] dưới 1000 v/p mô-men tụt dần (máy ì khi chạy số cao tua thấp) - như Roblox
+      // [SỬA vòng kiểm tra 2] máy thật dưới 1000 v/p vẫn còn khá nhiều mô-men (trước tụt xuống 18% làm nhả côn không ga là chết máy)
+      const lowEnd = clamp(0.45 + (0.55 * rpmNow) / 1000, 0.45, 1);
+      const maxT = sampleCurve(C.torqueCurve, Math.max(rpmNow, 1000)) * lowEnd;
+      let comb = Math.pow(this.throttle, C.throttleExp) * (maxT + fricT) * this.trcCut * this.vscCut; // TRC/VSC cắt bớt phần ga
+      if (rpmNow < C.idleRPM + 150) {
+        const idleReq = clamp(fricT + (C.idleRPM - rpmNow) * C.idleGain, 0, C.idleTorqueMax);
+        if (idleReq > comb) {
+          // [SỬA vòng kiểm tra 3] van gió cầm chừng cộng thêm vào phần ga người lái đang đạp (không chỉ lấy cái lớn hơn),
+          // nên đề-pa dốc có ga nhẹ với xe nặng 1150 kg không bị tụt máy chết như trước
+          comb = idleReq + 0.5 * comb;
+          if (idleReq < C.idleTorqueMax) engK += (C.idleGain * 60) / (Math.PI * 2);
         }
-
-        const fxNorm = Math.sin(1.45 * Math.atan(kappa / C.peakSlipRatio));
-        let fx = clamp(fxNorm * maxTireF, -maxTireF, maxTireF);
-
-        // Apply drive & brake torques to wheel angular velocity
-        const brakeSign = Math.abs(w.omega) > 0.2 ? Math.sign(w.omega) : Math.sign(vx);
-        const netWheelT = wheelDriveT - fx * C.wheelRadius - brakeSign * brakeF * C.wheelRadius;
-        w.omega += (netWheelT / C.wheelInertia) * dt;
-
-        // Clamp full stop lock when stationary with brake/handbrake
-        if (brakeF > 400 && Math.abs(vx) < 0.7 && Math.abs(wheelDriveT) < 35) {
-          w.omega = 0;
-          fx = clamp(-vx * this.C.mass * 3.5, -brakeF, brakeF);
-        }
-
-        // Lateral cornering force (Pacejka)
-        const peakAlpha = THREE.MathUtils.degToRad(w.front ? C.peakSlipAngleDegFront : C.peakSlipAngleDegRear);
-        const alpha = Math.atan2(vy, Math.max(Math.abs(vx), 1.6));
-        const fyNorm = -Math.sin(1.4 * Math.atan(alpha / peakAlpha));
-        let fy = fyNorm * maxTireF;
-        if (Math.abs(vx) < 0.8 && brakeF > 300) {
-          fy = clamp(-vy * this.C.mass * 3.5, -maxTireF, maxTireF);
-        }
-
-        // Friction ellipse coupling
-        const tot = Math.hypot(fx, fy);
-        if (tot > maxTireF && tot > 1e-3) {
-          const s = maxTireF / tot;
-          fx *= s;
-          fy *= s;
-        }
-
-        maxSlip = Math.max(maxSlip, Math.min(1, Math.hypot(kappa, alpha) * 1.4));
-
-        // Rolling resistance
-        const fRoll = -Math.sign(vx) * w.fz * C.rollingResistance * clamp(Math.abs(vx), 0, 1);
-
-        const totalForce = up.clone().multiplyScalar(w.fz)
-          .addScaledVector(wForward, fx + fRoll)
-          .addScaledVector(wRight, fy);
-
-        // Apply at lowered roll-center height near chassis to prevent artificial tip-over
-        const forcePt = pos.clone()
-          .addScaledVector(right, w.mount.x)
-          .addScaledVector(forward, -w.mount.z)
-          .addScaledVector(up, -0.16);
-
-        this.body.addForceAtPoint(
-          { x: totalForce.x, y: totalForce.y, z: totalForce.z },
-          { x: forcePt.x, y: forcePt.y, z: forcePt.z },
-          true
-        );
-      } else {
-        w.omega += (freeRollingOmega - w.omega) * Math.min(1, dt * 18);
-        const peakAlpha = THREE.MathUtils.degToRad(w.front ? C.peakSlipAngleDegFront : C.peakSlipAngleDegRear);
-        const alpha = Math.atan2(vy, Math.max(Math.abs(vx), 1.6));
-        const fy = -Math.sin(1.4 * Math.atan(alpha / peakAlpha)) * maxTireF;
-        const fRoll = -vx * 18 - Math.sign(vx) * w.fz * C.rollingResistance * clamp(Math.abs(vx), 0, 1);
-
-        maxSlip = Math.max(maxSlip, Math.min(1, Math.abs(alpha) * 1.6));
-
-        const totalForce = up.clone().multiplyScalar(w.fz)
-          .addScaledVector(wForward, fRoll)
-          .addScaledVector(wRight, fy);
-
-        const forcePt = pos.clone()
-          .addScaledVector(right, w.mount.x)
-          .addScaledVector(forward, -w.mount.z)
-          .addScaledVector(up, -0.16);
-
-        this.body.addForceAtPoint(
-          { x: totalForce.x, y: totalForce.y, z: totalForce.z },
-          { x: forcePt.x, y: forcePt.y, z: forcePt.z },
-          true
-        );
       }
+      if (rpmNow > C.redlineRPM) comb *= clamp(1 - (rpmNow - C.redlineRPM) / 90, 0, 1); // fuel cut
+      engT = comb - fricT;
+      // [MỚI vòng kiểm tra 4] nhả hết ga ở vòng tua cao: bướm ga đóng, máy phải 'hút' qua khe hẹp (tổn thất bơm) nên vòng tua tụt
+      // nhanh hơn như xe thật. Dưới pumpStartRPM (1000 v/p) không đổi gì (cầm chừng, bò xe, chết máy giữ nguyên).
+      const closed = (1 - this.throttle) * (1 - this.throttle);
+      if (rpmNow > C.pumpStartRPM && closed > 0) {
+        engT -= C.closedThrottlePump * ((rpmNow - C.pumpStartRPM) / 1000) * closed;
+        engK += (C.closedThrottlePump / 1000) * (60 / (Math.PI * 2)) * closed;
+      }
+    } else if (!crankingNow) {
+      // Stopped engine: compression + friction holds the crank (Coulomb, smoothed below 0.02 rad/s)
+      // [SỬA vòng kiểm tra 6] vùng làm mượt 0,2 → 0,02 rad/s: tắt máy cài số 1/R trên dốc 20% không phanh, xe thật gần như
+      // đứng im (nén xi-lanh giữ trục), trước đó xe bò ~0,3 m trong 10 s vì vùng làm mượt quá rộng
+      const hold = C.engineOffDrag + fricT;
+      if (Math.abs(this.engineOmega) < 0.02) {
+        engT = -hold * this.engineOmega / 0.02;
+        engK = hold / 0.02;
+      } else {
+        engT = -hold * Math.sign(this.engineOmega);
+      }
+    }
+    let iE = C.engineInertia + dt * engK;
 
+    // 5. Drivetrain: clutch (manual) or torque converter (auto) → torque at each front wheel
+    const fl = this.wheels[0];
+    const fr = this.wheels[1];
+    let wheelDriveEach = 0;
+    let clutchT = 0;
+    let coupledManual = false;
+    this.clutchSlip = 0;
+
+    const movingBrake = (w) => (Math.abs(w.omega) > 0.3 ? w.brakeT * Math.sign(w.omega) : 0);
+    const freeTerm = (w) => w.omega + (dt * (-w.fx0 * Rw - movingBrake(w))) / w.iEff;
+
+    if (crankingNow) {
+      this.engineOmega = (340 * Math.PI * 2) / 60;
+    } else if (this.transmission === 'Manual' && Math.abs(G) > 0.01) {
+      const e = clamp((C.clutchBiteEnd - this.clutchPedal) / (C.clutchBiteEnd - C.clutchBiteStart), 0, 1);
+      this.clutchEngage = e;
+      const cap = C.clutchMaxTorque * Math.pow(e, C.clutchExp);
+      if (cap > 0.5) {
+        coupledManual = true;
+        const A = freeTerm(fl) + freeTerm(fr);
+        const B = (dt * G * eta * 0.5) * (1 / fl.iEff + 1 / fr.iEff);
+        const tLock = (this.engineOmega + (dt * engT) / iE - G * 0.5 * A) / (dt / iE + G * 0.5 * B);
+        const diff = this.engineOmega - G * (fl.omega + fr.omega) * 0.5;
+        if (Math.abs(tLock) <= cap) {
+          clutchT = tLock;
+        } else {
+          clutchT = cap * (Math.abs(diff) > 0.5 ? Math.sign(diff) : Math.sign(tLock));
+          this.clutchSlip = clamp(Math.abs(diff) / 100, 0, 1) * clamp(cap / 60, 0, 1);
+        }
+        wheelDriveEach = clutchT * G * eta * 0.5;
+      }
+    } else if (this.transmission === 'Auto' && Math.abs(G) > 0.01 && this.engineOn) {
+      // Fluid coupling with torque multiplication (stall ratio 2.0)
+      const pump = Math.max(this.engineOmega, 1);
+      const turbine = G * (fl.omega + fr.omega) * 0.5;
+      const sr = turbine / pump;
+      const cap = Math.pow(Math.max(rpmNow, 0) / C.torqueConverterK, 2);
+      const tp = (cap * Math.tanh(2.5 * (1 - sr))) / Math.tanh(2.5);
+      const tr = sr < 0.85 ? 2.0 - (sr / 0.85) : 1.0;
+      clutchT = tp;
+      wheelDriveEach = tp * (tp > 0 ? tr : 1) * G * eta * 0.5;
+      // [MỚI] Biến mô thủy lực rất "cứng" khi bánh trượt quay tít: đưa độ cứng của nó vào quán tính hiệu dụng
+      // của bánh trước và máy (giải ẩn) để không bị dao động tăng dần tới NaN ở 120 bước/giây.
+      const t25 = Math.tanh(2.5);
+      const sech2 = 1 - Math.pow(Math.tanh(2.5 * (1 - sr)), 2);
+      const kw = ((tp > 0 ? tr : 1) * G * G * eta * cap * 2.5 * sech2) / (4 * t25 * pump);
+      fl.iEff += dt * kw;
+      fr.iEff += dt * kw;
+      iE += dt * Math.max(0, (2 * tp) / pump + (cap * 2.5 * sech2 * turbine) / (pump * pump * t25));
+      this.clutchSlip = 0;
+      this.clutchEngage = 1;
+    }
+    if (!coupledManual && this.transmission === 'Manual') this.clutchEngage = Math.abs(G) > 0.01 ? clamp((C.clutchBiteEnd - this.clutchPedal) / (C.clutchBiteEnd - C.clutchBiteStart), 0, 1) : 0;
+
+    this.lastDriveForce = (wheelDriveEach * 2) / Rw; // cho HAC biết lực kéo của máy ở bước sau
+
+    // 6. Wheel spin update (implicit tyre, Coulomb brakes)
+    for (const w of this.wheels) {
+      const drive = w.front ? wheelDriveEach : 0;
+      const tyreT = w.grounded ? -w.fx0 * Rw : 0;
+      const free = w.omega + (dt * (drive + tyreT)) / w.iEff;
+      const brakeImp = (dt * w.brakeT) / w.iEff;
+      if (Math.abs(free) <= brakeImp) w.omega = 0;
+      else w.omega = free - Math.sign(free) * brakeImp;
+      if (!w.grounded) w.omega *= 1 - dt * 0.15; // bearing drag in the air
+    }
+
+    // 7. Engine speed
+    if (!crankingNow) {
+      this.engineOmega += (dt * (engT - clutchT)) / iE;
+      rpmNow = (this.engineOmega * 60) / (Math.PI * 2);
+      if (this.engineOn) {
+        const assisted = this.transmission === 'Auto' || this.autoClutch;
+        if (rpmNow < C.stallRPM && !assisted) {
+          this.engineOn = false;
+          this.say('💥 Chết máy! Nhả ga, đạp hết côn (Left Shift) hoặc về N rồi giữ I để đề lại.');
+        } else if (assisted) {
+          this.engineOmega = Math.max(this.engineOmega, (C.idleRPM * 0.8 * Math.PI * 2) / 60);
+        }
+      }
+      if (!this.engineOn && !coupledManual) {
+        // free-spinning stopped engine winds down
+        if (Math.abs(this.engineOmega) < 0.5) this.engineOmega = 0;
+      }
+      this.rpm = Math.max(0, (this.engineOmega * 60) / (Math.PI * 2));
+    }
+
+    // 8. Tyre forces with the new wheel speeds → apply to chassis
+    let maxSlip = 0;
+    // mô-men giữ của máy đã tắt truyền tới mỗi bánh trước (chỉ khi côn đóng hẳn, có số, trục máy gần đứng yên)
+    const engOffHoldT = !this.engineOn && !crankingNow && this.transmission === 'Manual' && Math.abs(G) > 0.01 && this.clutchEngage > 0.95 && Math.abs(this.engineOmega) < 0.3
+      ? (C.engineOffDrag + C.frictionBase) * Math.abs(G) * eta * 0.5
+      : 0;
+    for (const w of this.wheels) {
+      if (!w.grounded || w.fz <= 0) {
+        // bánh không chạm đất: thân xe chỉ nhận phản lực khi bánh bị kéo lên/xuống (bung hết hành trình)
+        if (Math.abs(w.fBody) > 1) {
+          const mp = w.mount.clone().applyQuaternion(q).add(pos);
+          this.body.addForceAtPoint({ x: up.x * w.fBody, y: up.y * w.fBody, z: up.z * w.fBody }, { x: mp.x, y: mp.y, z: mp.z }, true);
+        }
+        w.kappa = 0; w.alpha = 0; w.lastFy = 0; w.spin -= w.omega * dt; continue;
+      }
+      const kappa = (w.omega * Rw - w.vx) / w.vRef;
+      const f = this.tyreForce(w, kappa, w.tanA);
+      w.kappa = kappa * Math.sign(w.vx || 1);
+      w.alpha = Math.atan(w.tanA);
+      maxSlip = Math.max(maxSlip, f.s);
+
+      // Wheel held still by the brake and the car (almost) stopped: static friction, no slow creep on hills
+      let fxUse = f.fx;
+      // [MỚI vòng kiểm tra 6] tắt máy mà vẫn cài số, nhả côn: nén xi-lanh khoá bánh trước qua hộp số. Lốp ở tốc độ gần 0
+      // không đủ bám để giữ (mô hình lốp cho trượt chậm ~2,5 cm/s), nên dùng cùng cách giữ tĩnh như khi phanh.
+      const engHold = w.front && !this.engineOn && engOffHoldT > 0 && Math.abs(w.omega) < 0.05;
+      if (((w.brakeT > 0 && w.omega === 0) || engHold) && Math.abs(w.vx) < 0.12) {
+        if (!w.anchor) w.anchor = w.hitPoint.clone();
+        const disp = w.hitPoint.clone().sub(w.anchor).dot(w.wF);
+        // [SỬA vòng kiểm tra 6] lực cản trượt lấy đủ mạnh để dừng 1/4 khối lượng xe trong 1 bước (trước chỉ 4000·v, yếu hơn
+        // lực bánh trượt nên xe đỗ dốc 20% phanh tay cứ dừng-trượt-dừng và bò ~1 m trong 10 s)
+        const hold = -60000 * disp - ((C.mass * 0.25) / dt) * w.vx;
+        const cap = Math.min((w.omega === 0 ? w.brakeT : 0) / Rw + (engHold ? engOffHoldT / Rw : 0), w.mu * C.gripLongFactor * w.fz);
+        if (Math.abs(hold) <= cap) fxUse = hold;
+        else w.anchor = null;
+      } else {
+        w.anchor = null;
+      }
+      // [SỬA] cản lăn tăng theo tốc độ: Crr·(1 + 0,45·(v / 100 km/h)²) như Roblox
+      const vk = (Math.abs(w.vx) * 3.6) / 100;
+      // ma sát lăn kiểu Coulomb, không vượt quá mức đủ dừng bánh trong 1 bước (như Roblox) -> xe số N trên đường bằng dừng hẳn
+      const fRoll = -Math.sign(w.vx) * Math.min(C.rollingResistance * (1 + C.rollingResistanceSpeed * vk * vk) * w.fz, (Math.abs(w.vx) * C.mass * 0.25) / dt);
+      // [MỚI] lực ngang không vượt quá mức đủ dừng trượt ngang trong 1 bước (chống rung khi gần đứng yên) - như Roblox
+      const stopY = (Math.abs(w.vy) * C.mass * 0.25) / dt;
+      const fyUse = clamp(f.fy, -stopY, stopY);
+      w.lastFy = fyUse;
+      const n = w.normal;
+      // Normal force at the contact patch, tyre forces a few cm above it (suspension geometry share)
+      const pN = w.hitPoint;
+      this.body.addForceAtPoint(
+        { x: n.x * w.fBody, y: n.y * w.fBody, z: n.z * w.fBody },
+        { x: pN.x, y: pN.y, z: pN.z },
+        true
+      );
+      // Sideways force acts at the suspension roll centre, drive/brake force near the ground (little anti-dive)
+      const pLat = w.hitPoint.clone().addScaledVector(n, w.front ? C.rollCenterFront : C.rollCenterRear);
+      const fLat = w.wR.clone().multiplyScalar(fyUse);
+      this.body.addForceAtPoint({ x: fLat.x, y: fLat.y, z: fLat.z }, { x: pLat.x, y: pLat.y, z: pLat.z }, true);
+      // [SỬA] lực phanh bánh trước đặt cao comHeight×antiDive, lực kéo bánh sau comHeight×antiSquat, còn lại ở mặt đường (Roblox)
+      let longH = 0;
+      if (w.front && fxUse * Math.sign(this.speedMS || 1) < 0) longH = C.comHeight * C.antiDive;
+      else if (!w.front && fxUse > 0) longH = C.comHeight * C.antiSquat;
+      const pLon = w.hitPoint.clone().addScaledVector(n, longH);
+      const fLon = w.wF.clone().multiplyScalar(fxUse + fRoll);
+      this.body.addForceAtPoint({ x: fLon.x, y: fLon.y, z: fLon.z }, { x: pLon.x, y: pLon.y, z: pLon.z }, true);
+      w.slip = f.s;
       w.spin -= w.omega * dt;
     }
 
-    this.tireSlip = maxSlip;
+    // 0 = rolling cleanly, 1 = sliding hard (sound, rumble, HUD)
+    this.tireSlip = clamp((maxSlip - 0.7) / 1.3, 0, 1);
 
     // Aerodynamic drag
     const speedSq = linVel.lengthSq();
@@ -840,6 +1318,27 @@ export class ViosVehicle {
     this.syncVisuals(dt);
   }
 
+  // Normalised-slip Magic Formula: one curve for the combined slip vector, so braking or
+  // accelerating in a corner automatically leaves less sideways grip (friction circle).
+  tyreForce(w, kappa, tanA) {
+    const C = this.C;
+    const ap = w.ap || Math.tan(THREE.MathUtils.degToRad(w.front ? C.peakSlipAngleDegFront : C.peakSlipAngleDegRear));
+    const sx = kappa / C.peakSlipRatio;
+    const sy = tanA / ap;
+    const s = Math.hypot(sx, sy);
+    if (s < 1e-6) return { fx: 0, fy: 0, s: 0 };
+    const shape = (C.shapeLong * sx * sx + C.shapeLat * sy * sy) / (s * s);
+    const B = Math.tan(Math.PI / (2 * shape));
+    const longShare = (sx * sx) / (s * s);
+    let F = w.mu * (1 + (C.gripLongFactor - 1) * longShare) * w.fz * Math.sin(shape * Math.atan(B * s));
+    // [MỚI vòng kiểm tra 3] trượt hẳn (gấp >2 lần điểm bám tốt nhất) thì cao su nóng chảy, bám tụt thêm tới slideGripMin
+    if (s > 2) {
+      const t = Math.min(1, (s - 2) / 4);
+      F *= 1 - (1 - C.slideGripMin) * t * t * (3 - 2 * t);
+    }
+    return { fx: (F * sx) / s, fy: (-F * sy) / s, s };
+  }
+
   syncVisuals() {
     const t = this.body.translation();
     const r = this.body.rotation();
@@ -847,7 +1346,7 @@ export class ViosVehicle {
     this.carGroup.quaternion.set(r.x, r.y, r.z, r.w);
 
     for (const w of this.wheels) {
-      const suspExt = this.C.restLength - w.comp;
+      const suspExt = w.rest - Math.min(w.comp, w.rest - 0.10);
       w.steerNode.position.set(w.mount.x, w.mount.y - suspExt, w.mount.z);
       w.steerNode.rotation.y = w.steer;
       w.spinNode.rotation.x = w.spin;
@@ -865,7 +1364,7 @@ export class ViosVehicle {
     const isTurnR = blinkOn && (this.turnSignal === 1 || this.turnSignal === 2);
 
     this.lightMats.head.forEach((m) => {
-      m.emissive = new THREE.Color(this.headlightsOn ? 0xfff8e0 : 0x000000);
+      m.emissive.setHex(this.headlightsOn ? 0xfff8e0 : 0x000000);
       m.emissiveIntensity = this.headlightsOn ? 2.4 : 0;
     });
     if (this.headSpotL && this.headSpotR) {
@@ -874,19 +1373,19 @@ export class ViosVehicle {
       this.headSpotR.intensity = inten;
     }
     this.lightMats.brake.forEach((m) => {
-      m.emissive = new THREE.Color(isBrake ? 0xff1e1e : (this.headlightsOn ? 0x660808 : 0x000000));
+      m.emissive.setHex(isBrake ? 0xff1e1e : (this.headlightsOn ? 0x660808 : 0x000000));
       m.emissiveIntensity = isBrake ? 2.8 : 0.9;
     });
     this.lightMats.rev.forEach((m) => {
-      m.emissive = new THREE.Color(isRev ? 0xffffff : 0x000000);
+      m.emissive.setHex(isRev ? 0xffffff : 0x000000);
       m.emissiveIntensity = isRev ? 2.0 : 0;
     });
     this.lightMats.turnL.forEach((m) => {
-      m.emissive = new THREE.Color(isTurnL ? 0xff9900 : 0x000000);
+      m.emissive.setHex(isTurnL ? 0xff9900 : 0x000000);
       m.emissiveIntensity = isTurnL ? 2.5 : 0;
     });
     this.lightMats.turnR.forEach((m) => {
-      m.emissive = new THREE.Color(isTurnR ? 0xff9900 : 0x000000);
+      m.emissive.setHex(isTurnR ? 0xff9900 : 0x000000);
       m.emissiveIntensity = isTurnR ? 2.5 : 0;
     });
   }

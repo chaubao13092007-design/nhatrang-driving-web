@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js';
-import { OpenWorldMap } from './world.js';
-import { RealMirrorSystem } from './mirrors.js';
+import { ViosVehicle } from './physics.js?v=20261218b';
+import { OpenWorldMap } from './world.js?v=20261218b';
+import { RealMirrorSystem } from './mirrors.js?v=20261218b';
+import { DashCluster } from './cluster.js?v=20261218b';
 import { VehicleAudio } from './audio.js';
 import { VehicleHUD } from './hud.js';
 import { RobloxGamepadController } from './gamepad.js';
@@ -59,12 +60,16 @@ async function boot() {
     car.attachGLB(viosGltf.scene);
     car.teleport(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
 
-    const mirrors = new RealMirrorSystem(renderer, scene, car.carGroup);
+    // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
+    // Mắt người lái trong toạ độ mô hình xe = vị trí camera khoang lái bên dưới (-0.34, 1.19, -0.08) đổi trục.
+    const mirrors = new RealMirrorSystem(renderer, scene, car, { eyeModel: new THREE.Vector3(0.34, 1.19, 0.08) });
+    // [MỚI] Đồng hồ sống trên táp-lô (vòng tua, tốc độ, số, đèn báo)
+    const dash = new DashCluster(car);
     const audio = new VehicleAudio();
     const hud = new VehicleHUD();
 
     // Expose debug handle for automated browser verification & quick inspection
-    window.__SIM = { car, map, mirrors, hud, TELEPORTS };
+    window.__SIM = { car, map, mirrors, dash, hud, TELEPORTS };
 
     // Input & Camera State
     const keys = {};
@@ -72,11 +77,16 @@ async function boot() {
     let steerMode = 'Pad'; // 'Pad' = auto-return, 'Real' = hold-angle wheel (K)
     let steerModeChosen = false;
     let steerAngle = 0;
+    // [MỚI vòng kiểm tra 1] Bàn phím không còn bật/tắt 0–100% tức thì: ga, phanh, côn nhấn/nhả dần như chân thật
+    let kbThr = 0, kbBrk = 0, kbClu = 0;
+    let padLowT = 0, padBA = false; // [MỚI vòng kiểm tra 5] hỗ trợ phanh gấp cho cò tay cầm
+    const approach = (v, target, rate) => v + THREE.MathUtils.clamp(target - v, -rate, rate);
     let mouseYaw = 0;
     let mousePitch = 0;
     let lookPitch = 0;
     let fovOffset = 0;
     let rmbDown = false;
+    let cockpitTipShown = false;
 
     const elBtnCam = document.getElementById('btn-cam');
     const elBtnTrans = document.getElementById('btn-trans');
@@ -87,6 +97,8 @@ async function boot() {
     const elGpBadge = document.getElementById('gp-badge');
 
     const updateCamButton = () => {
+      // [MỚI] Ngồi trong xe: ẩn bảng đồng hồ phụ (xem đồng hồ thật trên táp-lô); N để hiện lại
+      document.body.classList.toggle('cockpit-view', camMode === 'Cockpit');
       if (elBtnCam) {
         elBtnCam.textContent = camMode === 'Cockpit' ? '🎥 Góc nhìn: Khoang lái (V/A)' : '🎥 Góc nhìn: Sau xe (V/A)';
       }
@@ -100,6 +112,10 @@ async function boot() {
       camera.fov = (camMode === 'Cockpit' ? 60 : 62) + fovOffset;
       camera.updateProjectionMatrix();
       updateCamButton();
+      if (camMode === 'Cockpit' && !cockpitTipShown) {
+        cockpitTipShown = true;
+        hud.showToast('Đồng hồ nằm trên táp-lô sau vô lăng • N: hiện bảng phụ • , / . : nhìn gương cửa', 4200);
+      }
     };
 
     const toggleTrans = () => {
@@ -126,11 +142,43 @@ async function boot() {
       hud.showToast(car.autoClutch ? 'Đã BẬT hỗ trợ tự động đỡ côn' : 'Đã TẮT hỗ trợ côn — dùng côn thật 100%');
     };
 
+    // [SỬA] Góc quay hiện tại của xe (độ), dùng cho cứu xe và nhớ vị trí an toàn
+    const carYawDeg = () => {
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(car.carGroup.quaternion);
+      return THREE.MathUtils.radToDeg(Math.atan2(-fwd.x, -fwd.z));
+    };
+    // [SỬA] Vị trí an toàn gần nhất (xe đứng thẳng, ít nhất 3 bánh chạm đường).
+    // Rơi khỏi đèo/ra khỏi bản đồ thì xe được đưa về đây thay vì rơi mãi.
+    const safePose = { x: 0, y: 0, z: 0, yaw: 0, timer: 0 };
+    const rememberSafePose = (x, y, z, yaw) => {
+      safePose.x = x; safePose.y = y; safePose.z = z; safePose.yaw = yaw;
+    };
+    rememberSafePose(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
+    const snapChaseCam = () => {
+      chaseCamPos.copy(car.carGroup.position).add(new THREE.Vector3(0, 2.3, 6.5).applyQuaternion(car.carGroup.quaternion));
+    };
+    const teleportTo = (tp) => {
+      car.teleport(tp.x, tp.y, tp.z, tp.yaw);
+      rememberSafePose(tp.x, tp.y, tp.z, tp.yaw);
+      snapChaseCam();
+      hud.showToast(tp.label);
+    };
+    const backToSafePose = (msg) => {
+      car.teleport(safePose.x, safePose.y + 1.0, safePose.z, safePose.yaw);
+      snapChaseCam();
+      hud.showToast(msg);
+    };
+
     const resetCarInPlace = () => {
       const p = car.carGroup.position;
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(car.carGroup.quaternion);
-      const yawDeg = THREE.MathUtils.radToDeg(Math.atan2(-fwd.x, -fwd.z));
-      car.teleport(p.x, p.y + 1.2, p.z, yawDeg);
+      const anyGrounded = car.wheels.some((w) => w.grounded);
+      const falling = car.body.linvel().y < -3;
+      // Đang rơi giữa không trung (không bánh nào chạm đất) thì đưa về chỗ an toàn
+      if (!anyGrounded && (falling || p.y < safePose.y - 4)) {
+        backToSafePose('Đã đưa xe về đoạn đường an toàn gần nhất');
+        return;
+      }
+      car.teleport(p.x, p.y + 1.2, p.z, carYawDeg());
       hud.showToast('Đã đặt lại xe trên mặt đường');
     };
 
@@ -172,7 +220,7 @@ async function boot() {
       toggleTCS: () => {
         car.tcs = !car.tcs;
         audio.playClick(true);
-        hud.showToast(`TCS (Kiểm soát lực kéo): ${car.tcs ? 'BẬT' : 'TẮT'}`);
+        hud.showToast(`TRC + VSC (chống trượt bánh + cân bằng điện tử): ${car.tcs ? 'BẬT' : 'TẮT'}`);
       },
       toggleHeadlight: () => {
         audio.init();
@@ -235,7 +283,7 @@ async function boot() {
         hud.showToast(steerMode === 'Real' ? 'Vô lăng XOAY: giữ = xoay, buông = giữ góc' : 'Vô lăng TAY CẦM: buông = tự về giữa');
       } else if (code === 'KeyT') {
         car.tcs = !car.tcs;
-        hud.showToast(`TCS: ${car.tcs ? 'BẬT' : 'TẮT'}`);
+        hud.showToast(`TRC + VSC: ${car.tcs ? 'BẬT' : 'TẮT'}`);
       } else if (code === 'BracketLeft' || code === 'BracketRight') {
         fovOffset = THREE.MathUtils.clamp(fovOffset + (code === 'BracketLeft' ? -5 : 5), -20, 25);
         camera.fov = (camMode === 'Cockpit' ? 60 : 62) + fovOffset;
@@ -258,24 +306,37 @@ async function boot() {
         hud.showToast(`ABS: ${car.abs ? 'BẬT' : 'TẮT'}`);
       } else if (code === 'KeyR') {
         resetCarInPlace();
+      } else if (code === 'KeyN') {
+        const forced = document.body.classList.toggle('hud-forced');
+        if (camMode === 'Cockpit') hud.showToast(forced ? 'Đã hiện bảng đồng hồ phụ' : 'Đã ẩn bảng đồng hồ phụ (xem đồng hồ trên táp-lô)');
+      } else if (code === 'Slash') {
+        e.preventDefault();
+        elHelpPanel?.classList.toggle('hidden');
       } else if (code === 'Digit1') {
-        car.teleport(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
-        hud.showToast(TELEPORTS.nhatrang.label);
+        teleportTo(TELEPORTS.nhatrang);
       } else if (code === 'Digit2') {
-        car.teleport(TELEPORTS.pass.x, TELEPORTS.pass.y, TELEPORTS.pass.z, TELEPORTS.pass.yaw);
-        hud.showToast(TELEPORTS.pass.label);
+        teleportTo(TELEPORTS.pass);
       } else if (code === 'Digit3') {
-        car.teleport(TELEPORTS.dalat.x, TELEPORTS.dalat.y, TELEPORTS.dalat.z, TELEPORTS.dalat.yaw);
-        hud.showToast(TELEPORTS.dalat.label);
+        teleportTo(TELEPORTS.dalat);
       } else if (code === 'Digit4') {
-        car.teleport(TELEPORTS.hanoi.x, TELEPORTS.hanoi.y, TELEPORTS.hanoi.z, TELEPORTS.hanoi.yaw);
-        hud.showToast(TELEPORTS.hanoi.label);
+        teleportTo(TELEPORTS.hanoi);
       }
     });
 
     window.addEventListener('keyup', (e) => {
       keys[e.code] = false;
     });
+
+    // [MỚI] Không rê chuột 4 giây thì thanh nút trên cùng mờ đi cho màn hình gọn như đang lái thật
+    let idleTimer = 0;
+    const wakeUi = () => {
+      document.body.classList.remove('ui-idle');
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => document.body.classList.add('ui-idle'), 4000);
+    };
+    window.addEventListener('mousemove', wakeUi);
+    window.addEventListener('mousedown', wakeUi);
+    wakeUi();
 
     // Mouse Free-Look (Right Mouse Button drag)
     renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -298,12 +359,7 @@ async function boot() {
         audio.init();
         const key = btn.dataset.tp;
         const tp = TELEPORTS[key];
-        if (tp) {
-          car.teleport(tp.x, tp.y, tp.z, tp.yaw);
-          const q = car.carGroup.quaternion;
-          chaseCamPos.copy(car.carGroup.position).add(new THREE.Vector3(0, 2.3, 6.5).applyQuaternion(q));
-          hud.showToast(tp.label);
-        }
+        if (tp) teleportTo(tp);
       });
     });
 
@@ -315,6 +371,7 @@ async function boot() {
         const next = !mirrors.enabled;
         mirrors.setEnabled(next);
         elBtnMirrors.classList.toggle('active', next);
+        elBtnMirrors.textContent = `🪞 Gương phản chiếu: ${next ? 'BẬT' : 'TẮT'}`;
       });
     }
     if (elBtnHelp && elHelpPanel) {
@@ -360,9 +417,32 @@ async function boot() {
         elGpBadge.classList.add('active');
       }
 
-      const thr = Math.max((keys['KeyW'] || keys['ArrowUp']) ? 1 : 0, gp.throttle);
-      const brk = Math.max((keys['KeyS'] || keys['ArrowDown']) ? 1 : 0, gp.brake);
-      const clu = Math.max((keys['ShiftLeft'] || keys['ShiftRight']) ? 1 : 0, gp.clutch);
+      // [SỬA vòng kiểm tra 1] Giữ W: ga lên hết trong ~0,4 s (nhả ra về 0 trong ~0,2 s).
+      // [SỬA vòng kiểm tra 3, 4] Giữ S: phanh tăng 2 nấc: 0,2 s đầu chỉ tới 20% (chạm nhẹ S là rà phanh ~0,3 g), giữ tiếp thì
+      // 0,15 s sau là phanh hết cỡ như xe có hỗ trợ phanh gấp (BA). Tay cầm vẫn phanh theo độ bóp cò. Nhả Shift: côn nhả nhanh tới điểm bắt đầu ăn, đi chậm qua đoạn ăn côn
+      // rồi nhả hết (~0,9 s) - như người lái nhả côn đều chân, nên vào số 1 không ga xe vẫn bò, không chết máy.
+      const thrKey = (keys['KeyW'] || keys['ArrowUp']) ? 1 : 0;
+      const brkKey = (keys['KeyS'] || keys['ArrowDown']) ? 1 : 0;
+      const cluKey = (keys['ShiftLeft'] || keys['ShiftRight']) ? 1 : 0;
+      kbThr = approach(kbThr, thrKey, frameDt / (thrKey > kbThr ? 0.4 : 0.2));
+      if (brkKey > kbBrk) kbBrk = Math.min(1, kbBrk + frameDt * (kbBrk < 0.2 ? 0.2 / 0.2 : 0.8 / 0.15));
+      else kbBrk = approach(kbBrk, brkKey, frameDt / 0.15);
+      if (cluKey) {
+        kbClu = approach(kbClu, 1, frameDt / 0.12); // đạp côn xuống nhanh
+      } else {
+        const biteEnd = car.C.clutchBiteEnd; // côn bắt đầu ăn
+        const slowUntil = car.C.clutchBiteStart + 0.12; // qua gần hết đoạn ăn côn thì nhả nhanh lại
+        const rate = kbClu > biteEnd ? 3.2 : kbClu > slowUntil ? 0.4 : 3.0;
+        kbClu = Math.max(0, kbClu - rate * frameDt);
+      }
+      const thr = Math.max(kbThr, gp.throttle);
+      // [MỚI vòng kiểm tra 5] Hỗ trợ phanh gấp (BA) cho tay cầm: bóp cò từ gần 0 lên quá 70% trong ≤0,15 s thì xe hiểu là
+      // phanh gấp và phanh hết cỡ, tới khi nhả cò xuống dưới 30%. Bóp từ từ như phanh thường thì không bao giờ kích hoạt.
+      if (gp.brake < 0.1) { padLowT = 0; padBA = false; } else padLowT += frameDt;
+      if (!padBA && gp.brake >= 0.7 && padLowT <= 0.15) padBA = true;
+      if (padBA && gp.brake < 0.3) padBA = false;
+      const brk = Math.max(kbBrk, padBA ? 1 : gp.brake);
+      const clu = Math.max(kbClu, gp.clutch);
       const kbSteer = ((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0) - ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0);
       const strCmd = Math.abs(gp.steer) > Math.abs(kbSteer) ? gp.steer : kbSteer;
       const horn = !!keys['KeyG'] || gp.horn;
@@ -379,10 +459,15 @@ async function boot() {
       lookPitch += (mousePitch - lookPitch) * Math.min(1, frameDt * 12);
 
       // Speed-sensitive steering limit + Real/Pad steer modes
-      const maxRad = THREE.MathUtils.degToRad(car.C.maxSteerDeg) / (1 + Math.max(0, Math.abs(car.speedMS) - 6) * 0.075);
+      // [SỬA vòng kiểm tra 1] Góc lái tối đa giảm mạnh hơn theo tốc độ: ở 100 km/h chỉ còn ~7° ở bánh (trước ~13°,
+      // đánh hết là xe trượt thẳng). Tốc độ quay bánh lái 1,0 rad/s ≈ vô lăng quay ~950°/s (trước 2,5 rad/s ≈ 2400°/s).
+      const maxRad = THREE.MathUtils.degToRad(car.C.maxSteerDeg) / (1 + Math.max(0, Math.abs(car.speedMS) - 6) * 0.18);
       if (steerMode === 'Pad') {
         const target = strCmd * maxRad;
-        const rate = (strCmd !== 0 ? 2.5 : 3.6) * frameDt;
+        let rate = (strCmd !== 0 ? 1.0 : 1.45) * frameDt;
+        // [SỬA vòng kiểm tra 5] Phím A/D chỉ bật/tắt nên ở tốc độ cao bánh lái quay chậm lại: 100 km/h chạm A 0,1 s chỉ
+        // lệch ~2° (xe dạt ~0,14 g như chuyển làn), giữ A vẫn cua hết bám sau ~0,35 s. Dưới ~30 km/h (đỗ xe) không đổi. Tay cầm không đổi.
+        if (kbSteer !== 0 && strCmd === kbSteer) rate /= 1 + Math.max(0, Math.abs(car.speedMS) - 8) * 0.10;
         steerAngle += THREE.MathUtils.clamp(target - steerAngle, -rate, rate);
       } else {
         if (strCmd !== 0) {
@@ -407,6 +492,21 @@ async function boot() {
         accumulator -= FIXED_DT;
       }
       car.syncVisuals();
+
+      // [SỬA] Nhớ chỗ an toàn mỗi 0,5 giây, và tự cứu xe khi rơi khỏi bản đồ
+      {
+        const cp = car.carGroup.position;
+        const upY = new THREE.Vector3(0, 1, 0).applyQuaternion(car.carGroup.quaternion).y;
+        const groundedCount = car.wheels.reduce((n, w) => n + (w.grounded ? 1 : 0), 0);
+        safePose.timer += frameDt;
+        if (safePose.timer >= 0.5 && groundedCount >= 3 && upY > 0.85) {
+          safePose.timer = 0;
+          rememberSafePose(cp.x, cp.y, cp.z, carYawDeg());
+        }
+        if (cp.y < safePose.y - 25 || cp.y < -40) {
+          backToSafePose('Xe rơi khỏi đường — đã đưa về đoạn đường an toàn gần nhất');
+        }
+      }
 
       // Update Camera (1st-Person Driver Cockpit or Smooth 3rd-Person Chase)
       car.carGroup.updateMatrixWorld(true);
@@ -442,9 +542,9 @@ async function boot() {
       const yawRad = Math.atan2(fwd.x, -fwd.z);
 
       map.update(now / 1000, carPos);
-      mirrors.updateTargets(car.interiorGroup);
+      dash.update(frameDt);
+      mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
       renderer.render(scene, camera);
-      mirrors.renderOverlay();
 
       audio.update(car);
       hud.update(car, carPos, yawRad, steerMode);

@@ -14,6 +14,43 @@ import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
+// [SỬA] Đồi núi tự nhiên thay cho hình nón trơn. Mọi điểm đều nằm TRONG hình nón cũ cùng bán kính/chiều cao
+// (chỉ hạ thấp hoặc thu vào), nên không bao giờ nhô lên che đường đèo như lỗi đã sửa trước.
+function makeHillGeometry(radius, height, seed = 0) {
+  const geo = new THREE.ConeGeometry(radius, height, 56, 14, true);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const low = new THREE.Color(0x2b4f27);
+  const mid = new THREE.Color(0x3c6131);
+  const high = new THREE.Color(0x5b6447);
+  const c = new THREE.Color();
+  const half = height / 2;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const t = (y + half) / height; // 0 chân đồi, 1 đỉnh nón cũ
+    const a = Math.atan2(z, x);
+    const n1 = 0.5 + 0.5 * Math.sin(a * 3 + seed) * Math.cos(a * 5 - seed * 1.7 + t * 4);
+    const n2 = 0.5 + 0.5 * Math.sin(a * 11 + t * 9 + seed * 2.3);
+    const noise = 0.65 * n1 + 0.35 * n2; // 0..1
+    let ny = y;
+    let k = 1;
+    if (t > 0.001) {
+      const s = 1 - t; // bán kính tương đối trên nón cũ
+      const tNew = Math.pow(1 - s, 1.45) * (1 - 0.14 * noise);
+      ny = -half + tNew * height;
+      k = 1 - 0.06 * n2 * Math.min(1, t * 4);
+    }
+    pos.setXYZ(i, x * k, ny, z * k);
+    const h = (ny + half) / height;
+    c.copy(low).lerp(mid, Math.min(1, h * 1.6)).lerp(high, Math.max(0, h - 0.55) * 1.4 * (0.6 + 0.4 * n1));
+    c.multiplyScalar(0.9 + 0.2 * n2);
+    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class OpenWorldMap {
   constructor(RAPIER, world, scene, renderer) {
     this.RAPIER = RAPIER;
@@ -38,7 +75,8 @@ export class OpenWorldMap {
 
     this.ambient = new THREE.HemisphereLight(0xe0f2fe, 0x6b7280, 1.35);
     this.scene.add(this.ambient);
-    this.fillLight = new THREE.AmbientLight(0xffffff, 0.42);
+    // [SỬA] Ánh sáng phụ đều khắp mọi hướng làm bóng râm và trong cabin sáng như ban ngày ngoài trời → hạ nhiều
+    this.fillLight = new THREE.AmbientLight(0xffffff, 0.18);
     this.scene.add(this.fillLight);
 
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.8);
@@ -107,7 +145,8 @@ export class OpenWorldMap {
     this.sun.color.setHex(sunCol);
     this.sun.intensity = sunIntensity;
     this.ambient.color.setHex(ambSky);
-    this.ambient.intensity = isNight ? 0.35 : 0.92;
+    this.ambient.intensity = isNight ? 0.3 : 0.92;
+    this.fillLight.intensity = isNight ? 0.05 : 0.18;
     this.scene.fog = new THREE.FogExp2(fogCol, isNight ? 0.00075 : 0.00045);
 
     this.towerFloodlights.forEach((l) => {
@@ -177,7 +216,41 @@ export class OpenWorldMap {
     this.buildNorthRouteAndBridge(asphaltMat);
     buildHaNoiCity(this.RAPIER, this.world, this.scene, asphaltMat, this.pbr, this.waterMaterials, this.sunDir);
 
+    // [SỬA] Biển hiệu, vạch kẻ, dây cáp... dùng vật liệu "không nhận ánh sáng" nên tự sáng cả ban đêm
+    // và không có bóng râm → đổi hết sang vật liệu có ánh sáng như vật thật.
+    this.relightFlatMaterials();
+
     onProgress(96, 'Hoàn tất nạp bản đồ liên tỉnh Việt Nam!');
+  }
+
+  relightFlatMaterials() {
+    const cache = new Map();
+    let count = 0;
+    this.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const swap = (m) => {
+        if (!m || !m.isMeshBasicMaterial) return m;
+        if (cache.has(m)) return cache.get(m);
+        const isSign = !!m.map;
+        const n = new THREE.MeshStandardMaterial({
+          color: m.color.clone(),
+          map: m.map || null,
+          side: m.side,
+          transparent: m.transparent,
+          opacity: m.opacity,
+          roughness: isSign ? 0.55 : 0.68,
+          metalness: 0,
+          polygonOffset: m.polygonOffset || !isSign,
+          polygonOffsetFactor: m.polygonOffset ? m.polygonOffsetFactor : -1,
+        });
+        n.name = m.name;
+        cache.set(m, n);
+        count++;
+        return n;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+    });
+    if (count) console.log(`[Bản đồ] Đã đổi ${count} vật liệu phẳng sang vật liệu nhận ánh sáng`);
   }
 
   async buildNhaTrangZone(asphaltMat, onProgress) {
@@ -258,7 +331,8 @@ export class OpenWorldMap {
         o.material = new THREE.MeshStandardMaterial({ color: 0x262a32, roughness: 0.84 });
         addTrimeshCollider(this.RAPIER, this.world, o.geometry, o.matrixWorld);
       } else if (o.name.includes('Marking')) {
-        o.material = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+        // [SỬA] Vạch sơn trước đây không nhận ánh sáng nên ban đêm vẫn trắng sáng rực → dùng vật liệu có ánh sáng
+        o.material = new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.62, polygonOffset: true, polygonOffsetFactor: -2 });
         o.position.y += 0.04;
       } else if (o.name.includes('MedianGrass')) {
         o.material = new THREE.MeshStandardMaterial({ color: 0x3b7a38, roughness: 0.9 });
@@ -328,7 +402,7 @@ export class OpenWorldMap {
     const westSign = new THREE.Mesh(
       new THREE.BoxGeometry(0.35, 1.3, 10.5),
       new THREE.MeshStandardMaterial({
-        map: makeSignTexture(['⚪ THÁP TRẦM HƯƠNG'], {
+        map: makeSignTexture(['THÁP TRẦM HƯƠNG'], {
           bg: '#1e3a5f',
           color: '#fef08a',
           borderColor: '#facc15',
@@ -495,7 +569,10 @@ export class OpenWorldMap {
       // Hairpin 1 (South bend, elevation +10.5m)
       [-295.0, 8.2,  -185.0],
       [-335.0, 12.0, -135.0],
-      [-318.0, 15.8, -82.0],
+      // [SỬA] Điểm cũ [-318, 15.8, -82] làm khúc cua gắt bán kính chỉ ~8 m (đường rộng 12,5 m nên mép trong bị gập).
+      // Tách thành 2 điểm để khúc cua tròn hơn (bán kính nhỏ nhất ~19 m, dốc tối đa ~10%).
+      [-335.0, 14.6, -105.0],
+      [-340.0, 16.8, -80.0],
       [-365.0, 19.5, -66.0],
       // Hairpin 2 (North climb, elevation +27m)
       [-445.0, 24.5, -118.0],
@@ -517,6 +594,7 @@ export class OpenWorldMap {
       mountainSkirt: true,
       cliffSide: 1,       // Rugged striated rock cliff on uphill side
       guardrailSide: -1,  // Steel W-beam guardrail on valley side!
+      guardrailColliderMinY: 3.0, // [SỬA] lan can chắn xe từ lúc đường bắt đầu lên cao
     });
 
     // Underlying green mountain range backdrop under the pass so there is zero void beneath switchbacks!
@@ -526,11 +604,22 @@ export class OpenWorldMap {
       [-700, 36, -150, 240, 78, 240],
     ];
     massifSpecs.forEach(([mx, my, mz, sx, sy, sz]) => {
+      // [SỬA] Trước đây là hình nón trơn (nhìn như cái phễu úp) → đồi có sườn lõm, gồ ghề, màu loang
       const m = new THREE.Mesh(
-        new THREE.ConeGeometry(sx * 0.72, sy, 14),
-        new THREE.MeshStandardMaterial({ color: 0x2d5429, roughness: 0.95 })
+        makeHillGeometry(sx * 0.72, sy, mx * 0.013 + mz * 0.007),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 })
       );
-      m.position.set(mx, my - 8, mz);
+      m.receiveShadow = true;
+      // [SỬA] Trước đây đỉnh các khối núi nhô lên CAO HƠN mặt đường đèo (che lấp cả đoạn đường).
+      // Hạ mỗi khối núi xuống sao cho mặt núi luôn thấp hơn mặt đường ít nhất 3 m.
+      const r = sx * 0.72;
+      let apexY = my - 8 + sy / 2;
+      for (const s of built.samples) {
+        const d = Math.hypot(s.pt.x - mx, s.pt.z - mz);
+        if (d >= r) continue;
+        apexY = Math.min(apexY, s.pt.y - 3 + sy * (d / r));
+      }
+      m.position.set(mx, apexY - sy / 2, mz);
       passGroup.add(m);
     });
 
@@ -611,6 +700,8 @@ export class OpenWorldMap {
       stepM: 4.0,
       asphaltMat,
       guardrailSide: 1,
+      guardrailColliderMinY: 1.0, // [SỬA] lan can chắn xe ở đoạn cầu cao
+      minY: 0.04, // [SỬA] đoạn z -433..-492 trước bị võng xuống dưới mặt cỏ (thấp nhất -0,21 m)
     });
 
     // Sông Cái Estuary Water with animated Fresnel water shader!
@@ -641,9 +732,10 @@ export class OpenWorldMap {
     // Rolling Tam Điệp / Bắc Trung Bộ green hills screening Nha Trang skyline from Hà Nội!
     for (const [hx, hz, r, h] of [[-185, -560, 125, 68], [85, -580, 135, 74], [195, -710, 145, 66]]) {
       const hill = new THREE.Mesh(
-        new THREE.ConeGeometry(r, h, 16),
-        new THREE.MeshStandardMaterial({ color: 0x355e32, roughness: 0.95 })
+        makeHillGeometry(r, h, hx * 0.011 + hz * 0.005),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 })
       );
+      hill.receiveShadow = true;
       hill.position.set(hx, h * 0.45 - 2, hz);
       northGroup.add(hill);
     }

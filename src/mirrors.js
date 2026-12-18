@@ -1,157 +1,461 @@
 import * as THREE from 'three';
 
-// Zero-CPU-Stall GPU-Only Rearview Mirrors!
-// Renders 3 live WebGLRenderTargets onto an Orthographic HUD Overlay directly on the GPU
-// (eliminates gl.readPixels pipeline stalls -> 10x higher FPS while keeping 100% real reflections!)
+// =====================================================================================
+// GƯƠNG THẬT GẮN TRÊN XE (gương chiếu hậu trong + 2 gương cửa)
+// -------------------------------------------------------------------------------------
+// Không còn 3 khung gương nổi trên màn hình. Hình phản chiếu được vẽ thẳng lên mặt kính
+// của 3 chiếc gương có sẵn trong mô hình Vios, giống hệt gương thật:
+//  - Mỗi gương là một mặt phẳng. Lấy mắt người xem (camera đang dùng) đối xứng qua mặt
+//    phẳng đó được "mắt ảo" phía sau gương. Từ mắt ảo dựng một khung nhìn lệch trục
+//    khớp đúng 4 góc mặt kính -> ảnh nhìn qua khung này chính là ảnh trong gương.
+//    Mặt phẳng cắt gần đặt đúng tại mặt kính nên vỏ gương / cửa xe phía sau kính không
+//    lọt vào ảnh.
+//  - Quay đầu (chuột phải, phím , .) hay đổi góc nhìn thì ảnh trong gương đổi theo,
+//    vì nó luôn tính từ vị trí mắt hiện tại.
+//  - Ảnh được dán lên kính theo toạ độ của chính chiếc xe, nên khi xe chạy nhanh ảnh
+//    không bị trượt khỏi kính dù gương chỉ vẽ lại 15–60 lần/giây.
+//  - Gương cửa bên phụ hơi lồi (nhìn rộng hơn, vật trông nhỏ hơn) như đa số xe;
+//    gương bên lái lồi rất nhẹ; gương trong xe phẳng.
+//  - Gương được chỉnh sẵn cho tư thế ngồi lái: gương trong xe xoay về phía người lái
+//    (~22°) cho thấy trọn kính hậu; gương cửa thấy một dải thân xe ở mép trong.
+// =====================================================================================
+
+const GLASS_UV = [0.9375, 0.0625]; // ô màu "mặt kính gương" trong ảnh atlas của mô hình
+const UV_TOL = 0.004;
+
+// Toạ độ mô hình GLB: +Z phía trước, +X bên trái (bên lái, xe tay lái thuận), +Y lên trên.
+const MIRROR_SPECS = [
+  {
+    name: 'left', // gương cửa bên lái
+    meshName: 'Vios_Exterior_Trim',
+    box: [[0.76, 0.93, 0.58], [0.98, 1.10, 0.72]],
+    aimDir: [0.08, -0.03, -1], // nhìn ra sau, chếch ra ngoài ~4,6° (thấy một dải thân xe)
+    widen: 1.1,
+    rtWidth: 320,
+  },
+  {
+    name: 'right', // gương cửa bên phụ (hơi lồi)
+    meshName: 'Vios_Exterior_Trim',
+    box: [[-0.98, 0.93, 0.58], [-0.76, 1.10, 0.72]],
+    aimDir: [-0.06, -0.03, -1],
+    widen: 1.4,
+    rtWidth: 320,
+  },
+  {
+    name: 'center', // gương chiếu hậu trong xe
+    meshName: 'Vios_Interior_Dash',
+    box: [[-0.14, 1.20, 0.39], [0.14, 1.30, 0.43]],
+    aimDir: [0, -0.05, -1], // ngắm giữa kính hậu
+    widen: 1.0,
+    rtWidth: 512,
+    // vỏ gương trong xe xoay cùng mặt kính quanh chân gương
+    housing: { uv: [0.184, 0.25, 0.059, 0.125], box: [[-0.15, 1.20, 0.395], [0.15, 1.30, 0.48]] },
+    pivot: [0, 1.285, 0.45],
+  },
+];
+
+const inBox = (p, box, pad = 0) =>
+  p.x >= box[0][0] - pad && p.x <= box[1][0] + pad &&
+  p.y >= box[0][1] - pad && p.y <= box[1][1] + pad &&
+  p.z >= box[0][2] - pad && p.z <= box[1][2] + pad;
+
+// Tách các tam giác thoả điều kiện ra khỏi lưới (mesh); trả về chúng trong toạ độ modelWrap.
+function takeTriangles(mesh, toModel, test) {
+  const g = mesh.geometry;
+  const pos = g.attributes.position;
+  const uv = g.attributes.uv;
+  const nor = g.attributes.normal;
+  if (!pos || !uv) return [];
+  if (g.groups && g.groups.length > 1) return [];
+  const idx = g.index ? g.index.array : null;
+  const triCount = idx ? idx.length / 3 : pos.count / 3;
+  const nMat = new THREE.Matrix3().getNormalMatrix(toModel);
+  const keep = [];
+  const taken = [];
+  const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const U = [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
+  for (let t = 0; t < triCount; t++) {
+    const ii = idx ? [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]] : [t * 3, t * 3 + 1, t * 3 + 2];
+    for (let k = 0; k < 3; k++) {
+      P[k].fromBufferAttribute(pos, ii[k]).applyMatrix4(toModel);
+      U[k].fromBufferAttribute(uv, ii[k]);
+    }
+    if (test(P, U)) {
+      taken.push({
+        p: P.map((v) => v.clone()),
+        uv: U.map((v) => v.clone()),
+        n: ii.map((i) => (nor ? new THREE.Vector3().fromBufferAttribute(nor, i).applyMatrix3(nMat).normalize() : new THREE.Vector3(0, 0, -1))),
+      });
+    } else {
+      keep.push(ii[0], ii[1], ii[2]);
+    }
+  }
+  if (taken.length) {
+    const newGeo = g.clone();
+    newGeo.setIndex(pos.count > 65535 ? new THREE.Uint32BufferAttribute(keep, 1) : new THREE.Uint16BufferAttribute(keep, 1));
+    newGeo.clearGroups();
+    mesh.geometry = newGeo;
+  }
+  return taken;
+}
+
+const triArea = (t) => new THREE.Vector3().subVectors(t.p[1], t.p[0]).cross(new THREE.Vector3().subVectors(t.p[2], t.p[0])).length() * 0.5;
+
+const VERT = /* glsl */ `
+uniform mat4 textureMatrix;
+varying vec4 vMirrorUv;
+void main() {
+  vMirrorUv = textureMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const FRAG = /* glsl */ `
+uniform sampler2D tMirror;
+uniform float reflectance;
+uniform vec3 tint;
+varying vec4 vMirrorUv;
+void main() {
+  vec2 uv = vMirrorUv.xy / vMirrorUv.w;
+  vec3 col = texture2D(tMirror, clamp(uv, 0.002, 0.998)).rgb;
+  // mép kính hơi tối (viền vát của mặt gương thật)
+  vec2 e = smoothstep(0.0, 0.035, uv) * smoothstep(0.0, 0.035, 1.0 - uv);
+  col *= reflectance * tint * mix(0.72, 1.0, e.x * e.y);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 export class RealMirrorSystem {
-  constructor(renderer, scene, carGroup) {
+  /**
+   * @param renderer  WebGLRenderer
+   * @param scene     Scene
+   * @param car       ViosVehicle (cần car.modelWrap, car.interiorGroup sau attachGLB)
+   * @param opts      { eyeModel: Vector3 } vị trí mắt người lái trong toạ độ mô hình
+   */
+  constructor(renderer, scene, car, opts = {}) {
     this.renderer = renderer;
     this.scene = scene;
-    this.carGroup = carGroup;
+    this.car = car;
     this.enabled = true;
-    this.frameCounter = 0;
+    this.ready = false;
+    this.mirrors = [];
+    this.frame = 0;
+    this._lastT = 0;
+    this._avgDt = 1 / 60;
+    this.eyeModel = opts.eyeModel ? opts.eyeModel.clone() : new THREE.Vector3(0.34, 1.19, 0.08);
 
-    // Hide the old 2D canvases inside the HTML mirror frames so the transparent frames border our GPU quads!
-    ['mirror-left-canvas', 'mirror-center-canvas', 'mirror-right-canvas'].forEach((id) => {
-      const c = document.getElementById(id);
-      if (c) c.style.opacity = '0';
-    });
-    document.querySelectorAll('.mirror-housing').forEach((el) => {
-      el.style.background = 'transparent';
-    });
+    const ext = renderer.extensions;
+    this.rtType = ext && (ext.has('EXT_color_buffer_half_float') || ext.has('EXT_color_buffer_float')) ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
-    this.hudScene = new THREE.Scene();
-    this.hudCam = new THREE.OrthographicCamera(0, window.innerWidth, window.innerHeight, 0, -1, 1);
+    // Camera ảo dùng chung cho cả 3 gương (ma trận đặt tay mỗi lần vẽ)
+    this.vCam = new THREE.PerspectiveCamera();
+    this.vCam.matrixAutoUpdate = false;
+    this.vCam.matrixWorldAutoUpdate = false;
 
-    this.specs = [
-      {
-        name: 'left',
-        selector: '.mirror-left',
-        rtW: 256,
-        rtH: 140,
-        fov: 38,
-        localPos: new THREE.Vector3(-0.96, 0.96, -0.48),
-        aimDir: new THREE.Vector3(-0.09, -0.05, 1.0).normalize(),
-      },
-      {
-        name: 'center',
-        selector: '.mirror-center',
-        rtW: 320,
-        rtH: 104,
-        fov: 32,
-        localPos: new THREE.Vector3(0.0, 1.21, -0.18),
-        aimDir: new THREE.Vector3(0.0, 0.02, 1.0).normalize(),
-      },
-      {
-        name: 'right',
-        selector: '.mirror-right',
-        rtW: 256,
-        rtH: 140,
-        fov: 38,
-        localPos: new THREE.Vector3(0.96, 0.96, -0.48),
-        aimDir: new THREE.Vector3(0.09, -0.06, 1.0).normalize(),
-      },
-    ];
-
-    this.mirrors = this.specs.map((s) => {
-      const target = new THREE.WebGLRenderTarget(s.rtW, s.rtH, {
-        minFilter: THREE.LinearFilter,
-        magFilter: THREE.LinearFilter,
-        depthBuffer: true,
-      });
-      const cam = new THREE.PerspectiveCamera(s.fov, s.rtW / s.rtH, 0.35, 520);
-      const geo = new THREE.PlaneGeometry(1, 1);
-      // Horizontal mirror flip in UV space directly on GPU!
-      const uv = geo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) {
-        uv.setX(i, 1.0 - uv.getX(i));
-      }
-      const mat = new THREE.MeshBasicMaterial({ map: target.texture, depthTest: false, depthWrite: false });
-      const quad = new THREE.Mesh(geo, mat);
-      this.hudScene.add(quad);
-      const domEl = document.querySelector(s.selector);
-      return { ...s, target, cam, quad, domEl };
+    // Khi tắt phản chiếu: mặt kính chỉ còn phản chiếu bầu trời mờ (không vẽ thêm gì)
+    this.fallbackMat = new THREE.MeshStandardMaterial({ color: 0x1a1f24, metalness: 1.0, roughness: 0.08, envMapIntensity: 0.9, side: THREE.DoubleSide });
+    // Trong lúc vẽ ảnh gương: kính cửa sổ dùng vật liệu trong suốt đơn giản (kính "transmission"
+    // thật sẽ bắt máy vẽ thêm cả một lượt toàn màn hình cho mỗi gương -> rất nặng)
+    this.cheapWindowMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2a36, metalness: 0.1, roughness: 0.06, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide,
     });
 
-    this._worldPos = new THREE.Vector3();
-    this._lookTarget = new THREE.Vector3();
-    this._worldAim = new THREE.Vector3();
-    this._carUp = new THREE.Vector3();
+    this._tmp = {
+      E: new THREE.Vector3(), Ep: new THREE.Vector3(), c: new THREE.Vector3(), n: new THREE.Vector3(),
+      vr: new THREE.Vector3(), vu: new THREE.Vector3(), vn: new THREE.Vector3(),
+      pa: new THREE.Vector3(), pb: new THREE.Vector3(), pc: new THREE.Vector3(),
+      va: new THREE.Vector3(), vb: new THREE.Vector3(), vc: new THREE.Vector3(),
+      m3: new THREE.Matrix3(), m4: new THREE.Matrix4(), pFlat: new THREE.Matrix4(),
+      frustum: new THREE.Frustum(), projScreen: new THREE.Matrix4(), sphere: new THREE.Sphere(),
+    };
+    this._bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
-    window.addEventListener('resize', () => this.updateLayout());
-    setTimeout(() => this.updateLayout(), 50);
+    try {
+      this._build();
+    } catch (err) {
+      console.warn('[Gương] Không dựng được gương trên xe:', err);
+    }
   }
 
-  updateLayout() {
-    const W = window.innerWidth;
-    const H = window.innerHeight;
-    this.hudCam.right = W;
-    this.hudCam.top = H;
-    this.hudCam.updateProjectionMatrix();
+  _build() {
+    const wrap = this.car.modelWrap;
+    if (!wrap) throw new Error('Thiếu car.modelWrap (chưa gọi attachGLB?)');
+    wrap.updateWorldMatrix(true, true);
+    const wrapInv = new THREE.Matrix4().copy(wrap.matrixWorld).invert();
 
-    for (const m of this.mirrors) {
-      if (!m.domEl) continue;
-      const rect = m.domEl.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4) {
-        m.quad.visible = false;
-        continue;
+    const meshes = {};
+    wrap.traverse((o) => {
+      if (o.isMesh) meshes[o.name] = o;
+    });
+    this.windowMesh = meshes['Vios_Glass'] || null;
+
+    for (const spec of MIRROR_SPECS) {
+      const src = meshes[spec.meshName];
+      if (!src) { console.warn('[Gương] Không thấy lưới', spec.meshName); continue; }
+      const toModel = new THREE.Matrix4().multiplyMatrices(wrapInv, src.matrixWorld);
+
+      const glassTris = takeTriangles(src, toModel, (P, U) => {
+        for (let k = 0; k < 3; k++) {
+          if (Math.abs(U[k].x - GLASS_UV[0]) > UV_TOL || Math.abs(U[k].y - GLASS_UV[1]) > UV_TOL) return false;
+        }
+        const cx = (P[0].x + P[1].x + P[2].x) / 3, cy = (P[0].y + P[1].y + P[2].y) / 3, cz = (P[0].z + P[1].z + P[2].z) / 3;
+        return inBox({ x: cx, y: cy, z: cz }, spec.box, 0.005);
+      });
+      if (glassTris.length < 2) { console.warn('[Gương] Không tìm thấy mặt kính gương', spec.name); continue; }
+
+      let housingTris = [];
+      if (spec.housing) {
+        const h = spec.housing;
+        housingTris = takeTriangles(src, toModel, (P, U) => {
+          for (let k = 0; k < 3; k++) {
+            if (U[k].x < h.uv[0] || U[k].x > h.uv[1] || U[k].y < h.uv[2] || U[k].y > h.uv[3]) return false;
+            if (!inBox(P[k], h.box)) return false;
+          }
+          return true;
+        });
       }
-      m.quad.visible = true;
-      const cx = rect.left + rect.width * 0.5;
-      const cy = H - (rect.top + rect.height * 0.5);
-      m.quad.position.set(cx, cy, 0);
-      m.quad.scale.set(rect.width, rect.height, 1);
+
+      // ---- mặt phẳng gốc của kính ----
+      let area = 0;
+      const c0 = new THREE.Vector3();
+      const n0 = new THREE.Vector3();
+      for (const t of glassTris) {
+        const a = triArea(t);
+        area += a;
+        c0.addScaledVector(t.p[0], a / 3).addScaledVector(t.p[1], a / 3).addScaledVector(t.p[2], a / 3);
+        const fn = new THREE.Vector3().subVectors(t.p[1], t.p[0]).cross(new THREE.Vector3().subVectors(t.p[2], t.p[0]));
+        if (fn.dot(new THREE.Vector3(0, 0, -1)) < 0) fn.negate(); // mặt kính luôn nhìn về phía sau xe
+        n0.add(fn);
+      }
+      c0.divideScalar(area);
+      n0.normalize();
+      if (n0.dot(new THREE.Vector3().subVectors(this.eyeModel, c0)) < 0) n0.negate();
+
+      // ---- chỉnh gương cho tư thế ngồi lái ----
+      const pivot = spec.pivot ? new THREE.Vector3(...spec.pivot) : c0.clone();
+      const D = new THREE.Vector3(...spec.aimDir).normalize();
+      const q = new THREE.Quaternion();
+      const c = c0.clone();
+      const nDes = n0.clone();
+      for (let it = 0; it < 4; it++) {
+        const v = new THREE.Vector3().subVectors(c, this.eyeModel).normalize();
+        nDes.subVectors(D, v).normalize();
+        q.setFromUnitVectors(n0, nDes);
+        c.copy(c0).sub(pivot).applyQuaternion(q).add(pivot);
+      }
+      const rot = (p) => p.clone().sub(pivot).applyQuaternion(q).add(pivot);
+      // kính gương cửa nằm lọt trong vỏ: thu nhỏ 3% để mép kính không chồi ra khỏi vỏ sau khi chỉnh
+      const shrink = spec.pivot ? 1.0 : 0.97;
+      const glassPos = [];
+      for (const t of glassTris) {
+        for (const p of t.p) {
+          const r = rot(p).sub(c).multiplyScalar(shrink).add(c).addScaledVector(nDes, 0.0008);
+          glassPos.push(r.x, r.y, r.z);
+        }
+      }
+
+      // ---- khung mặt kính (để dựng khung nhìn lệch trục) ----
+      const Y = new THREE.Vector3(0, 1, 0);
+      const vu0 = Y.clone().addScaledVector(nDes, -Y.dot(nDes)).normalize();
+      const vr0 = new THREE.Vector3().crossVectors(vu0, nDes.clone().negate()).normalize();
+      let rmin = Infinity, rmax = -Infinity, umin = Infinity, umax = -Infinity;
+      for (let i = 0; i < glassPos.length; i += 3) {
+        const d = new THREE.Vector3(glassPos[i], glassPos[i + 1], glassPos[i + 2]).sub(c);
+        const r = d.dot(vr0), u = d.dot(vu0);
+        rmin = Math.min(rmin, r); rmax = Math.max(rmax, r);
+        umin = Math.min(umin, u); umax = Math.max(umax, u);
+      }
+      const wM = rmax - rmin, hM = umax - umin;
+
+      const rtW = spec.rtWidth;
+      const rtH = Math.max(64, Math.round((rtW * hM) / wM / 8) * 8);
+      const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
+        type: this.rtType,
+        samples: 4,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        generateMipmaps: false,
+        depthBuffer: true,
+      });
+
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          tMirror: { value: rt.texture },
+          textureMatrix: { value: new THREE.Matrix4() },
+          reflectance: { value: spec.name === 'center' ? 0.86 : 0.82 },
+          tint: { value: new THREE.Color(0.96, 0.98, 1.0) },
+        },
+        vertexShader: VERT,
+        fragmentShader: FRAG,
+        side: THREE.DoubleSide,
+      });
+      mat.toneMapped = true;
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(glassPos, 3));
+      geo.computeBoundingSphere();
+      const glass = new THREE.Mesh(geo, mat);
+      glass.name = `MirrorGlass_${spec.name}`;
+      glass.castShadow = false;
+      glass.receiveShadow = false;
+      const parent = spec.meshName.includes('Interior') && this.car.interiorGroup ? this.car.interiorGroup : wrap;
+      parent.add(glass);
+
+      if (housingTris.length) {
+        const hp = [], hn = [], hu = [];
+        for (const t of housingTris) {
+          for (let k = 0; k < 3; k++) {
+            const r = rot(t.p[k]);
+            hp.push(r.x, r.y, r.z);
+            const nn = t.n[k].clone().applyQuaternion(q);
+            hn.push(nn.x, nn.y, nn.z);
+            hu.push(t.uv[k].x, t.uv[k].y);
+          }
+        }
+        const hg = new THREE.BufferGeometry();
+        hg.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
+        hg.setAttribute('normal', new THREE.Float32BufferAttribute(hn, 3));
+        hg.setAttribute('uv', new THREE.Float32BufferAttribute(hu, 2));
+        const housing = new THREE.Mesh(hg, src.material);
+        housing.name = `MirrorHousing_${spec.name}`;
+        housing.castShadow = true;
+        housing.receiveShadow = true;
+        parent.add(housing);
+      }
+
+      this.mirrors.push({
+        name: spec.name,
+        widen: spec.widen,
+        rt,
+        mat,
+        glass,
+        cM: c.clone(), nM: nDes.clone(), vrM: vr0, vuM: vu0,
+        rmin, rmax, umin, umax,
+        radius: Math.hypot(wM, hM) * 0.5,
+        age: 1000,
+        aimDeg: THREE.MathUtils.radToDeg(n0.angleTo(nDes)),
+      });
+    }
+
+    this.ready = this.mirrors.length > 0;
+    if (this.ready) {
+      console.info('[Gương] Đã dựng gương trên xe:', this.mirrors.map((m) => `${m.name} (chỉnh ${m.aimDeg.toFixed(1)}°, ${m.rt.width}x${m.rt.height})`).join(', '));
     }
   }
 
   setEnabled(on) {
-    this.enabled = on;
-    const layer = document.getElementById('mirrors-layer');
-    if (layer) layer.classList.toggle('hidden', !on);
+    this.enabled = !!on;
+    for (const m of this.mirrors) m.glass.material = this.enabled ? m.mat : this.fallbackMat;
   }
 
-  updateTargets(interiorGroup) {
-    if (!this.enabled) return;
-    this.frameCounter++;
+  /** Gọi mỗi khung hình, TRƯỚC renderer.render(scene, camera). */
+  update(camera) {
+    if (!this.ready || !this.enabled) return;
+    const now = performance.now();
+    if (this._lastT) this._avgDt += (Math.min(0.1, (now - this._lastT) / 1000) - this._avgDt) * 0.05;
+    this._lastT = now;
+    this.frame++;
 
-    const prevTarget = this.renderer.getRenderTarget();
-    const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
-    this.renderer.shadowMap.autoUpdate = false;
+    const T = this._tmp;
+    const wrap = this.car.modelWrap;
+    this.scene.updateMatrixWorld();
+    camera.updateMatrixWorld();
+    T.E.setFromMatrixPosition(camera.matrixWorld);
+    T.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    T.frustum.setFromProjectionMatrix(T.projScreen);
+    T.m3.setFromMatrix4(wrap.matrixWorld);
 
-    this.carGroup.updateMatrixWorld(true);
-    this._carUp.set(0, 1, 0).applyQuaternion(this.carGroup.quaternion);
+    // Chọn gương cần vẽ: gương đang lọt vào khung hình, mặt kính quay về phía mắt, lâu chưa vẽ nhất trước
+    const cands = [];
+    for (const m of this.mirrors) {
+      m.age++;
+      T.c.copy(m.cM).applyMatrix4(wrap.matrixWorld);
+      T.n.copy(m.nM).applyMatrix3(T.m3).normalize();
+      const facing = T.E.clone().sub(T.c).dot(T.n);
+      if (facing < 0.01) continue;
+      T.sphere.center.copy(T.c);
+      T.sphere.radius = m.radius;
+      if (!T.frustum.intersectsSphere(T.sphere)) continue;
+      cands.push(m);
+    }
+    if (!cands.length) return;
+    // máy khoẻ (>55 khung/giây): vẽ cả 3 gương mỗi khung; vừa: 2; yếu: 1 (luân phiên)
+    const budget = this._avgDt < 1 / 55 ? 3 : this._avgDt < 1 / 38 ? 2 : 1;
+    cands.sort((a, b) => b.age * (b.name === 'center' ? 1.3 : 1) - a.age * (a.name === 'center' ? 1.3 : 1));
 
-    // Update 1 mirror per frame round-robin (20+ Hz each at 60 FPS -> ultra-light GPU load!)
-    const idx = this.frameCounter % this.mirrors.length;
-    const m = this.mirrors[idx];
-    const hideInterior = m.name === 'center' && interiorGroup;
-    if (hideInterior) interiorGroup.visible = false;
+    const r = this.renderer;
+    const prevTarget = r.getRenderTarget();
+    const prevShadow = r.shadowMap.autoUpdate;
+    const prevAuto = this.scene.matrixWorldAutoUpdate;
+    r.shadowMap.autoUpdate = false;
+    this.scene.matrixWorldAutoUpdate = false;
+    // ẩn mặt kính gương (tránh tự soi vào chính nó) và đổi kính cửa sổ sang loại nhẹ
+    const glassVis = this.mirrors.map((m) => m.glass.visible);
+    for (const m of this.mirrors) m.glass.visible = false;
+    const winMat = this.windowMesh ? this.windowMesh.material : null;
+    if (this.windowMesh) this.windowMesh.material = this.cheapWindowMat;
 
-    this._worldPos.copy(m.localPos).applyMatrix4(this.carGroup.matrixWorld);
-    this._worldAim.copy(m.aimDir).applyQuaternion(this.carGroup.quaternion);
-    this._lookTarget.copy(this._worldPos).addScaledVector(this._worldAim, 25);
-
-    m.cam.position.copy(this._worldPos);
-    m.cam.up.copy(this._carUp);
-    m.cam.lookAt(this._lookTarget);
-
-    this.renderer.setRenderTarget(m.target);
-    this.renderer.clear();
-    this.renderer.render(this.scene, m.cam);
-
-    if (hideInterior) interiorGroup.visible = true;
-
-    this.renderer.shadowMap.autoUpdate = prevShadowAuto;
-    this.renderer.setRenderTarget(prevTarget);
+    try {
+      for (let i = 0; i < Math.min(budget, cands.length); i++) this._renderMirror(cands[i], T.E);
+    } finally {
+      if (this.windowMesh) this.windowMesh.material = winMat;
+      this.mirrors.forEach((m, i) => { m.glass.visible = glassVis[i]; });
+      this.scene.matrixWorldAutoUpdate = prevAuto;
+      r.shadowMap.autoUpdate = prevShadow;
+      r.setRenderTarget(prevTarget);
+    }
   }
 
-  renderOverlay() {
-    if (!this.enabled) return;
-    this.updateLayout();
-    const prevAutoClear = this.renderer.autoClear;
-    this.renderer.autoClear = false;
-    this.renderer.clearDepth();
-    this.renderer.render(this.hudScene, this.hudCam);
-    this.renderer.autoClear = prevAutoClear;
+  _renderMirror(m, eyeWorld) {
+    const T = this._tmp;
+    const wrap = this.car.modelWrap;
+    const mw = wrap.matrixWorld;
+    T.c.copy(m.cM).applyMatrix4(mw);
+    T.n.copy(m.nM).applyMatrix3(T.m3).normalize();
+    T.vr.copy(m.vrM).applyMatrix3(T.m3).normalize();
+    T.vu.copy(m.vuM).applyMatrix3(T.m3).normalize();
+    T.vn.copy(T.n).negate(); // pháp tuyến khung nhìn hướng về mắt ảo (phía sau gương)
+
+    const d = T.E.copy(eyeWorld).sub(T.c).dot(T.n);
+    if (d < 0.01) return;
+    T.Ep.copy(eyeWorld).addScaledVector(T.n, -2 * d); // mắt ảo = mắt đối xứng qua mặt gương
+
+    T.pa.copy(T.c).addScaledVector(T.vr, m.rmin).addScaledVector(T.vu, m.umin);
+    T.pb.copy(T.c).addScaledVector(T.vr, m.rmax).addScaledVector(T.vu, m.umin);
+    T.pc.copy(T.c).addScaledVector(T.vr, m.rmin).addScaledVector(T.vu, m.umax);
+    T.va.subVectors(T.pa, T.Ep);
+    T.vb.subVectors(T.pb, T.Ep);
+    T.vc.subVectors(T.pc, T.Ep);
+    const dist = -T.va.dot(T.vn);
+    if (dist < 0.01) return;
+    const near = dist; // cắt đúng tại mặt kính: không thấy vỏ gương, cửa xe sau kính
+    const far = 1500;
+    const l = T.vr.dot(T.va), rr = T.vr.dot(T.vb), b = T.vu.dot(T.va), t = T.vu.dot(T.vc);
+
+    // ma trận chiếu để dán ảnh lên kính (gương phẳng khớp đúng 4 góc)
+    T.pFlat.makePerspective(l, rr, t, b, near, far);
+    // ma trận chiếu để vẽ: gương lồi nhìn rộng hơn quanh tâm
+    const cx = (l + rr) / 2, cy = (b + t) / 2, hw = ((rr - l) / 2) * m.widen, hh = ((t - b) / 2) * m.widen;
+    const cam = this.vCam;
+    cam.near = near;
+    cam.far = far;
+    cam.projectionMatrix.makePerspective(cx - hw, cx + hw, cy + hh, cy - hh, near, far);
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    cam.matrixWorld.makeBasis(T.vr, T.vu, T.vn).setPosition(T.Ep);
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    cam.matrix.copy(cam.matrixWorld);
+
+    // textureMatrix tính theo toạ độ của xe -> ảnh "dính" vào kính khi xe di chuyển
+    m.mat.uniforms.textureMatrix.value.copy(this._bias).multiply(T.pFlat).multiply(cam.matrixWorldInverse).multiply(mw);
+
+    const r = this.renderer;
+    r.setRenderTarget(m.rt);
+    r.clear();
+    r.render(this.scene, cam);
+    m.age = 0;
   }
+
+  // Giữ tương thích với mã cũ (không còn lớp phủ 2D)
+  updateTargets() {}
+  renderOverlay() {}
 }

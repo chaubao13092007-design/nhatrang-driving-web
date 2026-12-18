@@ -80,6 +80,10 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
   const withSkirt = !!opts.mountainSkirt;
   const cliffSide = opts.cliffSide || 0; // -1 left, +1 right, 0 none
   const guardrailSide = opts.guardrailSide || 0;
+  // [SỬA] minY: không cho mặt đường lún xuống dưới độ cao này (đường cong Catmull-Rom hay "võng" xuống dưới cỏ)
+  const minY = typeof opts.minY === 'number' ? opts.minY : -Infinity;
+  // [SỬA] Bỏ qua va chạm lan can/vách đá ở mấy mét đầu và cuối (chỗ nối vào phố) để không chặn đường
+  const edgeSkipM = typeof opts.edgeSkipM === 'number' ? opts.edgeSkipM : 30;
 
   const curve = new THREE.CatmullRomCurve3(
     controlPts.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
@@ -110,6 +114,7 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
   for (let i = 0; i <= divs; i++) {
     const u = i / divs;
     const pt = curve.getPointAt(u);
+    if (pt.y < minY) pt.y = minY;
     const tan = curve.getTangentAt(u).normalize();
     const horizRight = new THREE.Vector3().crossVectors(tan, up).normalize();
     const dist = u * totalLen;
@@ -234,6 +239,39 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
     );
     skirtMesh.receiveShadow = true;
     parent.add(skirtMesh);
+
+    // [SỬA] Vách đá phía núi trước đây chỉ là hình vẽ, xe chạy xuyên qua rồi rơi xuống.
+    // Thêm va chạm cho riêng dải vách đá (không thêm cho sườn cỏ phía vực).
+    if (cliffSide !== 0) {
+      const cliffPos = [];
+      const cliffIdx = [];
+      let n = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const sp = samples[i];
+        if (sp.dist < edgeSkipM || sp.dist > totalLen - edgeSkipM || sp.pt.y < 3) continue;
+        const base = i * 12;
+        // cliffSide = 1: điểm cR1 (vị trí 2) và rightOuter (vị trí 3); cliffSide = -1: leftOuter (0) và cL1 (1)
+        const a = cliffSide === 1 ? 2 : 0;
+        const b = cliffSide === 1 ? 3 : 1;
+        cliffPos.push(
+          skirtPos[base + a * 3], skirtPos[base + a * 3 + 1], skirtPos[base + a * 3 + 2],
+          skirtPos[base + b * 3], skirtPos[base + b * 3 + 1], skirtPos[base + b * 3 + 2]
+        );
+        sp._cliffIndex = n;
+        n++;
+      }
+      // Nối các cặp điểm liên tiếp thành dải tam giác
+      for (let i = 1; i < samples.length; i++) {
+        const prev = samples[i - 1];
+        const cur = samples[i];
+        if (prev._cliffIndex === undefined || cur._cliffIndex === undefined) continue;
+        const a0 = prev._cliffIndex * 2;
+        const b0 = cur._cliffIndex * 2;
+        cliffIdx.push(a0, a0 + 1, b0, a0 + 1, b0 + 1, b0);
+      }
+      samples.forEach((sp) => { delete sp._cliffIndex; });
+      if (cliffIdx.length) addTrimeshCollider(RAPIER, world, buildGeo(cliffPos, cliffIdx));
+    }
   }
 
   // Valley steel W-beam guardrail posts & rail (InstancedMesh)
@@ -254,6 +292,51 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
     }
     inst.count = k;
     parent.add(inst);
+
+    // [SỬA] Trước đây lan can chỉ có cột (không có thanh ray) và KHÔNG có va chạm, nên xe lao thẳng xuống vực.
+    // Thêm thanh ray thép nhìn thấy được + hộp va chạm mỏng dọc theo lan can.
+    const railOff = guardrailSide * (width * 0.5 + 0.35);
+    const railPos = [];
+    const railIdx = [];
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      const p = s.pt.clone().addScaledVector(s.right, railOff);
+      railPos.push(p.x, p.y + 0.45, p.z, p.x, p.y + 0.78, p.z);
+      if (i < samples.length - 1) {
+        const a = i * 2;
+        railIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const railMesh = new THREE.Mesh(
+      buildGeo(railPos, railIdx),
+      new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.6, roughness: 0.35, side: THREE.DoubleSide })
+    );
+    railMesh.castShadow = true;
+    parent.add(railMesh);
+
+    if (opts.guardrailCollider !== false) {
+      for (let i = 0; i < samples.length - 1; i++) {
+        const s0 = samples[i];
+        const s1 = samples[i + 1];
+        if (s0.dist < edgeSkipM || s1.dist > totalLen - edgeSkipM) continue;
+        // guardrailColliderMinY: chỉ chắn ở đoạn đường cao (ví dụ trên cầu), đoạn sát mặt đất để trống
+        if (typeof opts.guardrailColliderMinY === 'number' && Math.min(s0.pt.y, s1.pt.y) < opts.guardrailColliderMinY) continue;
+        const p0 = s0.pt.clone().addScaledVector(s0.right, railOff);
+        const p1 = s1.pt.clone().addScaledVector(s1.right, railOff);
+        const dx = p1.x - p0.x;
+        const dz = p1.z - p0.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.05) continue;
+        const yaw = Math.atan2(dx, dz);
+        // Hộp dài theo trục z cục bộ: rộng 0,3 m, cao 1,0 m, nối liền 2 điểm (thêm 0,3 m để không hở khe)
+        addBoxCollider(
+          RAPIER, world,
+          (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5 + 0.45, (p0.z + p1.z) * 0.5,
+          0.3, 1.0, len + 0.3,
+          yaw
+        );
+      }
+    }
   }
 
   return { curve, samples, totalLen };
@@ -583,15 +666,20 @@ export function buildDaLatCity(RAPIER, world, parent, asphaltMat, pbr = {}, wate
   }
 
   // Nhà thờ Con Gà perched on a gentle Southern Hill (Y + 3.5m) with visible front portal & steps!
+  // [SỬA] Đồi cũ (tâm CZ+124, chân rộng 42 m) đè lên đường vành đai hồ, và va chạm là một khối hộp
+  // cao 3,6 m — tức là một bức TƯỜNG thẳng đứng, xe không leo lên được nên không tới được cửa nhà thờ.
+  // Nay: dời đồi lùi về phía Nam 12 m, chân đồi 40 m, đỉnh 22 m, và va chạm đúng theo hình con dốc (~11°).
   const chX = CX - 45;
-  const chZ = CZ + 124;
+  const chZ = CZ + 136;
+  const chHillGeo = new THREE.CylinderGeometry(22, 40, 3.6, 32);
   const chHill = new THREE.Mesh(
-    new THREE.CylinderGeometry(28, 42, 3.6, 20),
+    chHillGeo,
     new THREE.MeshStandardMaterial({ color: 0x45733e, roughness: 0.92 })
   );
   chHill.position.set(chX, Y + 1.8, chZ);
+  chHill.receiveShadow = true;
   g.add(chHill);
-  addBoxCollider(RAPIER, world, chX, Y + 1.8, chZ, 52, 3.6, 52);
+  addTrimeshCollider(RAPIER, world, chHillGeo, new THREE.Matrix4().makeTranslation(chX, Y + 1.8, chZ));
 
   const chY = Y + 3.6;
   const nave = new THREE.Mesh(
@@ -606,6 +694,9 @@ export function buildDaLatCity(RAPIER, world, parent, asphaltMat, pbr = {}, wate
   );
   belfry.position.set(chX, chY + 11.5, chZ - 12);
   belfry.castShadow = true;
+  // [SỬA] Thân nhà thờ và tháp chuông trước đây không có va chạm (xe chạy xuyên qua tường)
+  addBoxCollider(RAPIER, world, chX, chY + 6, chZ + 4, 14, 12, 32);
+  addBoxCollider(RAPIER, world, chX, chY + 11.5, chZ - 12, 7.5, 23, 7.5);
   // Visible Gothic Wooden Portal PROUD on North face of belfry!
   const portal = new THREE.Mesh(
     new THREE.BoxGeometry(3.2, 5.2, 0.4),
@@ -629,12 +720,18 @@ export function buildDaLatCity(RAPIER, world, parent, asphaltMat, pbr = {}, wate
     new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.2 })
   );
   rooster.position.set(chX, chY + 32.0, chZ - 12);
-  // Wide granite staircase connecting lake road up to church portal
+  // [SỬA] Lối lên bằng đá chạy theo sườn dốc phía Bắc, từ đường ven hồ tới sân trước cửa nhà thờ
+  // (trước đây là một khối hộp đứng không có va chạm). Phần xe chạy được là sườn đồi ở trên.
+  const slopeRun = 40 - 22;
+  const slopeLen = Math.hypot(slopeRun, 3.6);
+  const slopeAng = Math.atan2(3.6, slopeRun);
   const chSteps = new THREE.Mesh(
-    new THREE.BoxGeometry(8.5, 3.6, 16),
-    new THREE.MeshStandardMaterial({ color: 0x9ca3af })
+    new THREE.BoxGeometry(8.5, 0.1, slopeLen),
+    new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.8 })
   );
-  chSteps.position.set(chX, Y + 1.8, chZ - 23);
+  chSteps.rotation.x = -slopeAng;
+  chSteps.position.set(chX, Y + 1.8 + 0.08, chZ - (22 + slopeRun / 2));
+  chSteps.receiveShadow = true;
   g.add(nave, belfry, portal, roseWin, spire, rooster, chSteps);
 
   // French Colonial Villas scattered naturally on East/SE pine slopes (Trần Hưng Đạo area)
