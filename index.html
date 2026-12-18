@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mô Phỏng Lái Xe Toyota Vios 1.5E MT — Nha Trang • Đà Lạt • Hà Nội (Web 3D)</title>
-  <link rel="stylesheet" href="./styles.css?v=20261218c" />
+  <link rel="stylesheet" href="./styles.css?v=20261218d" />
   <script type="importmap">
   {
     "imports": {
@@ -78,15 +78,20 @@
       <li><kbd>RT</kbd> Ga • <kbd>LT</kbd> Phanh (bóp nhanh hết cò = phanh gấp) • <kbd>Cần trái</kbd> Lái • <kbd>L3</kbd> Còi</li>
       <li><kbd>Cần phải ↓</kbd> Đạp côn: kéo thẳng xuống từ giữa (kéo ~85% mới đủ sang số; quay đầu ngang không bị dính côn)</li>
       <li><kbd>Cần phải ←/→</kbd> Quay đầu (dừng ở gương trái 38° / phải 56°) • <kbd>Cần phải ↑</kbd> Ngoái nhìn sau</li>
-      <li><kbd>RB</kbd> Lên số • <kbd>LB</kbd> Về số • <kbd>LB + RB</kbd> cùng lúc: về N (vẫn phải đạp côn). Vào số sai kêu rột rột</li>
-      <li><kbd>Giữ D-pad ↑</kbd> Đề / tắt máy (số sàn: phải đạp hết côn) • <kbd>D-pad ↓</kbd> Phanh tay</li>
-      <li><kbd>D-pad ←/→</kbd> Xi-nhan: chạm = nháy 3 lần, chạm lần nữa = giữ, tự tắt khi trả lái • <kbd>Giữ 0,45 s</kbd> Đèn khẩn cấp</li>
-      <li><kbd>B</kbd> Bật/tắt đèn • <kbd>Giữ B</kbd> Đèn pha ↔ cốt • <kbd>B hai lần</kbd> Nháy pha xin đường</li>
-      <li><kbd>A</kbd> Đổi góc nhìn (giữ 1 s: TRC/VSC) • <kbd>Giữ X 1 s</kbd> Số sàn ↔ Tự động • <kbd>Y</kbd> Mở/đóng bảng này (giữ 0,5 s: Hỗ trợ côn)</li>
+      <li class="pad-l1"><b>Kiểu nút 1 (mặc định):</b> <kbd>RB</kbd> Lên số • <kbd>LB</kbd> Về số • <kbd>LB + RB</kbd> cùng lúc: về N • <kbd>B</kbd> Đèn • <kbd>Giữ X 1 s</kbd> Số sàn ↔ Tự động</li>
+      <li class="pad-l2"><b>Kiểu nút 2 (số ở nút mặt, phanh và về số cùng lúc được):</b> <kbd>B</kbd> Lên số • <kbd>X</kbd> Về số • <kbd>B + X</kbd> cùng lúc: về N • <kbd>RB</kbd> Đèn • <kbd>Giữ LB 1 s</kbd> Số sàn ↔ Tự động</li>
+      <li><kbd>Giữ View + chạm Y</kbd> Đổi kiểu nút 1 ↔ 2 (máy nhớ lựa chọn). Sang số luôn phải đạp côn; vào số sai kêu rột rột và cần số ở lại số cũ</li>
+      <li>Đang chạy mà ở N: bấm nút lên số là vào thẳng số hợp tốc độ (số vừa rời, hoặc số thấp nhất máy chưa gào)</li>
+      <li><kbd>Giữ D-pad ↑</kbd> Đề / tắt máy (số sàn: phải đạp hết côn) • <kbd>D-pad ↓</kbd> Phanh tay: dưới 10 km/h bấm = kéo/nhả, nhanh hơn chỉ phanh khi đang giữ</li>
+      <li><kbd>D-pad ←/→</kbd> Xi-nhan: chạm = nháy 3 lần (chuyển làn), <kbd>giữ 0,3 s</kbd> = giữ luôn, tự tắt khi trả lái • <kbd>Giữ 1 s</kbd> hoặc <kbd>← + →</kbd> Đèn khẩn cấp</li>
+      <li>Bấm D-pad giữa cua: vô lăng giữ nguyên góc lúc ngón cái rời cần trái, tới khi thả D-pad hoặc đẩy lại cần</li>
+      <li>Nút đèn: chạm = bật/tắt • giữ = pha ↔ cốt • chạm hai lần (giữ lần hai) = nháy pha, giữ bao lâu sáng bấy lâu</li>
+      <li><kbd>A</kbd> Đổi góc nhìn (giữ 1 s: TRC/VSC) • <kbd>Y</kbd> Mở/đóng bảng này (giữ 0,5 s: Hỗ trợ côn)</li>
       <li><kbd>View/Back</kbd> Ngoái nhìn sau (giữ 1 s: Đặt lại xe) • <kbd>R3</kbd> không dùng (tránh bấm nhầm khi kéo côn)</li>
+      <li>Rung: ABS, đề máy, máy nổ, vào số, máy ì, côn trượt, bánh quay trượt, cua sát giới hạn (lốp trước rè nhẹ, đuôi trượt rung đập)</li>
       <li style="color:#38bdf8;font-weight:700;margin-top:6px;">⌨️ BÀN PHÍM & CHUỘT:</li>
       <li><kbd>W/S/A/D</kbd> Ga/Phanh/Lái • <kbd>Shift trái</kbd> Côn • <kbd>E/Q</kbd> Lên/Về số • <kbd>Giữ I</kbd> Đề/Tắt máy (số sàn: giữ Shift)</li>
-      <li><kbd>Space</kbd> Phanh tay • <kbd>V</kbd> Góc nhìn • <kbd>M</kbd> Số sàn ↔ Tự động • <kbd>U</kbd> Hỗ trợ côn • <kbd>T</kbd> TRC/VSC • <kbd>B</kbd> ABS • <kbd>R</kbd> Đặt lại xe</li>
+      <li><kbd>Space</kbd> Phanh tay (trên 10 km/h: chỉ khi giữ) • <kbd>V</kbd> Góc nhìn • <kbd>M</kbd> Số sàn ↔ Tự động • <kbd>U</kbd> Hỗ trợ côn • <kbd>T</kbd> TRC/VSC • <kbd>B</kbd> ABS • <kbd>R</kbd> Đặt lại xe</li>
       <li><kbd>Z/C</kbd> Xi-nhan trái/phải (tự tắt khi trả lái) • <kbd>H</kbd> Khẩn cấp • <kbd>L</kbd> Đèn • <kbd>J</kbd> Pha ↔ cốt • <kbd>Giữ F</kbd> Nháy pha • <kbd>G</kbd> Còi</li>
       <li><kbd>, / .</kbd> Nhìn hai bên (xem gương cửa) • Giữ <kbd>chuột phải</kbd> kéo để quay đầu • <kbd>[ / ]</kbd> Góc nhìn rộng/hẹp • <kbd>1–4</kbd> Dịch chuyển</li>
       <li><kbd>N</kbd> Hiện/ẩn bảng đồng hồ phụ (khi ngồi trong xe, đồng hồ thật nằm trên táp-lô) • <kbd>/</kbd> Mở/đóng bảng này</li>
@@ -157,6 +162,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./src/main.js?v=20261218c"></script>
+  <script type="module" src="./src/main.js?v=20261218d"></script>
 </body>
 </html>

@@ -550,3 +550,8 @@ body.cockpit-view:not(.hud-forced) #bottom-cluster {
 #toast-msg {
   max-width: min(560px, 80vw);
 }
+
+/* [MỚI tay cầm vòng 2] làm mờ dòng hướng dẫn của kiểu nút đang không dùng */
+#help-panel .pad-l2 { opacity: 0.45; }
+body.pad-layout-2 #help-panel .pad-l1 { opacity: 0.45; }
+body.pad-layout-2 #help-panel .pad-l2 { opacity: 1; }

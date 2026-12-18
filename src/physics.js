@@ -364,9 +364,19 @@ export class ViosVehicle {
     this.highBeam = false; // [MỚI] đèn chiếu xa (pha) — chỉ sáng khi đèn đang bật
     this.flashTimer = 0; // [MỚI] nháy pha xin đường (sáng pha ~0,4 s kể cả khi đèn đang tắt)
     this.horn = false;
+    this.ctl = 'kb';
+    this.lastDriveGear = 0; // [MỚI tay cầm vòng 2] số tiến vừa rời trước khi về N // [MỚI tay cầm vòng 2] 'pad' khi có tay cầm: lời nhắc ghi nút tay cầm thay vì phím
     this.message = 'Máy đã nổ sẵn (số N) — Giữ Left Shift (côn) + nhấn E vào số 1 để lăn bánh!';
     this._msgSeq = 0;
+    this.frontSlipLat = 0; // [MỚI tay cầm vòng 2] góc trượt ngang lốp trước / sau so với điểm bám tốt nhất (1 = tới giới hạn)
+    this.rearSlipLat = 0;
   }
+
+  // [MỚI tay cầm vòng 2] Lời nhắc theo cách điều khiển: có tay cầm thì ghi nút tay cầm
+  hint(kbText, padText) {
+    return this.ctl === 'pad' ? padText : kbText;
+  }
+  get clutchHint() { return this.hint('đạp hết côn (Left Shift)', 'kéo hết cần phải xuống (côn)'); }
 
   say(msg) {
     this._msgSeq++;
@@ -390,10 +400,11 @@ export class ViosVehicle {
     if (this.transmission === 'Manual') {
       const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
       if (effClutch < this.C.clutchShiftMin) {
-        this.say('⚠️ Đạp hết côn rồi mới rút về N!');
+        this.say(`⚠️ Chưa ${this.clutchHint} nên không rút về N được!`);
         return false;
       }
       if (this.gear === 0) return false;
+      this.lastDriveGear = this.gear;
       this.gear = 0;
       this.say('Cần số về N');
       return true;
@@ -626,11 +637,31 @@ export class ViosVehicle {
     return 0;
   }
 
+  // [MỚI tay cầm vòng 2] vòng tua máy nếu cài số g (1..5) ở tốc độ hiện tại
+  rpmInGear(g) {
+    return (Math.abs(this.speedMS) / this.C.wheelRadius) * this.C.gears[g - 1] * this.C.finalDrive * 60 / (Math.PI * 2);
+  }
+
+  // [MỚI tay cầm vòng 2] số hợp tốc độ khi gài lại từ N lúc xe đang chạy:
+  //  - số vừa rời (nếu máy quay trong khoảng 1200 v/p .. vạch đỏ) — như người lái rút N lúc trôi rồi gài lại số cũ
+  //  - không thì số thấp nhất mà máy ≤ 80% vạch đỏ (~5000 v/p), còn phanh động cơ tốt mà không gào
+  //  - không thì số thấp nhất mà máy chưa quá vạch đỏ
+  fittingGear(prefer = 0) {
+    const n = this.C.gears.length;
+    if (prefer >= 1 && prefer <= n) {
+      const r = this.rpmInGear(prefer);
+      if (r >= 1200 && r <= this.C.redlineRPM) return prefer;
+    }
+    for (let g = 1; g <= n; g++) if (this.rpmInGear(g) <= this.C.redlineRPM * 0.8) return g;
+    for (let g = 1; g <= n; g++) if (this.rpmInGear(g) <= this.C.redlineRPM) return g;
+    return n;
+  }
+
   shiftUp() {
     const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
     if (this.transmission === 'Manual') {
       if (effClutch < this.C.clutchShiftMin) {
-        this.say('⚠️ Đạp hết côn (Left Shift) rồi mới sang số!');
+        this.say(`⚠️ Chưa ${this.clutchHint} nên không sang số được!`);
         return false;
       }
       if (this.gear === -1) {
@@ -640,13 +671,14 @@ export class ViosVehicle {
           this.say('Dừng hẳn xe lùi rồi mới vào số 1');
           return false;
         }
-        // [MỚI] Chặn vào số quá thấp so với tốc độ (giống chặn về số): từ N vào số 1 mà máy sẽ quay quá
-        // vạch đỏ + 800 v/p thì cần số kẹt lại ở N, kêu rột rột.
-        if (this.gear === 0) {
-          const newRpm = (Math.abs(this.speedMS) / this.C.wheelRadius) * this.C.gears[0] * this.C.finalDrive * 60 / (Math.PI * 2);
-          if (newRpm > this.C.redlineRPM + 800) {
-            this.say(`⚠️ Xe đang nhanh quá! Vào số 1 lúc này máy sẽ vọt lên ${Math.round(newRpm / 100) * 100} v/p, nên cần số không vào được`);
-            return false;
+        // [SỬA tay cầm vòng 2] Đang chạy mà ở N (vd. sau khi rút về N): nút lên số chọn luôn số thấp nhất mà máy không
+        // quá vạch đỏ (giống người lái nhìn tốc độ rồi gài thẳng số hợp lý), thay vì chỉ thử số 1 rồi kẹt ở N.
+        if (this.gear === 0 && this.speedMS > 1.5) {
+          const g = this.fittingGear(this.lastDriveGear);
+          if (g > 1) {
+            this.gear = g;
+            this.say(`Vào thẳng số ${g} cho hợp tốc độ (${Math.round(this.speedMS * 3.6)} km/h)`);
+            return true;
           }
         }
         this.gear++;
@@ -668,12 +700,14 @@ export class ViosVehicle {
     const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
     if (this.transmission === 'Manual') {
       if (effClutch < this.C.clutchShiftMin) {
-        this.say('⚠️ Đạp hết côn (Left Shift) rồi mới về số!');
+        this.say(`⚠️ Chưa ${this.clutchHint} nên không về số được!`);
         return false;
       }
       if (this.gear === 0) {
         if (Math.abs(this.speedMS) > 0.5) {
-          this.say('Dừng hẳn xe rồi mới vào số lùi (R)');
+          this.say(this.speedMS > 1.5
+            ? this.hint('Đang chạy ở N: nhấn E (lên số) để vào số hợp tốc độ. Số lùi chỉ vào khi dừng hẳn', 'Đang chạy ở N: bấm nút lên số để vào số hợp tốc độ. Số lùi chỉ vào khi dừng hẳn')
+            : 'Dừng hẳn xe rồi mới vào số lùi (R)');
           return false;
         }
         this.gear = -1;
@@ -683,12 +717,13 @@ export class ViosVehicle {
         if (this.gear >= 2) {
           const newRpm = (Math.abs(this.speedMS) / this.C.wheelRadius) * this.C.gears[this.gear - 2] * this.C.finalDrive * 60 / (Math.PI * 2);
           if (newRpm > this.C.redlineRPM + 800) {
+            // [SỬA tay cầm vòng 2] không vào được số thấp thì cần số ở lại số đang chạy (kêu rột rột), không rơi về N
             const target = this.gear - 1;
-            this.gear = 0;
-            this.say(`⚠️ Số thấp quá! Về số ${target} lúc này máy sẽ vọt lên ${Math.round(newRpm / 100) * 100} v/p, nên cần số dừng ở N`);
-            return true;
+            this.say(`⚠️ Số thấp quá! Về số ${target} lúc này máy sẽ vọt lên ${Math.round(newRpm / 100) * 100} v/p — vẫn giữ số ${this.gear}`);
+            return false;
           }
         }
+        if (this.gear === 1) this.lastDriveGear = 1;
         this.gear--;
       }
       return true;
@@ -722,7 +757,7 @@ export class ViosVehicle {
           if (this.ignitionHeldTime < dt * 2.5) {
             this.say(
               this.transmission === 'Manual'
-                ? '⚠️ Đạp hết côn (kéo cần phải xuống / Left Shift) rồi mới đề máy!'
+                ? `⚠️ Số sàn phải ${this.clutchHint} rồi mới đề máy được!`
                 : '⚠️ Về P/N và đạp phanh rồi mới đề máy!'
             );
           }
@@ -736,7 +771,7 @@ export class ViosVehicle {
             this.ignitionUsed = true;
             this.rpm = this.C.idleRPM + 220;
             this.engineOmega = (this.rpm * Math.PI * 2) / 60;
-            this.say('🟢 Máy đã nổ! Kéo cần phải (côn) + RB vào số 1.');
+            this.say(this.hint('🟢 Máy đã nổ! Đạp côn (Left Shift) + E vào số 1.', '🟢 Máy đã nổ! Kéo cần phải (côn) + bấm nút lên số vào số 1.'));
           }
         }
       } else if (this.engineOn && !this.ignitionUsed && this.ignitionHeldTime >= 1.0 && Math.abs(this.speedMS) < 1.0) {
@@ -769,7 +804,7 @@ export class ViosVehicle {
     }
     const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
     if (this.transmission === 'Manual' && effClutch < 0.8) {
-      this.say('⚠️ Đạp hết côn (kéo cần phải xuống / Left Shift) rồi mới đề máy!');
+      this.say(`⚠️ Số sàn phải ${this.clutchHint} rồi mới đề máy được!`);
       return;
     }
     this.cranking = true;
@@ -854,7 +889,7 @@ export class ViosVehicle {
         this.engineOn = true;
         this.rpm = C.idleRPM + 220;
         this.engineOmega = (this.rpm * Math.PI * 2) / 60;
-        this.say('🟢 Máy đã nổ! Đạp côn (Left Shift) + E vào số 1.');
+        this.say(this.hint('🟢 Máy đã nổ! Đạp côn (Left Shift) + E vào số 1.', '🟢 Máy đã nổ! Kéo cần phải (côn) + bấm nút lên số vào số 1.'));
       }
     }
 
@@ -1267,7 +1302,7 @@ export class ViosVehicle {
         const assisted = this.transmission === 'Auto' || this.autoClutch;
         if (rpmNow < C.stallRPM && !assisted) {
           this.engineOn = false;
-          this.say('💥 Chết máy! Nhả ga, đạp hết côn (Left Shift) hoặc về N rồi giữ I để đề lại.');
+          this.say(this.hint('💥 Chết máy! Nhả ga, đạp hết côn (Left Shift) rồi giữ I để đề lại.', '💥 Chết máy! Nhả ga, kéo hết cần phải xuống (côn) rồi giữ D-pad lên để đề lại.'));
         } else if (assisted) {
           this.engineOmega = Math.max(this.engineOmega, (C.idleRPM * 0.8 * Math.PI * 2) / 60);
         }
@@ -1281,6 +1316,7 @@ export class ViosVehicle {
 
     // 8. Tyre forces with the new wheel speeds → apply to chassis
     let maxSlip = 0;
+    let latF = 0, latR = 0;
     // mô-men giữ của máy đã tắt truyền tới mỗi bánh trước (chỉ khi côn đóng hẳn, có số, trục máy gần đứng yên)
     const engOffHoldT = !this.engineOn && !crankingNow && this.transmission === 'Manual' && Math.abs(G) > 0.01 && this.clutchEngage > 0.95 && Math.abs(this.engineOmega) < 0.3
       ? (C.engineOffDrag + C.frictionBase) * Math.abs(G) * eta * 0.5
@@ -1299,6 +1335,8 @@ export class ViosVehicle {
       w.kappa = kappa * Math.sign(w.vx || 1);
       w.alpha = Math.atan(w.tanA);
       maxSlip = Math.max(maxSlip, f.s);
+      const latRatio = Math.abs(w.tanA) / (w.ap || 1);
+      if (w.front) latF = Math.max(latF, latRatio); else latR = Math.max(latR, latRatio);
 
       // Wheel held still by the brake and the car (almost) stopped: static friction, no slow creep on hills
       let fxUse = f.fx;
@@ -1350,6 +1388,8 @@ export class ViosVehicle {
 
     // 0 = rolling cleanly, 1 = sliding hard (sound, rumble, HUD)
     this.tireSlip = clamp((maxSlip - 0.7) / 1.3, 0, 1);
+    this.frontSlipLat = Math.abs(this.speedMS) > 3 ? latF : 0;
+    this.rearSlipLat = Math.abs(this.speedMS) > 3 ? latR : 0;
 
     // Aerodynamic drag
     const speedSq = linVel.lengthSq();

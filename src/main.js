@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261218c';
-import { OpenWorldMap } from './world.js?v=20261218c';
-import { RealMirrorSystem } from './mirrors.js?v=20261218c';
-import { DashCluster } from './cluster.js?v=20261218c';
-import { VehicleAudio } from './audio.js?v=20261218c';
-import { VehicleHUD } from './hud.js?v=20261218c';
-import { RobloxGamepadController } from './gamepad.js?v=20261218c';
+import { ViosVehicle } from './physics.js?v=20261218d';
+import { OpenWorldMap } from './world.js?v=20261218d';
+import { RealMirrorSystem } from './mirrors.js?v=20261218d';
+import { DashCluster } from './cluster.js?v=20261218d';
+import { VehicleAudio } from './audio.js?v=20261218d';
+import { VehicleHUD } from './hud.js?v=20261218d';
+import { RobloxGamepadController } from './gamepad.js?v=20261218d';
 
 const TELEPORTS = {
   nhatrang: { x: -34.5, y: 0.65, z: 36.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú & Tháp Trầm Hương (Nha Trang)' },
@@ -138,9 +138,48 @@ async function boot() {
       car.highBeam = !car.highBeam;
       hud.showToast(car.highBeam ? 'Đèn chiếu xa (pha)' : 'Đèn chiếu gần (cốt)');
     };
+    // [SỬA tay cầm vòng 2] nháy pha: sáng tối thiểu 0,15 s, giữ nút bao lâu thì sáng bấy lâu (xem vòng lặp chính)
     const flashHighBeam = () => {
-      car.flashTimer = 0.4;
+      car.flashTimer = Math.max(car.flashTimer, 0.15);
       audio.playClick(false);
+    };
+    // [MỚI tay cầm vòng 2] Giữ D-pad trái/phải 0,3 s = xi-nhan giữ luôn (vẫn tự tắt khi trả lái); giữ tới 1 s thành đèn
+    // khẩn cấp thì trả xi-nhan về như trước lúc giữ.
+    let sigBeforeLatch = null;
+    const latchTurnSignal = (dir) => {
+      sigBeforeLatch = { dir: car.turnSignal, mode: sig.mode, armed: sig.armed };
+      if (car.turnSignal !== dir || sig.mode !== 'latched') setSignal(dir, 'latched');
+      audio.playClick(true);
+    };
+    const cancelSignalLatch = () => {
+      if (!sigBeforeLatch) return;
+      setSignal(sigBeforeLatch.dir, sigBeforeLatch.mode === 'off' ? 'latched' : sigBeforeLatch.mode);
+      sig.armed = sigBeforeLatch.armed;
+      sigBeforeLatch = null;
+    };
+    // [MỚI tay cầm vòng 2] Phanh tay: dưới ~10 km/h bấm = kéo/nhả và khoá lại (cần phanh tay có lẫy);
+    // nhanh hơn thì chỉ phanh khi đang giữ nút, buông là nhả — trừ khi xe đã gần dừng hẳn lúc buông (thì để kéo luôn).
+    let pbMomentary = false;
+    const parkingBrakePress = () => {
+      if (Math.abs(car.speedMS) > 2.8) {
+        car.parkingBrake = true;
+        pbMomentary = true;
+        audio.playClick(true);
+        return;
+      }
+      pbMomentary = false;
+      car.parkingBrake = !car.parkingBrake;
+      audio.playClick(true);
+      hud.showToast(car.parkingBrake ? 'Đã kéo phanh tay (P)' : 'Đã nhả phanh tay');
+    };
+    const parkingBrakeRelease = () => {
+      if (!pbMomentary) return;
+      pbMomentary = false;
+      if (Math.abs(car.speedMS) < 0.5) {
+        hud.showToast('Đã kéo phanh tay (P)');
+        return;
+      }
+      car.parkingBrake = false;
     };
     // Sang số: kêu "cạch" khi vào được; số sàn mà không vào được thì kêu rột rột (nghiến bánh răng)
     const shiftResult = (ok) => {
@@ -253,6 +292,8 @@ async function boot() {
     const gamepad = new RobloxGamepadController({
       onConnect: (gp) => {
         if (!steerModeChosen) steerMode = 'Pad';
+        car.ctl = 'pad';
+        if (car.message.startsWith('Máy đã nổ sẵn')) car.say('Máy đã nổ sẵn (số N) — Kéo cần phải xuống (côn) + bấm nút lên số để vào số 1!');
         if (elGpBadge) {
           elGpBadge.textContent = '🎮 Tay cầm: ĐÃ KẾT NỐI';
           elGpBadge.classList.add('active');
@@ -279,12 +320,17 @@ async function boot() {
         if (car.transmission === 'Manual' && car.gear === 0) return;
         shiftResult(car.toNeutral());
       },
-      toggleParkingBrake: () => {
+      parkingBrakePress: () => {
         audio.init();
-        car.parkingBrake = !car.parkingBrake;
-        audio.playClick(true);
-        hud.showToast(car.parkingBrake ? 'Đã kéo phanh tay (P)' : 'Đã nhả phanh tay');
+        parkingBrakePress();
       },
+      parkingBrakeRelease: () => parkingBrakeRelease(),
+      latchTurnSignal: (dir) => {
+        audio.init();
+        latchTurnSignal(dir);
+      },
+      cancelSignalLatch: () => cancelSignalLatch(),
+      layoutChanged: (n) => document.body.classList.toggle('pad-layout-2', n === 2),
       toggleCam: () => {
         audio.init();
         toggleCam();
@@ -325,6 +371,8 @@ async function boot() {
       say: (msg) => hud.showToast(msg),
     });
 
+    document.body.classList.toggle('pad-layout-2', gamepad.layout === 2);
+
     window.addEventListener('keydown', (e) => {
       audio.init();
       const code = e.code;
@@ -333,9 +381,7 @@ async function boot() {
 
       if (code === 'Space') {
         e.preventDefault();
-        car.parkingBrake = !car.parkingBrake;
-        audio.playClick(true);
-        hud.showToast(car.parkingBrake ? 'Đã kéo phanh tay (P)' : 'Đã nhả phanh tay');
+        parkingBrakePress();
       } else if (code === 'KeyE') {
         shiftResult(car.shiftUp());
       } else if (code === 'KeyQ') {
@@ -396,6 +442,7 @@ async function boot() {
 
     window.addEventListener('keyup', (e) => {
       keys[e.code] = false;
+      if (e.code === 'Space') parkingBrakeRelease();
     });
 
     // [MỚI] Không rê chuột 4 giây thì thanh nút trên cùng mờ đi cho màn hình gọn như đang lái thật
@@ -483,6 +530,7 @@ async function boot() {
 
       // Poll Roblox-identical Gamepad + Keyboard inputs
       const gp = gamepad.poll(frameDt, car);
+      car.ctl = gp.connected ? 'pad' : 'kb';
       if (gp.connected && elGpBadge && !elGpBadge.classList.contains('active')) {
         elGpBadge.textContent = '🎮 Tay cầm: ĐÃ KẾT NỐI';
         elGpBadge.classList.add('active');
@@ -542,8 +590,15 @@ async function boot() {
           // [SỬA tay cầm] Cần trái: thời gian đi từ giữa tới góc tối đa (đã giới hạn theo tốc độ) giảm dần theo tốc độ:
           // đứng yên 0,62 s tới hết lái; từ ~72 km/h trở lên 0,30 s. Trả lái: 0,42 s -> 0,30 s.
           // Nhờ vậy ở 100 km/h gạt hết cần nhanh, bánh lái quay chậm hơn trước (~0,4 rad/s thay vì 1,0) -> xe không giật ngang.
-          const k = THREE.MathUtils.clamp((Math.abs(car.speedMS) - 6) / 14, 0, 1);
-          const T = strCmd !== 0 ? THREE.MathUtils.lerp(0.62, 0.30, k) : THREE.MathUtils.lerp(0.42, 0.30, k);
+          // [SỬA tay cầm vòng 2] Tốc độ đỗ xe (dưới ~10 km/h): đánh từ giữa tới hết lái ~0,9 s (vô lăng nặng khi xe gần đứng),
+          // trả lái chậm hơn, và khi xe đứng yên thì vô lăng không tự trả về (xe thật chỉ tự trả lái khi bánh lăn).
+          const v = Math.abs(car.speedMS);
+          const k = THREE.MathUtils.clamp((v - 6) / 14, 0, 1);
+          const kLow = THREE.MathUtils.clamp((v - 2.8) / 3.2, 0, 1); // 10 -> 21,6 km/h
+          let T;
+          if (strCmd !== 0) T = v < 6 ? THREE.MathUtils.lerp(0.9, 0.62, kLow) : THREE.MathUtils.lerp(0.62, 0.30, k);
+          else if (v < 0.3) T = Infinity;
+          else T = v < 6 ? THREE.MathUtils.lerp(1.6, 0.42, THREE.MathUtils.clamp((v - 0.3) / 5.7, 0, 1)) : THREE.MathUtils.lerp(0.42, 0.30, k);
           const fullRad = THREE.MathUtils.degToRad(car.C.maxSteerDeg);
           rate = ((strCmd !== 0 ? maxRad : Math.max(maxRad, Math.min(fullRad, Math.abs(steerAngle)))) / T) * frameDt;
         } else {
@@ -576,7 +631,7 @@ async function boot() {
         accumulator -= FIXED_DT;
       }
       // đèn pha nháy (giữ F = sáng pha liên tục), xi-nhan tự tắt
-      if (keys['KeyF']) car.flashTimer = Math.max(car.flashTimer, 0.05);
+      if (keys['KeyF'] || gp.flashHeld) car.flashTimer = Math.max(car.flashTimer, 0.05);
       car.flashTimer = Math.max(0, car.flashTimer - frameDt);
       updateSignal();
       car.syncVisuals();
