@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mô Phỏng Lái Xe Toyota Vios 1.5E MT — Nha Trang • Đà Lạt • Hà Nội (Web 3D)</title>
-  <link rel="stylesheet" href="./styles.css?v=20261218b" />
+  <link rel="stylesheet" href="./styles.css?v=20261218c" />
   <script type="importmap">
   {
     "imports": {
@@ -74,17 +74,22 @@
       <button id="btn-close-help" title="Đóng">✕</button>
     </div>
     <ul>
-      <li style="color:#38bdf8;font-weight:700;margin-top:2px;">🎮 TAY CẦM (giống bản Roblox):</li>
-      <li><kbd>RT</kbd> Ga • <kbd>LT</kbd> Phanh • <kbd>Cần trái</kbd> Lái • <kbd>L3</kbd> Còi</li>
-      <li><kbd>Cần phải ↓</kbd> Đạp côn (chốt côn mượt) • <kbd>←/→</kbd> Quay đầu (nấc gương 38°/56°) • <kbd>↑</kbd> Ngoái sau</li>
-      <li><kbd>RB</kbd> / <kbd>LB</kbd> Lên số / Về số • <kbd>D-pad ↓</kbd> Phanh tay • <kbd>Giữ D-pad ↑</kbd> Đề / Tắt máy</li>
-      <li><kbd>D-pad ←/→</kbd> Xi-nhan (giữ 0.45s = Khẩn cấp Hazard)</li>
-      <li><kbd>A</kbd> Đổi góc nhìn (giữ 1s: TCS) • <kbd>B</kbd> Đèn pha (giữ 1s: ABS) • <kbd>Giữ X 1s</kbd> Số sàn ↔ Tự động</li>
-      <li><kbd>View/Back</kbd> Ngoái nhìn sau (giữ 1s: Đặt lại xe) • <kbd>R3</kbd> Khóa (tránh bấm nhầm côn)</li>
+      <li style="color:#38bdf8;font-weight:700;margin-top:2px;">🎮 TAY CẦM:</li>
+      <li><kbd>RT</kbd> Ga • <kbd>LT</kbd> Phanh (bóp nhanh hết cò = phanh gấp) • <kbd>Cần trái</kbd> Lái • <kbd>L3</kbd> Còi</li>
+      <li><kbd>Cần phải ↓</kbd> Đạp côn: kéo thẳng xuống từ giữa (kéo ~85% mới đủ sang số; quay đầu ngang không bị dính côn)</li>
+      <li><kbd>Cần phải ←/→</kbd> Quay đầu (dừng ở gương trái 38° / phải 56°) • <kbd>Cần phải ↑</kbd> Ngoái nhìn sau</li>
+      <li><kbd>RB</kbd> Lên số • <kbd>LB</kbd> Về số • <kbd>LB + RB</kbd> cùng lúc: về N (vẫn phải đạp côn). Vào số sai kêu rột rột</li>
+      <li><kbd>Giữ D-pad ↑</kbd> Đề / tắt máy (số sàn: phải đạp hết côn) • <kbd>D-pad ↓</kbd> Phanh tay</li>
+      <li><kbd>D-pad ←/→</kbd> Xi-nhan: chạm = nháy 3 lần, chạm lần nữa = giữ, tự tắt khi trả lái • <kbd>Giữ 0,45 s</kbd> Đèn khẩn cấp</li>
+      <li><kbd>B</kbd> Bật/tắt đèn • <kbd>Giữ B</kbd> Đèn pha ↔ cốt • <kbd>B hai lần</kbd> Nháy pha xin đường</li>
+      <li><kbd>A</kbd> Đổi góc nhìn (giữ 1 s: TRC/VSC) • <kbd>Giữ X 1 s</kbd> Số sàn ↔ Tự động • <kbd>Y</kbd> Mở/đóng bảng này (giữ 0,5 s: Hỗ trợ côn)</li>
+      <li><kbd>View/Back</kbd> Ngoái nhìn sau (giữ 1 s: Đặt lại xe) • <kbd>R3</kbd> không dùng (tránh bấm nhầm khi kéo côn)</li>
       <li style="color:#38bdf8;font-weight:700;margin-top:6px;">⌨️ BÀN PHÍM & CHUỘT:</li>
-      <li><kbd>W/S/A/D</kbd> Ga/Phanh/Lái • <kbd>Shift trái</kbd> Côn • <kbd>E/Q</kbd> Lên/Về số • <kbd>Giữ I</kbd> Đề/Tắt máy</li>
-      <li><kbd>Space</kbd> Phanh tay • <kbd>V</kbd> Góc nhìn • <kbd>M</kbd> 5MT↔AT • <kbd>U</kbd> Hỗ trợ côn • <kbd>Z/C/H/L/G</kbd> Đèn/Còi • <kbd>, / .</kbd> Nhìn hai bên (xem gương cửa)</li>
-      <li><kbd>N</kbd> Hiện/ẩn bảng đồng hồ phụ dưới màn hình (khi ngồi trong xe, đồng hồ thật nằm trên táp-lô) • <kbd>/</kbd> Mở/đóng bảng này • Giữ <kbd>chuột phải</kbd> kéo để quay đầu</li>
+      <li><kbd>W/S/A/D</kbd> Ga/Phanh/Lái • <kbd>Shift trái</kbd> Côn • <kbd>E/Q</kbd> Lên/Về số • <kbd>Giữ I</kbd> Đề/Tắt máy (số sàn: giữ Shift)</li>
+      <li><kbd>Space</kbd> Phanh tay • <kbd>V</kbd> Góc nhìn • <kbd>M</kbd> Số sàn ↔ Tự động • <kbd>U</kbd> Hỗ trợ côn • <kbd>T</kbd> TRC/VSC • <kbd>B</kbd> ABS • <kbd>R</kbd> Đặt lại xe</li>
+      <li><kbd>Z/C</kbd> Xi-nhan trái/phải (tự tắt khi trả lái) • <kbd>H</kbd> Khẩn cấp • <kbd>L</kbd> Đèn • <kbd>J</kbd> Pha ↔ cốt • <kbd>Giữ F</kbd> Nháy pha • <kbd>G</kbd> Còi</li>
+      <li><kbd>, / .</kbd> Nhìn hai bên (xem gương cửa) • Giữ <kbd>chuột phải</kbd> kéo để quay đầu • <kbd>[ / ]</kbd> Góc nhìn rộng/hẹp • <kbd>1–4</kbd> Dịch chuyển</li>
+      <li><kbd>N</kbd> Hiện/ẩn bảng đồng hồ phụ (khi ngồi trong xe, đồng hồ thật nằm trên táp-lô) • <kbd>/</kbd> Mở/đóng bảng này</li>
     </ul>
   </aside>
 
@@ -152,6 +157,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./src/main.js?v=20261218b"></script>
+  <script type="module" src="./src/main.js?v=20261218c"></script>
 </body>
 </html>

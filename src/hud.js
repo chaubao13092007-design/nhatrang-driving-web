@@ -187,9 +187,9 @@ export class VehicleHUD {
     }
 
     // Turn signals
-    const blinkOn = Math.floor(now / 360) % 2 === 0;
-    const leftOn = blinkOn && (car.turnSignal === -1 || car.turnSignal === 2);
-    const rightOn = blinkOn && (car.turnSignal === 1 || car.turnSignal === 2);
+    const sig = car.signalLamps(now);
+    const leftOn = sig.L;
+    const rightOn = sig.R;
     if (this.elLeft) this.elLeft.classList.toggle('on', leftOn);
     if (this.elRight) this.elRight.classList.toggle('on', rightOn);
 
@@ -202,7 +202,7 @@ export class VehicleHUD {
     if (this.elLampHead) this.elLampHead.classList.toggle('head-on', car.headlightsOn);
 
     // Steering mini-wheel
-    const wheelVisualDeg = (car.steerAngle * 180 / Math.PI) * 15.5;
+    const wheelVisualDeg = (car.steerAngle * 180 / Math.PI) * car.C.steeringRatio;
     if (this.elSteerWheel) {
       this.elSteerWheel.style.transform = `rotate(${wheelVisualDeg.toFixed(1)}deg)`;
     }

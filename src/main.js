@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261218b';
-import { OpenWorldMap } from './world.js?v=20261218b';
-import { RealMirrorSystem } from './mirrors.js?v=20261218b';
-import { DashCluster } from './cluster.js?v=20261218b';
-import { VehicleAudio } from './audio.js';
-import { VehicleHUD } from './hud.js';
-import { RobloxGamepadController } from './gamepad.js';
+import { ViosVehicle } from './physics.js?v=20261218c';
+import { OpenWorldMap } from './world.js?v=20261218c';
+import { RealMirrorSystem } from './mirrors.js?v=20261218c';
+import { DashCluster } from './cluster.js?v=20261218c';
+import { VehicleAudio } from './audio.js?v=20261218c';
+import { VehicleHUD } from './hud.js?v=20261218c';
+import { RobloxGamepadController } from './gamepad.js?v=20261218c';
 
 const TELEPORTS = {
   nhatrang: { x: -34.5, y: 0.65, z: 36.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú & Tháp Trầm Hương (Nha Trang)' },
@@ -80,6 +80,73 @@ async function boot() {
     // [MỚI vòng kiểm tra 1] Bàn phím không còn bật/tắt 0–100% tức thì: ga, phanh, côn nhấn/nhả dần như chân thật
     let kbThr = 0, kbBrk = 0, kbClu = 0;
     let padLowT = 0, padBA = false; // [MỚI vòng kiểm tra 5] hỗ trợ phanh gấp cho cò tay cầm
+    let lastSteerSrc = 'kb'; // [MỚI tay cầm] lần cuối đánh lái bằng gì (để trả lái theo đúng kiểu)
+
+    // [MỚI tay cầm] Xi-nhan như xe thật:
+    //  - chạm D-pad trái/phải: nháy 3 lần rồi tự tắt (chuyển làn)
+    //  - đang nháy 3 lần mà chạm lại cùng bên: giữ luôn; đang giữ mà chạm cùng bên: tắt; chạm bên kia: đổi bên
+    //  - vô lăng quay quá 100° theo hướng xi-nhan rồi trả về dưới 20° thì xi-nhan tự tắt
+    //  - đèn khẩn cấp là công tắc riêng, bấm xi-nhan không làm tắt nó
+    const sig = { mode: 'off', armed: false };
+    const setSignal = (dir, mode) => {
+      const wasActive = car.hazard || car.turnSignal !== 0;
+      car.turnSignal = dir;
+      sig.mode = dir === 0 ? 'off' : mode;
+      sig.armed = false;
+      if (dir !== 0 && !car.hazard && (!wasActive || mode === 'lane')) car.blinkT0 = performance.now();
+    };
+    const signalTap = (dir) => {
+      if (car.turnSignal === dir) setSignal(sig.mode === 'lane' ? dir : 0, 'latched');
+      else setSignal(dir, 'lane');
+      audio.playClick(true);
+    };
+    const signalToggle = (dir) => {
+      setSignal(car.turnSignal === dir ? 0 : dir, 'latched');
+      audio.playClick(true);
+    };
+    const toggleHazard = () => {
+      car.hazard = !car.hazard;
+      if (car.hazard && car.turnSignal === 0) car.blinkT0 = performance.now();
+      audio.playClick(false);
+      hud.showToast(car.hazard ? 'Đã bật đèn khẩn cấp (Hazard)' : 'Đã tắt đèn khẩn cấp');
+    };
+    let lastBlinkOn = false;
+    const updateSignal = () => {
+      // tiếng tích tắc rơ-le xi-nhan
+      const lamps = car.signalLamps();
+      const blinkOn = lamps.L || lamps.R;
+      if (blinkOn !== lastBlinkOn) { lastBlinkOn = blinkOn; audio.playClick(blinkOn); }
+      if (car.turnSignal === 0) return;
+      if (sig.mode === 'lane' && performance.now() - car.blinkT0 >= 3 * 720 - 20) { setSignal(0, 'off'); return; }
+      // góc vô lăng theo hướng xi-nhan (trái: góc lái dương)
+      const wheelDeg = (car.steerAngle * 180 / Math.PI) * car.C.steeringRatio * -car.turnSignal;
+      if (wheelDeg > 100) sig.armed = true;
+      else if (sig.armed && wheelDeg < 20) setSignal(0, 'off');
+    };
+    const toggleHeadlight = () => {
+      car.headlightsOn = !car.headlightsOn;
+      audio.playClick(true);
+    };
+    const toggleHighBeam = () => {
+      audio.playClick(false);
+      if (!car.headlightsOn) {
+        car.headlightsOn = true;
+        car.highBeam = true;
+        hud.showToast('Bật đèn, đang để chiếu xa (pha)');
+        return;
+      }
+      car.highBeam = !car.highBeam;
+      hud.showToast(car.highBeam ? 'Đèn chiếu xa (pha)' : 'Đèn chiếu gần (cốt)');
+    };
+    const flashHighBeam = () => {
+      car.flashTimer = 0.4;
+      audio.playClick(false);
+    };
+    // Sang số: kêu "cạch" khi vào được; số sàn mà không vào được thì kêu rột rột (nghiến bánh răng)
+    const shiftResult = (ok) => {
+      if (ok) audio.playShiftClunk();
+      else if (car.transmission === 'Manual') audio.playGrind();
+    };
     const approach = (v, target, rate) => v + THREE.MathUtils.clamp(target - v, -rate, rate);
     let mouseYaw = 0;
     let mousePitch = 0;
@@ -201,11 +268,16 @@ async function boot() {
       },
       shiftUp: () => {
         audio.init();
-        if (car.shiftUp()) audio.playShiftClunk();
+        shiftResult(car.shiftUp());
       },
       shiftDown: () => {
         audio.init();
-        if (car.shiftDown()) audio.playShiftClunk();
+        shiftResult(car.shiftDown());
+      },
+      shiftNeutral: () => {
+        audio.init();
+        if (car.transmission === 'Manual' && car.gear === 0) return;
+        shiftResult(car.toNeutral());
       },
       toggleParkingBrake: () => {
         audio.init();
@@ -224,13 +296,15 @@ async function boot() {
       },
       toggleHeadlight: () => {
         audio.init();
-        car.headlightsOn = !car.headlightsOn;
-        audio.playClick(true);
+        toggleHeadlight();
       },
-      toggleABS: () => {
-        car.abs = !car.abs;
-        audio.playClick(true);
-        hud.showToast(`ABS: ${car.abs ? 'BẬT' : 'TẮT'}`);
+      toggleHighBeam: () => {
+        audio.init();
+        toggleHighBeam();
+      },
+      flashHighBeam: () => {
+        audio.init();
+        flashHighBeam();
       },
       toggleTrans: () => {
         audio.init();
@@ -241,14 +315,11 @@ async function boot() {
       resetCar: () => resetCarInPlace(),
       toggleTurnSignal: (dir) => {
         audio.init();
-        car.turnSignal = car.turnSignal === dir ? 0 : dir;
-        audio.playClick(true);
+        signalTap(dir);
       },
       toggleHazard: () => {
         audio.init();
-        car.turnSignal = car.turnSignal === 2 ? 0 : 2;
-        audio.playClick(false);
-        hud.showToast(car.turnSignal === 2 ? 'Đã bật đèn khẩn cấp (Hazard)' : 'Đã tắt đèn khẩn cấp');
+        toggleHazard();
       },
       playClick: (hi) => audio.playClick(hi),
       say: (msg) => hud.showToast(msg),
@@ -266,9 +337,9 @@ async function boot() {
         audio.playClick(true);
         hud.showToast(car.parkingBrake ? 'Đã kéo phanh tay (P)' : 'Đã nhả phanh tay');
       } else if (code === 'KeyE') {
-        if (car.shiftUp()) audio.playShiftClunk();
+        shiftResult(car.shiftUp());
       } else if (code === 'KeyQ') {
-        if (car.shiftDown()) audio.playShiftClunk();
+        shiftResult(car.shiftDown());
       } else if (code === 'KeyI') {
         // Handled continuously via updateIgnition(dt, held) just like Roblox Studio!
       } else if (code === 'KeyV') {
@@ -290,17 +361,17 @@ async function boot() {
         camera.updateProjectionMatrix();
         hud.showToast(`Góc nhìn FOV: ${Math.round(camera.fov)}°`);
       } else if (code === 'KeyL') {
-        car.headlightsOn = !car.headlightsOn;
-        audio.playClick(true);
+        toggleHeadlight();
+      } else if (code === 'KeyJ') {
+        toggleHighBeam();
+      } else if (code === 'KeyF') {
+        flashHighBeam(); // giữ F thì sáng pha liên tục (xem vòng lặp chính)
       } else if (code === 'KeyZ') {
-        car.turnSignal = car.turnSignal === -1 ? 0 : -1;
-        audio.playClick(true);
+        signalToggle(-1);
       } else if (code === 'KeyC') {
-        car.turnSignal = car.turnSignal === 1 ? 0 : 1;
-        audio.playClick(true);
+        signalToggle(1);
       } else if (code === 'KeyH') {
-        car.turnSignal = car.turnSignal === 2 ? 0 : 2;
-        audio.playClick(true);
+        toggleHazard();
       } else if (code === 'KeyB') {
         car.abs = !car.abs;
         hud.showToast(`ABS: ${car.abs ? 'BẬT' : 'TẮT'}`);
@@ -438,9 +509,10 @@ async function boot() {
       const thr = Math.max(kbThr, gp.throttle);
       // [MỚI vòng kiểm tra 5] Hỗ trợ phanh gấp (BA) cho tay cầm: bóp cò từ gần 0 lên quá 70% trong ≤0,15 s thì xe hiểu là
       // phanh gấp và phanh hết cỡ, tới khi nhả cò xuống dưới 30%. Bóp từ từ như phanh thường thì không bao giờ kích hoạt.
-      if (gp.brake < 0.1) { padLowT = 0; padBA = false; } else padLowT += frameDt;
-      if (!padBA && gp.brake >= 0.7 && padLowT <= 0.15) padBA = true;
-      if (padBA && gp.brake < 0.3) padBA = false;
+      // [SỬA tay cầm] Đo theo vị trí cò thật (trước khi uốn cong): bóp từ gần 0 lên ≥90% trong ≤0,08 s mới là phanh gấp.
+      if (gp.brakeRaw < 0.1) { padLowT = 0; padBA = false; } else padLowT += frameDt;
+      if (!padBA && gp.brakeRaw >= 0.9 && padLowT <= 0.08) padBA = true;
+      if (padBA && gp.brakeRaw < 0.3) padBA = false;
       const brk = Math.max(kbBrk, padBA ? 1 : gp.brake);
       const clu = Math.max(kbClu, gp.clutch);
       const kbSteer = ((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0) - ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0);
@@ -464,10 +536,22 @@ async function boot() {
       const maxRad = THREE.MathUtils.degToRad(car.C.maxSteerDeg) / (1 + Math.max(0, Math.abs(car.speedMS) - 6) * 0.18);
       if (steerMode === 'Pad') {
         const target = strCmd * maxRad;
-        let rate = (strCmd !== 0 ? 1.0 : 1.45) * frameDt;
-        // [SỬA vòng kiểm tra 5] Phím A/D chỉ bật/tắt nên ở tốc độ cao bánh lái quay chậm lại: 100 km/h chạm A 0,1 s chỉ
-        // lệch ~2° (xe dạt ~0,14 g như chuyển làn), giữ A vẫn cua hết bám sau ~0,35 s. Dưới ~30 km/h (đỗ xe) không đổi. Tay cầm không đổi.
-        if (kbSteer !== 0 && strCmd === kbSteer) rate /= 1 + Math.max(0, Math.abs(car.speedMS) - 8) * 0.10;
+        if (strCmd !== 0) lastSteerSrc = strCmd === kbSteer && kbSteer !== 0 ? 'kb' : 'pad';
+        let rate;
+        if (lastSteerSrc === 'pad') {
+          // [SỬA tay cầm] Cần trái: thời gian đi từ giữa tới góc tối đa (đã giới hạn theo tốc độ) giảm dần theo tốc độ:
+          // đứng yên 0,62 s tới hết lái; từ ~72 km/h trở lên 0,30 s. Trả lái: 0,42 s -> 0,30 s.
+          // Nhờ vậy ở 100 km/h gạt hết cần nhanh, bánh lái quay chậm hơn trước (~0,4 rad/s thay vì 1,0) -> xe không giật ngang.
+          const k = THREE.MathUtils.clamp((Math.abs(car.speedMS) - 6) / 14, 0, 1);
+          const T = strCmd !== 0 ? THREE.MathUtils.lerp(0.62, 0.30, k) : THREE.MathUtils.lerp(0.42, 0.30, k);
+          const fullRad = THREE.MathUtils.degToRad(car.C.maxSteerDeg);
+          rate = ((strCmd !== 0 ? maxRad : Math.max(maxRad, Math.min(fullRad, Math.abs(steerAngle)))) / T) * frameDt;
+        } else {
+          rate = (strCmd !== 0 ? 1.0 : 1.45) * frameDt;
+          // [SỬA vòng kiểm tra 5] Phím A/D chỉ bật/tắt nên ở tốc độ cao bánh lái quay chậm lại: 100 km/h chạm A 0,1 s chỉ
+          // lệch ~2° (xe dạt ~0,14 g như chuyển làn), giữ A vẫn cua hết bám sau ~0,35 s. Dưới ~30 km/h (đỗ xe) không đổi.
+          if (strCmd !== 0) rate /= 1 + Math.max(0, Math.abs(car.speedMS) - 8) * 0.10;
+        }
         steerAngle += THREE.MathUtils.clamp(target - steerAngle, -rate, rate);
       } else {
         if (strCmd !== 0) {
@@ -491,6 +575,10 @@ async function boot() {
         world.step();
         accumulator -= FIXED_DT;
       }
+      // đèn pha nháy (giữ F = sáng pha liên tục), xi-nhan tự tắt
+      if (keys['KeyF']) car.flashTimer = Math.max(car.flashTimer, 0.05);
+      car.flashTimer = Math.max(0, car.flashTimer - frameDt);
+      updateSignal();
       car.syncVisuals();
 
       // [SỬA] Nhớ chỗ an toàn mỗi 0,5 giây, và tự cứu xe khi rơi khỏi bản đồ

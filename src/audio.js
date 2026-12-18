@@ -147,4 +147,31 @@ export class VehicleAudio {
     osc.start();
     osc.stop(this.ctx.currentTime + 0.075);
   }
+
+  // [MỚI] Tiếng nghiến bánh răng khi sang số không vào được (rột rột ~0,25 s)
+  playGrind() {
+    if (!this.started || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 0.26);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const tooth = Math.sin((i / this.ctx.sampleRate) * Math.PI * 2 * 38) > 0 ? 1 : 0.35; // rột rột 38 lần/giây
+      d[i] = (Math.random() * 2 - 1) * tooth;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1900;
+    bp.Q.value = 1.3;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.22, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.master);
+    src.start();
+    src.stop(t + 0.27);
+  }
 }

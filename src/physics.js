@@ -136,7 +136,7 @@ export const VIOS_CONFIG = {
   rollingResistance: 0.011, // [SỬA] theo Roblox
   rollingResistanceSpeed: 0.45, // [SỬA] cản lăn × (1 + 0,45·(v / 100 km/h)²) như Roblox
   maxSteerDeg: 34.5,
-  steeringRatio: 16.5, // [SỬA] theo Roblox (vô lăng trong xe quay theo tỉ số này)
+  steeringRatio: 15.2, // [SỬA tay cầm] Vios thật ~2,9 vòng vô lăng từ hết lái trái sang hết lái phải (34,5° x 15,2 x 2 ≈ 1050°)
   steerComplianceDegPerKN: 0.2, // [MỚI] lực ngang ép bánh trước làm bánh quay ít hơn vô lăng một chút
   steerLagS: 0.06, // [MỚI] bánh xe theo vô lăng trễ ~0,06 s (trục lái, trợ lực điện)
 };
@@ -357,8 +357,12 @@ export class ViosVehicle {
     this.ignitionHeldTime = 0;
     this.ignitionUsed = false;
 
-    this.turnSignal = 0; // -1 L, 0 off, 1 R, 2 hazard
-    this.headlightsOn = false;
+    this.turnSignal = 0; // -1 trái, 0 tắt, 1 phải (xi-nhan)
+    this.hazard = false; // [MỚI] đèn khẩn cấp là công tắc riêng, không dính vào xi-nhan
+    this.blinkT0 = 0; // lúc bắt đầu nháy (để lần nháy đầu sáng ngay khi bật)
+    this.headlightsOn = false; // đèn chiếu gần (cốt)
+    this.highBeam = false; // [MỚI] đèn chiếu xa (pha) — chỉ sáng khi đèn đang bật
+    this.flashTimer = 0; // [MỚI] nháy pha xin đường (sáng pha ~0,4 s kể cả khi đèn đang tắt)
     this.horn = false;
     this.message = 'Máy đã nổ sẵn (số N) — Giữ Left Shift (côn) + nhấn E vào số 1 để lăn bánh!';
     this._msgSeq = 0;
@@ -367,6 +371,36 @@ export class ViosVehicle {
   say(msg) {
     this._msgSeq++;
     this.message = msg;
+  }
+
+  // [MỚI] Trạng thái hai bóng xi-nhan lúc này (dùng chung cho đèn xe, đồng hồ táp-lô và bảng phụ)
+  signalLamps(now = performance.now()) {
+    const active = this.hazard || this.turnSignal !== 0;
+    const on = active && Math.floor((now - (this.blinkT0 || 0)) / 360) % 2 === 0;
+    return { L: on && (this.hazard || this.turnSignal === -1), R: on && (this.hazard || this.turnSignal === 1) };
+  }
+
+  // [MỚI] Đèn pha đang sáng không (bật pha khi đèn đang bật, hoặc đang nháy pha)
+  highBeamLit() {
+    return (this.headlightsOn && this.highBeam) || this.flashTimer > 0;
+  }
+
+  // [MỚI] Bấm LB + RB cùng lúc: rút cần số thẳng về N (vẫn phải đạp côn như xe thật)
+  toNeutral() {
+    if (this.transmission === 'Manual') {
+      const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
+      if (effClutch < this.C.clutchShiftMin) {
+        this.say('⚠️ Đạp hết côn rồi mới rút về N!');
+        return false;
+      }
+      if (this.gear === 0) return false;
+      this.gear = 0;
+      this.say('Cần số về N');
+      return true;
+    }
+    if (this.selector === 'N') return false;
+    this.selector = 'N';
+    return true;
   }
 
   attachGLB(gltfScene) {
@@ -606,6 +640,15 @@ export class ViosVehicle {
           this.say('Dừng hẳn xe lùi rồi mới vào số 1');
           return false;
         }
+        // [MỚI] Chặn vào số quá thấp so với tốc độ (giống chặn về số): từ N vào số 1 mà máy sẽ quay quá
+        // vạch đỏ + 800 v/p thì cần số kẹt lại ở N, kêu rột rột.
+        if (this.gear === 0) {
+          const newRpm = (Math.abs(this.speedMS) / this.C.wheelRadius) * this.C.gears[0] * this.C.finalDrive * 60 / (Math.PI * 2);
+          if (newRpm > this.C.redlineRPM + 800) {
+            this.say(`⚠️ Xe đang nhanh quá! Vào số 1 lúc này máy sẽ vọt lên ${Math.round(newRpm / 100) * 100} v/p, nên cần số không vào được`);
+            return false;
+          }
+        }
         this.gear++;
       }
       return true;
@@ -629,7 +672,7 @@ export class ViosVehicle {
         return false;
       }
       if (this.gear === 0) {
-        if (Math.abs(this.speedMS) > 1.2) {
+        if (Math.abs(this.speedMS) > 0.5) {
           this.say('Dừng hẳn xe rồi mới vào số lùi (R)');
           return false;
         }
@@ -653,7 +696,7 @@ export class ViosVehicle {
       const order = ['P', 'R', 'N', 'D'];
       const idx = order.indexOf(this.selector);
       if (idx > 0) {
-        if ((order[idx - 1] === 'R' || order[idx - 1] === 'P') && Math.abs(this.speedMS) > 1.2) {
+        if ((order[idx - 1] === 'R' || order[idx - 1] === 'P') && Math.abs(this.speedMS) > 0.5) {
           this.say('Dừng hẳn xe rồi mới chuyển về ' + order[idx - 1]);
           return false;
         }
@@ -672,14 +715,14 @@ export class ViosVehicle {
         const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
         const ok =
           this.transmission === 'Manual'
-            ? this.gear === 0 || effClutch >= 0.8
+            ? effClutch >= 0.8 // [SỬA tay cầm] Vios số sàn có công tắc ở bàn đạp côn: không đạp hết côn thì không đề được, kể cả ở N
             : (this.selector === 'P' || this.selector === 'N') && this.brakePedal >= 0.25;
         if (!ok) {
           this.cranking = false;
           if (this.ignitionHeldTime < dt * 2.5) {
             this.say(
               this.transmission === 'Manual'
-                ? '⚠️ Đạp hết côn (kéo cần phải / Left Shift) hoặc về N rồi mới đề máy!'
+                ? '⚠️ Đạp hết côn (kéo cần phải xuống / Left Shift) rồi mới đề máy!'
                 : '⚠️ Về P/N và đạp phanh rồi mới đề máy!'
             );
           }
@@ -725,8 +768,8 @@ export class ViosVehicle {
       return;
     }
     const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
-    if (this.transmission === 'Manual' && this.gear !== 0 && effClutch < 0.8) {
-      this.say('⚠️ Về số N hoặc đạp hết côn rồi mới đề máy!');
+    if (this.transmission === 'Manual' && effClutch < 0.8) {
+      this.say('⚠️ Đạp hết côn (kéo cần phải xuống / Left Shift) rồi mới đề máy!');
       return;
     }
     this.cranking = true;
@@ -1357,23 +1400,30 @@ export class ViosVehicle {
     }
 
     // Emissive Vehicle Lights
-    const blinkOn = Math.floor(performance.now() / 360) % 2 === 0;
     const isBrake = this.brakePedal > 0.05;
     const isRev = (this.transmission === 'Manual' && this.gear === -1) || (this.transmission === 'Auto' && this.selector === 'R');
-    const isTurnL = blinkOn && (this.turnSignal === -1 || this.turnSignal === 2);
-    const isTurnR = blinkOn && (this.turnSignal === 1 || this.turnSignal === 2);
+    const sig = this.signalLamps();
+    const isTurnL = sig.L;
+    const isTurnR = sig.R;
+    const hiLit = this.highBeamLit();
+    const headLit = this.headlightsOn || hiLit;
 
     this.lightMats.head.forEach((m) => {
-      m.emissive.setHex(this.headlightsOn ? 0xfff8e0 : 0x000000);
-      m.emissiveIntensity = this.headlightsOn ? 2.4 : 0;
+      m.emissive.setHex(headLit ? 0xfff8e0 : 0x000000);
+      m.emissiveIntensity = hiLit ? 3.6 : (headLit ? 2.4 : 0);
     });
     if (this.headSpotL && this.headSpotR) {
-      const inten = this.headlightsOn ? 55 : 0;
-      this.headSpotL.intensity = inten;
-      this.headSpotR.intensity = inten;
+      // Cốt: chiếu thấp, gần (95 m). Pha: sáng hơn, xa hơn (170 m), chùm hẹp và ngẩng lên.
+      const inten = hiLit ? 120 : (this.headlightsOn ? 55 : 0);
+      for (const s of [this.headSpotL, this.headSpotR]) {
+        s.intensity = inten;
+        s.distance = hiLit ? 170 : 95;
+        s.angle = hiLit ? Math.PI / 6 : Math.PI / 4.2;
+        s.target.position.y = hiLit ? 0.4 : -0.45;
+      }
     }
     this.lightMats.brake.forEach((m) => {
-      m.emissive.setHex(isBrake ? 0xff1e1e : (this.headlightsOn ? 0x660808 : 0x000000));
+      m.emissive.setHex(isBrake ? 0xff1e1e : (headLit ? 0x660808 : 0x000000));
       m.emissiveIntensity = isBrake ? 2.8 : 0.9;
     });
     this.lightMats.rev.forEach((m) => {

@@ -217,8 +217,9 @@ export class DashCluster {
     const blink = Math.floor(now / 360) % 2 === 0;
     const lamps = [];
     const starting = car.cranking && !car.engineOn;
-    if (car.turnSignal === -1 || car.turnSignal === 2) lamps.push({ x: cx - 110, y: 70, t: '◀', c: blink ? '#22e06a' : null });
-    if (car.turnSignal === 1 || car.turnSignal === 2) lamps.push({ x: cx + 110, y: 70, t: '▶', c: blink ? '#22e06a' : null });
+    const sig = car.signalLamps ? car.signalLamps(now) : { L: false, R: false };
+    if (sig.L) lamps.push({ x: cx - 110, y: 70, t: '◀', c: '#22e06a' });
+    if (sig.R) lamps.push({ x: cx + 110, y: 70, t: '▶', c: '#22e06a' });
     if (car.parkingBrake) lamps.push({ x: cx, y: 430, t: '(P)', c: '#ff3b3b' });
     if (starting) {
       lamps.push({ x: cx - 70, y: 480, t: '▭±', c: '#ff3b3b' });
@@ -228,7 +229,8 @@ export class DashCluster {
     if (!car.abs) lamps.push({ x: cx - 80, y: 125, t: 'ABS', c: '#ffb020' });
     if (!car.tcs) lamps.push({ x: cx + 80, y: 125, t: 'TRC OFF', c: '#ffb020' });
     if ((car.tcsActive || car.vscActive) && blink) lamps.push({ x: cx, y: 125, t: '≋', c: '#ffb020' });
-    if (car.headlightsOn) lamps.push({ x: cx, y: 70, t: '≡D', c: '#22e06a' });
+    if (car.highBeamLit && car.highBeamLit()) lamps.push({ x: cx, y: 70, t: '≣D', c: '#3b82ff' }); // đèn pha (xanh dương)
+    else if (car.headlightsOn) lamps.push({ x: cx, y: 70, t: '≡D', c: '#22e06a' });
     ctx.font = '700 30px "Segoe UI", Arial, sans-serif';
     for (const l of lamps) {
       if (!l.c) continue;
