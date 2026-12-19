@@ -14,6 +14,35 @@ import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
+// [SỬA chân thật] Nửa cạnh vùng đổ bóng mặt trời (m) và độ lệch tâm vùng bóng về phía trước camera (m)
+const SHADOW_HALF = 42;
+const SHADOW_AHEAD = 16;
+
+// [SỬA chân thật] Bầu trời Preetham (Sky.js) cho ra độ sáng rất lớn (mẫu của three dùng phơi sáng 0,5). Thêm hệ số
+// uSkyGain để hạ độ sáng trời nhìn thấy VÀ trời dùng để nướng phản chiếu, giữ hai thứ khớp nhau.
+function addSkyGain(sky) {
+  const m = sky.material;
+  m.uniforms.uSkyGain = { value: 1 };
+  m.fragmentShader = m.fragmentShader
+    .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float uSkyGain;')
+    .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * uSkyGain, 1.0 );');
+  m.needsUpdate = true;
+}
+
+// [SỬA chân thật] Thông số ánh sáng theo giờ. skyGain: độ sáng trời; hemi/fill: ánh sáng nền phụ; exposure: phơi sáng;
+// fog: mật độ sương FogExp2; groundRad: độ sáng mặt đất trong ảnh phản chiếu (thay nửa dưới trời Preetham vốn sáng như trời).
+const TIME_PRESETS = {
+  dawn: { elev: 12, azim: 82, sun: 3.1, sunCol: 0xffdcaa, ambSky: 0xdbeafe, ambGround: 0x6b6258, fogCol: 0xd3dbe2,
+    skyGain: 0.28, hemi: 0.38, fill: 0.04, exposure: 1.12, fog: 0.00032, groundRad: [0.1, 0.09, 0.075] },
+  noon: { elev: 68, azim: 105, sun: 4.2, sunCol: 0xfffbeb, ambSky: 0xe0f2fe, ambGround: 0x7a7468, fogCol: 0xb9cfe3,
+    skyGain: 0.14, hemi: 0.36, fill: 0.03, exposure: 0.95, fog: 0.00024, groundRad: [0.32, 0.31, 0.28] },
+  sunset: { elev: 6, azim: 265, sun: 2.8, sunCol: 0xff9e5e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xdcae92,
+    skyGain: 0.32, hemi: 0.42, fill: 0.04, exposure: 1.4, fog: 0.00032, groundRad: [0.1, 0.075, 0.055] },
+  night: { elev: -12, azim: 260, sun: 0.18, sunCol: 0x7da7e0, ambSky: 0x1e293b, ambGround: 0x1a1c22, fogCol: 0x0b1324,
+    skyGain: 1.0, hemi: 0.3, fill: 0.05, exposure: 1.05, fog: 0.00075, groundRad: [0.004, 0.0045, 0.006],
+    moonElev: 40, moonAzim: 215 },
+};
+
 // [SỬA] Đồi núi tự nhiên thay cho hình nón trơn. Mọi điểm đều nằm TRONG hình nón cũ cùng bán kính/chiều cao
 // (chỉ hạ thấp hoặc thu vào), nên không bao giờ nhô lên che đường đèo như lỗi đã sửa trước.
 function makeHillGeometry(radius, height, seed = 0) {
@@ -71,83 +100,75 @@ export class OpenWorldMap {
     // Sky & Sun Lighting
     this.sky = new Sky();
     this.sky.scale.setScalar(18000);
+    addSkyGain(this.sky);
     this.scene.add(this.sky);
 
-    this.ambient = new THREE.HemisphereLight(0xe0f2fe, 0x6b7280, 1.35);
+    // [SỬA chân thật] Trước đây 3 nguồn "ánh sáng nền" cộng dồn (bầu trời phản chiếu PMREM không giảm + đèn bán cầu 0,92
+    // + đèn đều 0,18) mạnh gấp ~3 lần nắng trực tiếp → mặt khuất nắng cũng sáng như mặt có nắng, trời trắng, xe mất khối.
+    // Giờ bầu trời được hạ độ sáng (uSkyGain) cho cả trời nhìn thấy lẫn phản chiếu, đèn bán cầu/đèn đều chỉ còn phụ.
+    this.ambient = new THREE.HemisphereLight(0xe0f2fe, 0x6b7280, 0.3);
     this.scene.add(this.ambient);
-    // [SỬA] Ánh sáng phụ đều khắp mọi hướng làm bóng râm và trong cabin sáng như ban ngày ngoài trời → hạ nhiều
-    this.fillLight = new THREE.AmbientLight(0xffffff, 0.18);
+    this.fillLight = new THREE.AmbientLight(0xffffff, 0.04);
     this.scene.add(this.fillLight);
 
+    // [SỬA chân thật] Bóng đổ: vùng ±42 m (trước ±95 m) với bản đồ 2048² → ~4 cm/điểm ảnh (trước ~19 cm), bóng xe sắc nét.
+    // Vùng bóng bám theo xe, lệch về phía camera nhìn, và nhảy theo đúng bước điểm ảnh để bóng không lấp lánh khi xe chạy.
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.8);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.camera.near = 2;
-    this.sun.shadow.camera.far = 360;
-    const d = 95;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.far = 300;
+    const d = SHADOW_HALF;
     this.sun.shadow.camera.left = -d;
     this.sun.shadow.camera.right = d;
     this.sun.shadow.camera.top = d;
     this.sun.shadow.camera.bottom = -d;
-    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.bias = -0.00006; // ≈1,8 cm theo chiều sâu (trước -0,0004 ≈ 14 cm làm bóng "hở" khỏi gầm xe)
+    this.sun.shadow.normalBias = 0.03; // đẩy điểm tra bóng theo pháp tuyến để không vằn sọc trên mặt cong/nghiêng
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
+    this._shadowCenter = new THREE.Vector3();
+    this._shadowAxX = new THREE.Vector3();
+    this._shadowAxY = new THREE.Vector3();
+    this._camFwd = new THREE.Vector3();
 
     this.sunDir = new THREE.Vector3(0.85, 0.25, 0.3);
+    // Hướng chiếu thật của DirectionalLight (ban ngày = mặt trời; ban đêm = trăng trên cao, mặt trời dưới chân trời)
+    this.lightDir = new THREE.Vector3(0.85, 0.25, 0.3);
     this.setTimePreset('dawn');
   }
 
   setTimePreset(mode) {
     const u = this.sky.material.uniforms;
     u['turbidity'].value = 6.5;
-    u['rayleigh'].value = 2.1;
+    u['rayleigh'].value = mode === 'sunset' ? 3.4 : 2.1;
     u['mieCoefficient'].value = 0.005;
     u['mieDirectionalG'].value = 0.82;
 
-    let elevDeg = 12;
-    let azimDeg = 82; // East sunrise over Nha Trang sea (+X)
-    let sunIntensity = 2.9;
-    let sunCol = 0xffdfad;
-    let ambSky = 0xdbeafe;
-    let fogCol = 0xd9e6f2;
-    let isNight = false;
+    const P = TIME_PRESETS[mode] || TIME_PRESETS.dawn;
+    const isNight = mode === 'night';
+    const ambSky = P.ambSky;
 
-    if (mode === 'noon') {
-      elevDeg = 68;
-      azimDeg = 105;
-      sunIntensity = 3.4;
-      sunCol = 0xfffbeb;
-      ambSky = 0xe0f2fe;
-      fogCol = 0xcde4f7;
-    } else if (mode === 'sunset') {
-      elevDeg = 6;
-      azimDeg = 265;
-      sunIntensity = 2.3;
-      sunCol = 0xff9e5e;
-      ambSky = 0xfed7aa;
-      fogCol = 0xeab696;
-      u['rayleigh'].value = 3.4;
-    } else if (mode === 'night') {
-      elevDeg = -12;
-      azimDeg = 260;
-      sunIntensity = 0.18;
-      sunCol = 0x60a5fa;
-      ambSky = 0x1e293b;
-      fogCol = 0x0b1324;
-      isNight = true;
+    this.sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - P.elev), THREE.MathUtils.degToRad(P.azim));
+    u['sunPosition'].value.copy(this.sunDir);
+    u.uSkyGain.value = P.skyGain;
+    // [SỬA chân thật] Ban đêm mặt trời ở dưới chân trời: trước đây đèn vẫn chiếu từ DƯỚI đất lên (mặt đường không nhận
+    // ánh sáng, gầm xe lại sáng). Giờ ánh trăng yếu chiếu từ trên cao xuống.
+    if (P.moonElev !== undefined) {
+      this.lightDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - P.moonElev), THREE.MathUtils.degToRad(P.moonAzim));
+    } else {
+      this.lightDir.copy(this.sunDir);
     }
 
-    const phi = THREE.MathUtils.degToRad(90 - elevDeg);
-    const theta = THREE.MathUtils.degToRad(azimDeg);
-    this.sunDir.setFromSphericalCoords(1, phi, theta);
-    u['sunPosition'].value.copy(this.sunDir);
-
-    this.sun.color.setHex(sunCol);
-    this.sun.intensity = sunIntensity;
+    this.sun.color.setHex(P.sunCol);
+    this.sun.intensity = P.sun;
     this.ambient.color.setHex(ambSky);
-    this.ambient.intensity = isNight ? 0.3 : 0.92;
-    this.fillLight.intensity = isNight ? 0.05 : 0.18;
-    this.scene.fog = new THREE.FogExp2(fogCol, isNight ? 0.00075 : 0.00045);
+    this.ambient.groundColor.setHex(P.ambGround);
+    this.ambient.intensity = P.hemi;
+    this.fillLight.intensity = P.fill;
+    this.scene.fog = new THREE.FogExp2(P.fogCol, P.fog);
+    // [SỬA chân thật] Phơi sáng theo giờ (trước cố định 1,05 ở main.js làm trưa cháy trắng)
+    if (this.renderer) this.renderer.toneMappingExposure = P.exposure;
 
     this.towerFloodlights.forEach((l) => {
       l.intensity = isNight ? 38 : 0;
@@ -157,17 +178,30 @@ export class OpenWorldMap {
     if (this.pmrem) {
       const envScene = new THREE.Scene();
       const envSky = new Sky();
+      addSkyGain(envSky);
       envSky.scale.setScalar(100);
       envSky.material.uniforms['turbidity'].value = u['turbidity'].value;
       envSky.material.uniforms['rayleigh'].value = u['rayleigh'].value;
       envSky.material.uniforms['mieCoefficient'].value = u['mieCoefficient'].value;
       envSky.material.uniforms['mieDirectionalG'].value = u['mieDirectionalG'].value;
       envSky.material.uniforms['sunPosition'].value.copy(this.sunDir);
+      envSky.material.uniforms.uSkyGain.value = P.skyGain;
       envScene.add(envSky);
+      // [SỬA chân thật] Nửa dưới ảnh phản chiếu là mặt đất (tối hơn trời nhiều), không phải trời Preetham lộn ngược
+      // → thân xe phía dưới, gầm, mặt hướng xuống không còn sáng như mặt hướng lên trời.
+      const envGround = new THREE.Mesh(
+        new THREE.CircleGeometry(95, 48),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(P.groundRad[0], P.groundRad[1], P.groundRad[2]) })
+      );
+      envGround.rotation.x = -Math.PI / 2;
+      envGround.position.y = -0.6;
+      envScene.add(envGround);
       if (this.envRT) this.envRT.dispose();
       this.envRT = this.pmrem.fromScene(envScene, 0.04);
       envSky.geometry.dispose(); // bầu trời tạm chỉ để nướng phản chiếu: dùng xong phải bỏ, không thì mỗi lần đổi giờ rò 1 geometry
       envSky.material.dispose();
+      envGround.geometry.dispose();
+      envGround.material.dispose();
       this.scene.environment = this.envRT.texture;
     }
 
@@ -203,8 +237,10 @@ export class OpenWorldMap {
       normalMap: norTex,
       roughnessMap: rghTex,
       roughness: 0.88,
-      color: 0x9ca3af,
     });
+    // [SỬA chân thật] Ảnh màu nhựa chỉ phản xạ ~4,5 %, nhân thêm màu xám 0x9ca3af còn ~1,6 % (đen như than) — trước đây
+    // bị ánh sáng nền quá mạnh che đi. Nhân 1,5 lần → ~6,7 %, như nhựa đường đã dùng vài năm.
+    asphaltMat.color.setRGB(1.5, 1.5, 1.5);
 
     await this.buildNhaTrangZone(asphaltMat, onProgress);
 
@@ -330,7 +366,9 @@ export class OpenWorldMap {
       if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
       o.receiveShadow = true;
       if (o.name.includes('Asphalt')) {
-        o.material = new THREE.MeshStandardMaterial({ color: 0x262a32, roughness: 0.84 });
+        // [SỬA chân thật] nhựa đường trước quá đen (0x262a32 ≈ 2 % phản xạ) nên ban đêm không thấy vệt đèn pha;
+        // nhựa cũ thật phản xạ ~8-12 %. Nhám 0,8: có chút loáng khi nhìn xiên nhưng không thành gương.
+        o.material = new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.8 });
         addTrimeshCollider(this.RAPIER, this.world, o.geometry, o.matrixWorld);
       } else if (o.name.includes('Marking')) {
         // [SỬA] Vạch sơn trước đây không nhận ánh sáng nên ban đêm vẫn trắng sáng rực → dùng vật liệu có ánh sáng
@@ -373,10 +411,12 @@ export class OpenWorldMap {
         });
       } else if (o.name.includes('Petal') || o.name.includes('BudFrames')) {
         o.material = new THREE.MeshStandardMaterial({
-          color: 0xfbf7ee,
+          color: 0xf1ece2, // [SỬA chân thật] sơn trắng thật phản xạ ~85 % (trước 0xfbf7ee ≈ 95 %, gần như trắng tuyệt đối)
           roughness: 0.58,
           metalness: 0.02,
           side: THREE.DoubleSide,
+          // [SỬA chân thật] cánh tháp mỏng 2 mặt: đổ bóng cả 2 mặt gây vằn vòng tròn (shadow acne) trên cánh → chỉ mặt trước
+          shadowSide: THREE.FrontSide,
         });
       } else if (o.name.includes('Wave')) {
         o.material = new THREE.MeshStandardMaterial({
@@ -790,14 +830,32 @@ export class OpenWorldMap {
     northGroup.add(hnBanner);
   }
 
-  update(timeSec, carPos) {
+  update(timeSec, carPos, camera = null) {
     this.waterMaterials.forEach((wm) => {
       wm.uniforms.uTime.value = timeSec;
     });
 
-    // Move sun shadow frustum smoothly with vehicle for razor-sharp shadows everywhere!
-    this.sun.target.position.copy(carPos);
-    this.sun.position.copy(carPos).addScaledVector(this.sunDir, 135);
+    // [SỬA chân thật] Vùng bóng bám theo xe, tâm lệch về phía camera đang nhìn (để phủ đoạn đường phía trước),
+    // rồi làm tròn theo đúng kích thước 1 điểm ảnh bản đồ bóng trên mặt phẳng vuông góc tia nắng → bóng không rung/lấp lánh.
+    const c = this._shadowCenter.copy(carPos);
+    if (camera) {
+      camera.getWorldDirection(this._camFwd);
+      this._camFwd.y = 0;
+      if (this._camFwd.lengthSq() > 1e-6) c.addScaledVector(this._camFwd.normalize(), SHADOW_AHEAD);
+    }
+    const L = this.lightDir;
+    // Trục X/Y của camera bóng y như Object3D.lookAt tính (up = trục Y thế giới)
+    const ax = this._shadowAxX.set(0, 1, 0).cross(L);
+    if (ax.lengthSq() < 1e-8) ax.set(1, 0, 0);
+    ax.normalize();
+    const ay = this._shadowAxY.copy(L).cross(ax).normalize();
+    const texel = (2 * SHADOW_HALF) / this.sun.shadow.mapSize.x;
+    const px = c.dot(ax), py = c.dot(ay), pz = c.dot(L);
+    c.copy(ax).multiplyScalar(Math.round(px / texel) * texel)
+      .addScaledVector(ay, Math.round(py / texel) * texel)
+      .addScaledVector(L, pz);
+    this.sun.target.position.copy(c);
+    this.sun.position.copy(c).addScaledVector(L, 150);
 
     // Scope Nha Trang coastal Vista strictly to Nha Trang (never follows camera into Đà Lạt or Hà Nội!)
     if (this.vistaGroup) {

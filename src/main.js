@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261219h';
-import { OpenWorldMap } from './world.js?v=20261219e';
+import { ViosVehicle } from './physics.js?v=20261219i';
+import { OpenWorldMap } from './world.js?v=20261219i';
 import { RealMirrorSystem } from './mirrors.js?v=20261219e';
 import { DashCluster } from './cluster.js?v=20261219e';
 import { VehicleAudio } from './audio.js?v=20261219g';
@@ -36,7 +36,7 @@ async function boot() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.0; // [SỬA chân thật] phơi sáng thật đặt theo giờ trong world.js (setTimePreset)
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
@@ -702,7 +702,7 @@ async function boot() {
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(carQuat);
       const yawRad = Math.atan2(fwd.x, -fwd.z);
 
-      map.update(now / 1000, carPos);
+      map.update(now / 1000, carPos, camera); // [SỬA chân thật] camera: vùng bóng lệch về phía đang nhìn
       dash.update(frameDt);
       mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
       renderer.render(scene, camera);

@@ -200,6 +200,62 @@ function ackermann(steerRad, isLeft, wb, track) {
   return Math.sign(steerRad) * (s + (raw - s) * 0.85);
 }
 
+// [SỬA chân thật] Hình chùm sáng đèn pha vẽ thành ảnh chiếu (SpotLight.map), theo góc ngang h / góc đứng v (độ).
+// Cốt: đường cắt ngang -0,57° bên trái (phía xe ngược chiều), bên phải nâng 15° lên tới +1° (soi lề đường, giao thông
+// bên phải như Việt Nam), điểm nóng chúc xuống ~1,3°, trên đường cắt chỉ còn ~1 % (chống loá).
+// Pha: điểm nóng hẹp ngay trục ngang, không có đường cắt.
+const BEAM_HALF_ANGLE = THREE.MathUtils.degToRad(40);
+const HEAD_LOW_CD = 24000; // đỉnh chùm cốt mỗi bên (ước tính theo đèn halogen phổ biến, chưa kiểm chứng cho Vios)
+const HEAD_HIGH_CD = 100000; // pha mạnh mỗi bên (ước tính; giới hạn ECE tổng 430 000 cd)
+function makeBeamTexture(kind) {
+  const N = 512;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(N, N);
+  const g = (x, s) => Math.exp(-0.5 * (x / s) * (x / s));
+  const tA = Math.tan(BEAM_HALF_ANGLE);
+  const R2D = 180 / Math.PI;
+  const kick = Math.tan(THREE.MathUtils.degToRad(15));
+  const low = (h, v) => {
+    const cut = h < 0 ? -0.57 : Math.min(-0.57 + h * kick, 1.0);
+    const below = Math.min(1, Math.max(0, (cut - v) / 0.45));
+    const edge = below * below * (3 - 2 * below);
+    // Phân bố theo chiều đứng chọn để mặt đường sáng khá đều từ ~8 m tới ~30 m rồi tắt dần tới ~50-60 m (E ∝ I·cao/d³)
+    const beam = 1.0 * g(h - 1.5, 5) * g(v + 1.3, 0.8) + 0.12 * g(h, 14) * g(v + 3, 2) + 0.015 * g(h, 26) * g(v + 6, 5);
+    return (beam / 1.1) * edge + 0.011 * g(h, 18) * (1 - edge);
+  };
+  // Pha: lõi hẹp quanh trục + viền rộng, cộng 75 % chùm cốt (tính theo cd) để phía gần không tối hơn cốt.
+  // Theo tính toán: mặt đường còn ~5 % độ rọi của cốt-tại-20 m ở ~50 m (cốt) và ~100 m (pha).
+  const high = (h, v) => (1.0 * g(h, 3.4) * g(v - 0.1, 1.5) + 0.22 * g(h, 10) * g(v + 0.4, 2.0) + 0.03 * g(h, 22) * g(v + 1.5, 3.5)) / 1.05
+    + 0.75 * low(h, v) * (HEAD_LOW_CD / HEAD_HIGH_CD);
+  const f = kind === 'high' ? high : low;
+  for (let j = 0; j < N; j++) {
+    const tv = (1 - (j + 0.5) / N) * 2 - 1; // dòng trên cùng của ảnh = phía trên
+    for (let i = 0; i < N; i++) {
+      const th = ((i + 0.5) / N) * 2 - 1;
+      const x = th * tA, y = tv * tA;
+      const h = Math.atan(x) * R2D;
+      const v = Math.atan(y / Math.sqrt(1 + x * x)) * R2D;
+      const off = Math.atan(Math.sqrt(x * x + y * y)) / BEAM_HALF_ANGLE; // 1 = mép nón sáng
+      const fade = off >= 1 ? 0 : off <= 0.8 ? 1 : 1 - (off - 0.8) / 0.2;
+      const lin = Math.min(1, f(h, v) * fade);
+      // lưu dạng sRGB để vùng tối có đủ độ mịn (8 bit), three tự đổi lại tuyến tính
+      const s = lin <= 0.0031308 ? lin * 12.92 : 1.055 * Math.pow(lin, 1 / 2.4) - 0.055;
+      const k = (j * N + i) * 4;
+      img.data[k] = img.data[k + 1] = img.data[k + 2] = Math.round(s * 255);
+      img.data[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
 
 // [SỬA] Tách các mặt vải be (trần, cột kính, tấm che nắng) của khoang lái sang vật liệu vải riêng.
 // Vải nằm ở ô màu be của ảnh atlas (u ≈ 0,8125, v ≈ 0,1875).
@@ -465,14 +521,16 @@ export class ViosVehicle {
 
       // Upgrade PBR materials for glossy automotive clearcoat & crisp sky-reflective glass!
       if (obj.name === 'Vios_Glass') {
+        // [SỬA chân thật] Kính cũ màu xanh đen + phản xạ 16 % chỉ cho ~1/3 ánh sáng lọt qua và phủ một lớp màn xám:
+        // ban đêm từ ghế lái gần như không thấy vệt đèn pha. Kính ô tô thật cho qua ~75-80 %, phản xạ ~4 % mỗi mặt.
         obj.material = new THREE.MeshPhysicalMaterial({
-          color: 0x162533,
+          color: 0xa9bcc4,
           metalness: 0.12,
           roughness: 0.05,
           transmission: 0.68,
           transparent: true,
-          opacity: 0.44,
-          reflectivity: 1.0,
+          opacity: 0.24,
+          reflectivity: 0.5,
           clearcoat: 1.0,
           clearcoatRoughness: 0.04,
           envMapIntensity: 1.5,
@@ -598,10 +656,14 @@ export class ViosVehicle {
     }
 
     // Add real dual headlight SpotLights for dusk/night driving!
+    // [SỬA chân thật] Suy giảm vật lý 1/d² (decay 2), không cắt cự ly; hình chùm (cốt/pha) do ảnh chiếu quyết định.
+    // Trục đèn song song mặt đường, độ chúc của chùm cốt nằm trong ảnh chiếu.
+    this.beamTex = { low: makeBeamTexture('low'), high: makeBeamTexture('high') };
     const mkHeadSpot = (x) => {
-      const s = new THREE.SpotLight(0xfff6e0, 0, 95, Math.PI / 4.2, 0.45, 1.3);
+      const s = new THREE.SpotLight(0xfff1dc, 0, 0, BEAM_HALF_ANGLE, 0.08, 2);
+      s.map = this.beamTex.low;
       s.position.set(x, 0.22, -2.08);
-      s.target.position.set(x * 0.8, -0.45, -24);
+      s.target.position.set(x, 0.22, -40);
       this.carGroup.add(s);
       this.carGroup.add(s.target);
       return s;
@@ -1552,13 +1614,12 @@ export class ViosVehicle {
       m.emissiveIntensity = hiLit ? 3.6 : (headLit ? 2.4 : 0);
     });
     if (this.headSpotL && this.headSpotR) {
-      // Cốt: chiếu thấp, gần (95 m). Pha: sáng hơn, xa hơn (170 m), chùm hẹp và ngẩng lên.
-      const inten = hiLit ? 120 : (this.headlightsOn ? 55 : 0);
+      // [SỬA chân thật] Cường độ đỉnh (cd): cốt soi mặt đường tới ~50 m, pha mạnh gấp ~4 lần và hẹp → ~100 m.
+      // Đổi ảnh chiếu không làm biên dịch lại shader.
+      const inten = hiLit ? HEAD_HIGH_CD : (this.headlightsOn ? HEAD_LOW_CD : 0);
       for (const s of [this.headSpotL, this.headSpotR]) {
         s.intensity = inten;
-        s.distance = hiLit ? 170 : 95;
-        s.angle = hiLit ? Math.PI / 6 : Math.PI / 4.2;
-        s.target.position.y = hiLit ? 0.4 : -0.45;
+        s.map = hiLit ? this.beamTex.high : this.beamTex.low;
       }
     }
     this.lightMats.brake.forEach((m) => {
