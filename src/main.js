@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261219i';
 import { OpenWorldMap } from './world.js?v=20261219i';
 import { RealMirrorSystem } from './mirrors.js?v=20261219e';
-import { DashCluster } from './cluster.js?v=20261219e';
+import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261219g';
 import { VehicleHUD } from './hud.js?v=20261219e';
 import { RobloxGamepadController } from './gamepad.js?v=20261219h';
