@@ -375,6 +375,116 @@ function splitCabinFabric(mesh, baseMat) {
   mesh.material = [baseMat, fab];
 }
 
+// [SỬA chân thật vật liệu] Ảnh atlas của mô hình chia 8 x 8 ô (hàng đếm từ trên xuống). Hai hàng đầu là các ô màu trơn
+// dùng cho từng loại bề mặt: (0,0) sơn trắng, (0,1) nhựa đen bóng mờ, (0,2) nhựa đen nhám/hốc bánh, (0,3) cao su lốp,
+// (0,7) mặt gương, (1,0)-(1,1) biển số, (1,4) mâm hợp kim, (1,5) và (1,7) mạ crôm (logo, viền đèn).
+// Trước đây mọi ô dùng chung một vật liệu (nhám 0,26) nên nhựa, cao su, crôm, mâm đều bóng như nhau.
+// Hàm này xếp lại tam giác của lưới theo ô màu và gán mỗi nhóm một vật liệu riêng (không đổi hình, chỉ đổi thứ tự vẽ).
+function splitByAtlasCell(mesh, slotOf, mats) {
+  const g = mesh.geometry;
+  const uv = g.attributes.uv;
+  if (!uv) return false;
+  const idx = g.index ? g.index.array : null;
+  const triCount = idx ? idx.length / 3 : g.attributes.position.count / 3;
+  const lists = mats.map(() => []);
+  for (let t = 0; t < triCount; t++) {
+    let u = 0, v = 0;
+    const ii = [0, 1, 2].map((k) => (idx ? idx[t * 3 + k] : t * 3 + k));
+    for (const i of ii) { u += uv.getX(i); v += uv.getY(i); }
+    const slot = slotOf(Math.floor((v / 3) * 8), Math.floor((u / 3) * 8));
+    lists[slot].push(ii[0], ii[1], ii[2]);
+  }
+  const ng = g.clone();
+  const all = [];
+  ng.clearGroups();
+  lists.forEach((l, s) => {
+    if (!l.length) return;
+    ng.addGroup(all.length, l.length, s);
+    for (const i of l) all.push(i);
+  });
+  ng.setIndex(g.attributes.position.count > 65535 ? new THREE.Uint32BufferAttribute(all, 1) : new THREE.Uint16BufferAttribute(all, 1));
+  mesh.geometry = ng;
+  mesh.material = mats;
+  return true;
+}
+
+// [MỚI chân thật] Biển số Việt Nam hư cấu "79A-000.00" (79 = Khánh Hòa; số 000.00 không bao giờ được cấp nên không trùng xe thật).
+// Biển cũ là 30E-826.88 (Hà Nội), có thể trùng biển xe có thật. Nền trắng, viền và chữ đen, biển dài 520 x 110 mm
+// (QCVN 08:2024/BCA ban hành kèm Thông tư 81/2024/TT-BCA). Tấm biển trong mô hình đã được kéo đúng 520 x 110 mm.
+function makePlateTexture(text = '79A-000.00') {
+  const W = 1040, H = 220; // 2 điểm ảnh / mm
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#16181a';
+  ctx.fillRect(0, 0, W, H);
+  const rr = (x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  };
+  ctx.fillStyle = '#f3f4f2';
+  rr(2, 2, W - 4, H - 4, 18); ctx.fill();
+  ctx.strokeStyle = '#111';
+  ctx.lineWidth = 7; // viền đen ~3,5 mm
+  rr(12, 12, W - 24, H - 24, 12); ctx.stroke();
+  ctx.fillStyle = '#111';
+  ctx.font = 'bold 170px "Arial Narrow", "Roboto Condensed", "DejaVu Sans Condensed", "Liberation Sans Narrow", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(text).width;
+  ctx.save();
+  ctx.translate(W / 2, H / 2 + 6);
+  ctx.scale(Math.min(1, (W * 0.88) / tw), 1); // chữ hẹp như phông biển số, cao ~80 mm
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = false; // cùng quy ước UV của glTF
+  // tấm biển dùng ô atlas u 0..0,25, v 0,125..0,25 -> kéo ảnh biển ra phủ đúng ô đó
+  tex.repeat.set(4, 8);
+  tex.offset.set(0, -1);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// [MỚI chân thật] Bóng tiếp xúc (che khuất ánh sáng trời) dưới gầm xe: dưới gầm và quanh 4 lốp gần như không nhận được
+// ánh sáng trời, nên xe thật luôn có một vệt tối mềm ôm sát thân, kể cả khi trời râm, lúc bình minh hay ban đêm.
+// Bản đồ bóng của mặt trời không tạo được vệt này. Ảnh: vệt mềm theo hình chữ nhật bo tròn của thân + 4 đốm dưới lốp.
+const CSHADOW_W = 2.3, CSHADOW_L = 5.0; // m, mặt phẳng bóng (thân 1,69 x 4,38 m + viền mờ)
+function makeContactShadowTexture(trackHalf, wbHalf) {
+  const W = 128, H = 280;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) {
+      const x = ((i + 0.5) / W - 0.5) * CSHADOW_W;
+      const z = ((j + 0.5) / H - 0.5) * CSHADOW_L;
+      // khoảng cách tới hình chữ nhật bo tròn 1,45 x 4,0 m (gầm xe), viền mờ ~0,38 m
+      const dx = Math.max(Math.abs(x) - 0.62, 0), dz = Math.max(Math.abs(z) - 1.9, 0);
+      const d = Math.hypot(dx, dz) - 0.12;
+      let a = 0.55 * (1 - sstep(-0.12, 0.38, d));
+      // tối hơn ở giữa gầm (xa mép, càng ít trời lọt vào)
+      a *= 0.75 + 0.25 * (1 - sstep(0, 0.75, Math.abs(x)));
+      // đốm đậm dưới chỗ lốp chạm đường
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const r = Math.hypot((x - sx * trackHalf) / 0.16, (z - sz * wbHalf) / 0.34);
+        a = Math.max(a, 0.8 * (1 - sstep(0.35, 1.0, r)));
+      }
+      const k = (j * W + i) * 4;
+      img.data[k] = img.data[k + 1] = img.data[k + 2] = 0;
+      img.data[k + 3] = Math.round(Math.min(1, a) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class ViosVehicle {
   constructor(RAPIER, world, scene) {
     this.RAPIER = RAPIER;
@@ -696,15 +806,19 @@ export class ViosVehicle {
       } else if (obj.material) {
         const src = obj.material;
         if (obj.name.includes('Body')) {
+          // [SỬA chân thật vật liệu] Sơn trắng 2 lớp như xe thật: lớp màu trắng không kim loại (kim loại 0,22 cũ làm sơn trắng
+          // ngả xám và phản chiếu nhuốm màu như kim loại), hơi nhám dưới lớp bóng; lớp phủ bóng (clearcoat) trong, rất phẳng nên
+          // phản chiếu trời/nhà sắc nét. Bỏ hệ số phản chiếu 1,35 (môi trường đã được chỉnh đúng tỉ lệ trong bản sửa ánh sáng).
           obj.material = new THREE.MeshPhysicalMaterial({
             map: src.map || null,
             color: src.color ? src.color.clone() : new THREE.Color(0xf8fafc),
-            roughness: 0.18,
-            metalness: 0.22,
+            roughness: 0.34,
+            metalness: 0.0,
             clearcoat: 1.0,
-            clearcoatRoughness: 0.08,
-            envMapIntensity: 1.35,
+            clearcoatRoughness: 0.035,
+            envMapIntensity: 1.0,
           });
+          obj.material.name = 'Vios_Paint';
         } else {
           obj.material = src.clone();
           if (obj.material.envMapIntensity !== undefined) obj.material.envMapIntensity = 1.0;
@@ -822,6 +936,130 @@ export class ViosVehicle {
     };
     this.headSpotL = mkHeadSpot(-0.62);
     this.headSpotR = mkHeadSpot(+0.62);
+
+    // [MỚI chân thật] Bóng tiếp xúc dưới gầm: mặt phẳng mờ nằm trên mặt đường (không theo thân xe chúi/nghiêng/nảy),
+    // đặt theo điểm chạm của 4 bánh trong syncVisuals(); mờ dần khi bánh rời mặt đất.
+    const csGeo = new THREE.PlaneGeometry(CSHADOW_W, CSHADOW_L);
+    csGeo.rotateX(-Math.PI / 2);
+    const csMat = new THREE.MeshBasicMaterial({
+      map: makeContactShadowTexture(this.C.trackFront * 0.5, this.C.wheelbase * 0.5),
+      color: 0x000000,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -4,
+      toneMapped: false,
+      fog: true,
+    });
+    this.contactShadow = new THREE.Mesh(csGeo, csMat);
+    this.contactShadow.name = 'Vios_ContactShadow';
+    this.contactShadow.castShadow = false;
+    this.contactShadow.receiveShadow = false;
+    this.contactShadow.renderOrder = -1; // vẽ trước kính/đèn trong suốt của xe
+    this.contactShadow.matrixAutoUpdate = false;
+    this.contactShadowAlpha = 0;
+    this.scene.add(this.contactShadow);
+  }
+
+  // [MỚI chân thật vật liệu] Tách vật liệu theo vùng cho viền/ốp ngoài, bánh xe và đèn pha (xem splitByAtlasCell).
+  // Gọi SAU khi dựng gương (RealMirrorSystem lấy tam giác mặt gương ra khỏi lưới viền ngoài trước).
+  applyRegionMaterials() {
+    if (this._regionMats) return;
+    this._regionMats = true;
+    const wrap = this.modelWrap;
+    if (!wrap) return;
+    const atlas = (() => { let m = null; wrap.traverse((o) => { if (!m && o.isMesh && o.name === 'Vios_Exterior_Trim') m = o.material; }); return m; })();
+    const map = atlas && atlas.map ? atlas.map : null;
+    // nhựa đen bóng mờ (viền kính, cột B, lưới tản nhiệt, chân gương)
+    const satinBlack = new THREE.MeshStandardMaterial({ name: 'Vios_SatinBlackPlastic', map, roughness: 0.45, metalness: 0 });
+    // nhựa đen nhám (lót hốc bánh, gầm, cản dưới)
+    const roughBlack = new THREE.MeshStandardMaterial({ name: 'Vios_RoughBlackPlastic', map, roughness: 0.78, metalness: 0 });
+    // mạ crôm (logo Toyota, viền đèn pha, viền đèn sương mù)
+    const chrome = new THREE.MeshStandardMaterial({ name: 'Vios_Chrome', color: 0xd9dde2, roughness: 0.1, metalness: 1.0 });
+    // mặt gương còn sót (khi tắt gương thật vẫn trông như gương chứ không phải ô màu xám)
+    const mirror = new THREE.MeshStandardMaterial({ name: 'Vios_MirrorGlass', color: 0xe6eaee, roughness: 0.03, metalness: 1.0 });
+    const plate = new THREE.MeshStandardMaterial({ name: 'Vios_Plate', map: makePlateTexture(), roughness: 0.38, metalness: 0 });
+    // bản sao vật liệu gốc: clone() chép cờ userData nhưng không chép shader nén khi đâm, nên xoá cờ để gắn lại
+    const keep = (m) => { const c = m.clone(); delete c.userData.crushShader; return c; };
+
+    const crushable = [];
+    wrap.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.name === 'Vios_Exterior_Trim') {
+        const base = keep(o.material);
+        const ok = splitByAtlasCell(o, (r, c) => {
+          if (r === 0 && c === 1) return 1;
+          if (r === 0 && c === 2) return 2;
+          if ((r === 1 && c === 5) || (r === 1 && c === 7)) return 3;
+          if (r === 0 && c === 7) return 4;
+          if (r === 1 && c <= 1) return 5;
+          return 0;
+        }, [base, satinBlack, roughBlack, chrome, mirror, plate]);
+        if (ok) crushable.push(...o.material);
+      } else if (o.name === 'Vios_Lights_Head') {
+        // vỏ đen trong đèn không tự phát sáng; chóa phản xạ là kim loại sáng bóng và phát sáng khi bật đèn
+        const reflector = keep(o.material);
+        reflector.metalness = 0.85;
+        reflector.roughness = 0.16;
+        reflector.name = 'Vios_HeadReflector';
+        const housing = new THREE.MeshStandardMaterial({ name: 'Vios_LampHousing', map, roughness: 0.4, metalness: 0 });
+        const ok = splitByAtlasCell(o, (r, c) => (r === 6 && c === 1 ? 1 : 0), [reflector, housing]);
+        if (ok) {
+          this.lightMats.head = [reflector];
+          crushable.push(reflector, housing);
+        }
+      }
+    });
+    // bánh xe: cao su đen nhám (cả hoa lốp lẫn chữ trên hông lốp), mâm hợp kim sơn bạc, logo giữa mạ crôm.
+    // Chỉ 3 nhóm mỗi bánh để không thêm nhiều lệnh vẽ; 4 bánh dùng chung vật liệu.
+    // Ô màu lốp trong atlas quá đen (~0,8 % phản xạ) -> nhân 2,5 cho ra ~2 % như cao su lốp thật.
+    const rubber = new THREE.MeshStandardMaterial({ name: 'Vios_TyreRubber', map, color: new THREE.Color(2.5, 2.5, 2.5), roughness: 0.9, metalness: 0 });
+    const alloy = new THREE.MeshPhysicalMaterial({
+      name: 'Vios_AlloyRim', map, color: new THREE.Color(1.28, 1.28, 1.3), roughness: 0.32, metalness: 0.85,
+      clearcoat: 0.6, clearcoatRoughness: 0.12,
+    });
+    for (const w of this.wheels) {
+      const m = w.spinNode.children.find((c) => c.isMesh);
+      if (!m) continue;
+      splitByAtlasCell(m, (r, c) => (r === 1 && c === 4 ? 1 : r === 1 && c === 5 ? 2 : 0), [rubber, alloy, chrome]);
+    }
+    for (const m of crushable) addCrushShader(m, this.crushU);
+  }
+
+  // [MỚI chân thật] Đặt bóng tiếp xúc theo điểm chạm của các bánh (gọi mỗi khung hình từ syncVisuals)
+  updateContactShadow() {
+    const cs = this.contactShadow;
+    if (!cs) return;
+    const P = this._csP || (this._csP = new THREE.Vector3());
+    const N = this._csN || (this._csN = new THREE.Vector3());
+    const F = this._csF || (this._csF = new THREE.Vector3());
+    const R = this._csR || (this._csR = new THREE.Vector3());
+    P.set(0, 0, 0); N.set(0, 0, 0);
+    let n = 0;
+    for (const w of this.wheels) {
+      if (!w.hitPoint) continue;
+      P.add(w.hitPoint); N.add(w.normal); n++;
+    }
+    // mờ dần theo số bánh còn chạm đất (xe bay qua gờ thì bóng tan đi)
+    const target = n >= 3 ? 1 : n / 4;
+    this.contactShadowAlpha += (target - this.contactShadowAlpha) * 0.25;
+    cs.visible = this.contactShadowAlpha > 0.02;
+    cs.material.opacity = this.contactShadowAlpha;
+    if (!n) return;
+    P.divideScalar(n);
+    N.normalize();
+    // tâm bóng: điểm giữa 4 vết bánh (đúng tâm xe theo chiều dọc), nhích 1 cm lên khỏi mặt đường
+    F.set(0, 0, -1).applyQuaternion(this.carGroup.quaternion);
+    F.addScaledVector(N, -F.dot(N)).normalize();
+    R.crossVectors(F, N).normalize();
+    const e = cs.matrix.elements;
+    // cột: trục X = phải, Y = pháp tuyến mặt đường, Z = phía sau xe
+    e[0] = R.x; e[1] = R.y; e[2] = R.z; e[3] = 0;
+    e[4] = N.x; e[5] = N.y; e[6] = N.z; e[7] = 0;
+    e[8] = -F.x; e[9] = -F.y; e[10] = -F.z; e[11] = 0;
+    e[12] = P.x + N.x * 0.01; e[13] = P.y + N.y * 0.01; e[14] = P.z + N.z * 0.01; e[15] = 1;
+    cs.matrixWorldNeedsUpdate = true;
   }
 
   // [MỚI chân thật va chạm] cho bài thử: hàm đổi z (trục thân xe) của một điểm thân hiển thị theo độ nén hiện tại, null nếu không nén
@@ -1943,6 +2181,7 @@ export class ViosVehicle {
     if (this.steeringSpinner) {
       this.steeringSpinner.rotation.z = this.steerAngle * this.C.steeringRatio;
     }
+    this.updateContactShadow(); // [MỚI chân thật] bóng tiếp xúc dưới gầm bám mặt đường
 
     // Emissive Vehicle Lights
     const isBrake = this.brakePedal > 0.05;

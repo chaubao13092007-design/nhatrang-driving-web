@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261219aud';
+import { ViosVehicle } from './physics.js?v=20261220mat';
 import { OpenWorldMap } from './world.js?v=20261219i';
 import { RealMirrorSystem } from './mirrors.js?v=20261219e';
 import { DashCluster } from './cluster.js?v=20261219k';
@@ -57,13 +57,15 @@ async function boot() {
     // Load Toyota Vios 1.5E MT GLB & Physics
     setProgress(97, 'Đang lắp ráp xe Toyota Vios 1.5E MT (số sàn 5 cấp)...');
     const car = new ViosVehicle(RAPIER, world, scene);
-    const viosGltf = await map.loadGLB('./assets/models/vios_15emt.glb');
+    const viosGltf = await map.loadGLB('./assets/models/vios_15emt.glb?v=20261220mat'); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số
     car.attachGLB(viosGltf.scene);
     car.teleport(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
 
     // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
     // Mắt người lái trong toạ độ mô hình xe = vị trí camera khoang lái bên dưới (-0.34, 1.19, -0.08) đổi trục.
     const mirrors = new RealMirrorSystem(renderer, scene, car, { eyeModel: new THREE.Vector3(0.34, 1.19, 0.08) });
+    // [MỚI chân thật vật liệu] nhựa đen / crôm / cao su / mâm / biển số tách vật liệu riêng (sau khi gương đã lấy mặt kính)
+    car.applyRegionMaterials();
     // [MỚI] Đồng hồ sống trên táp-lô (vòng tua, tốc độ, số, đèn báo)
     const dash = new DashCluster(car);
     const audio = new VehicleAudio();
