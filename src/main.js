@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261219col';
+import { ViosVehicle } from './physics.js?v=20261219aud';
 import { OpenWorldMap } from './world.js?v=20261219i';
 import { RealMirrorSystem } from './mirrors.js?v=20261219e';
 import { DashCluster } from './cluster.js?v=20261219k';
-import { VehicleAudio } from './audio.js?v=20261219col';
+import { VehicleAudio } from './audio.js?v=20261219aud';
 import { VehicleHUD } from './hud.js?v=20261219e';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261219col';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
@@ -673,7 +673,7 @@ async function boot() {
       mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
       renderer.render(scene, camera);
 
-      audio.update(car);
+      audio.update(car, camMode === 'Cockpit'); // [SỬA chân thật] trong khoang lái nghe khác ngoài xe
       hud.update(car, carPos, yawRad, steerMode);
     }
 

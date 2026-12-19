@@ -542,6 +542,8 @@ export class ViosVehicle {
     this.brakePress = 0; // [MỚI chân thật] áp tổng phanh sau độ trễ thủy lực (0..1 theo bàn đạp)
     this.absDump = false; // [MỚI chân thật] kênh ABS bánh trước vừa xả áp (tay cầm đọc rồi xoá để rung đúng nhịp ABS)
     this.absCh = [0, 1, 2].map(() => ({ st: 0, p: 0, pLock: 0, tHold: 0 })); // FL, FR, trục sau
+    this.absDumpSeq = 0; // [MỚI âm thanh] đếm số lần một kênh ABS bắt đầu xả áp (âm thanh 'rắc' theo đúng nhịp van)
+    this.engLoad = 0; // [MỚI âm thanh] phần mô-men cháy máy đang tạo so với tối đa ở vòng tua đó (0 = không cháy: nhả ga/cắt xăng)
     this.tcs = true; // [SỬA vòng kiểm tra 2] xe thật bật TRC sẵn mỗi khi nổ máy
     this.tcsActive = false;
     this.trcCut = 1; // phần ga TRC cho phép (1 = không cắt)
@@ -1239,6 +1241,7 @@ export class ViosVehicle {
       w.cgNow = cgUse;
       w.cgRate = cgRate;
       w.cgPeak = Math.max(w.cgPeak || 0, Math.abs(cgRate)); // [MỚI rung] mặt đường giật mạnh nhất từ lần tay cầm đọc trước
+      w.cgAud = Math.max(w.cgAud || 0, Math.abs(cgRate)); // [MỚI âm thanh] như trên, riêng cho âm thanh (tiếng lốp dập gờ/ổ gà)
       // camber: thân xe nghiêng khi cua làm bánh ngoài nghiêng dương -> mất bám (như Roblox)
       const camberDeg = (w.front ? C.staticCamberFront : C.staticCamberRear)
         + (w.front ? C.camberGainFront : C.camberGainRear) * (w.hub - w.staticComp);
@@ -1437,7 +1440,7 @@ export class ViosVehicle {
       const sl = chSlip[c], aw = chAcc[c];
       const nearLock = (sl > pk * C.absSlipDump && aw < -C.absDecelThr) || sl > pk * C.absSlipHard;
       if (ch.st === 0 || ch.st === 3) {
-        if (nearLock) { ch.st = 1; ch.pLock = Math.max(ch.p, 0.05); }
+        if (nearLock) { ch.st = 1; ch.pLock = Math.max(ch.p, 0.05); this.absDumpSeq++; }
       } else if (ch.st === 1) {
         if (aw > 0 || sl < pk * C.absSlipLow) { ch.st = 2; ch.tHold = 0; }
       } else if (ch.st === 2) {
@@ -1445,7 +1448,7 @@ export class ViosVehicle {
         if (sl < pk * C.absSlipLow || (aw < C.absAccelThr && sl < pk * C.absSlipDump)) {
           ch.st = 3; ch.p = Math.max(ch.p, ch.pLock * C.absReapplyJump);
         } else if (ch.tHold > C.absHoldMax) {
-          if (sl > pk * C.absSlipHard) ch.st = 1; else { ch.st = 3; ch.p = Math.max(ch.p, ch.pLock * C.absReapplyJump); }
+          if (sl > pk * C.absSlipHard) { ch.st = 1; this.absDumpSeq++; } else { ch.st = 3; ch.p = Math.max(ch.p, ch.pLock * C.absReapplyJump); }
         }
       }
       if (ch.st === 0) ch.p = pm;
@@ -1523,6 +1526,7 @@ export class ViosVehicle {
         this.fuelCutT = 0;
       }
       if (this.fuelCut) comb = 0;
+      this.engLoad = clamp(comb / (maxT + fricT), 0, 1); // [MỚI âm thanh] tải đốt cháy cho tiếng máy
       engT = comb - fricT;
       // [MỚI vòng kiểm tra 4] nhả hết ga ở vòng tua cao: bướm ga đóng, máy phải 'hút' qua khe hẹp (tổn thất bơm) nên vòng tua tụt
       // nhanh hơn như xe thật. Dưới pumpStartRPM (1000 v/p) không đổi gì (cầm chừng, bò xe, chết máy giữ nguyên).
@@ -1543,7 +1547,7 @@ export class ViosVehicle {
         engT = -hold * Math.sign(this.engineOmega);
       }
     }
-    if (!this.engineOn) this.fuelCut = false;
+    if (!this.engineOn) { this.fuelCut = false; this.engLoad = 0; }
     let iE = C.engineInertia + dt * engK;
 
     // 5. Drivetrain: clutch (manual) or torque converter (auto) → torque at each front wheel

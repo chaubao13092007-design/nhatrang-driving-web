@@ -1,18 +1,32 @@
-// Procedural WebAudio 4-Cylinder Toyota 2NR-FE 1.5L Engine, Starter, Shift, Blinker & Horn
+// [SỬA chân thật] Âm thanh xe Toyota Vios 1.5E MT (máy 2NR-FE), toàn bộ là tổng hợp thủ tục bằng Web Audio, không dùng
+// bản ghi âm. Các tầng âm thanh (mỗi tầng lấy số liệu thật từ vật lý):
+//  - tiếng máy: AudioWorklet (engine-worklet.js) dựng chuỗi xung nổ theo vòng tua và tải; 3 đường ống xả / cổ hút / thân máy
+//  - gió (∝ v², cao dần theo tốc độ), lốp lăn trên mặt đường, mặt đường gồ ghề và gờ/ổ gà (theo độ dập của bánh xe)
+//  - lốp rít theo độ trượt thật từng bánh (bắt đầu gần đỉnh bám), ABS kêu 'rắc rắc' theo đúng nhịp xả áp của van ABS
+//  - hộp số rít nhẹ theo tốc độ trục (rõ ở số 1, số lùi), tiếng vào số 'cạch', nghiến số, đề máy, chết máy rung tắt
+//  - xi-nhan tích tắc (rơ-le), còi, va chạm, cọ tường
+//  - trong khoang lái: tiếng ngoài bị vách và kính lọc trầm + nhỏ đi; camera ngoài: nghe ống xả rõ hơn
+// Hiệu năng: mọi nút âm thanh tạo một lần lúc khởi động; mỗi khung hình chỉ đổi tham số (setTargetAtTime).
+// Chỉ bắt đầu sau thao tác đầu tiên của người chơi (chính sách tự phát âm thanh của trình duyệt): main.js gọi init().
+const WORKLET_URL = new URL('./engine-worklet.js?v=20261219aud', import.meta.url);
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// răng bánh răng chủ động trên trục sơ cấp từng số (ước tính, không có số liệu Toyota công bố) và số lùi răng thẳng
+const GEAR_TEETH = [13, 19, 25, 31, 35];
+const REV_TEETH = 12;
+const GEAR_WHINE = [0.55, 0.28, 0.12, 0.06, 0.05]; // số thấp rít rõ hơn (bánh răng nhỏ, tải lớn)
+const FD_TEETH_RING = 73; // vi sai 4,294 ≈ 73/17 (ước tính)
+
 export class VehicleAudio {
   constructor() {
     this.ctx = null;
     this.started = false;
-    this.master = null;
-    this.osc1 = null;
-    this.osc2 = null;
-    this.oscSub = null;
-    this.filter = null;
-    this.engGain = null;
-    this.noiseGain = null;
-    this.hornGain = null;
+    this.cabin = false;
+    this.engine = null;
+    this.fb = null;
   }
 
+  // Gọi trong sự kiện bấm phím/chuột/tay cầm (trình duyệt chỉ cho phát tiếng sau tương tác)
   init() {
     if (this.started) {
       if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
@@ -20,121 +34,394 @@ export class VehicleAudio {
     }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    this.ctx = new AudioCtx();
-    this.started = true;
-
-    this.master = this.ctx.createGain();
-    this.master.gain.value = 0.35;
-    this.master.connect(this.ctx.destination);
-
-    // 4-cylinder engine firing harmonics (f0 = RPM / 60 * 2)
-    this.filter = this.ctx.createBiquadFilter();
-    this.filter.type = 'lowpass';
-    this.filter.frequency.value = 320;
-    this.filter.Q.value = 2.2;
-
-    this.engGain = this.ctx.createGain();
-    this.engGain.gain.value = 0.0;
-
-    this.osc1 = this.ctx.createOscillator();
-    this.osc1.type = 'sawtooth';
-    this.osc2 = this.ctx.createOscillator();
-    this.osc2.type = 'triangle';
-    this.oscSub = this.ctx.createOscillator();
-    this.oscSub.type = 'sine';
-
-    const g1 = this.ctx.createGain(); g1.gain.value = 0.42;
-    const g2 = this.ctx.createGain(); g2.gain.value = 0.35;
-    const g3 = this.ctx.createGain(); g3.gain.value = 0.28;
-
-    this.osc1.connect(g1); g1.connect(this.filter);
-    this.osc2.connect(g2); g2.connect(this.filter);
-    this.oscSub.connect(g3); g3.connect(this.filter);
-
-    this.filter.connect(this.engGain);
-    this.engGain.connect(this.master);
-
-    this.osc1.start();
-    this.osc2.start();
-    this.oscSub.start();
-
-    // Tire rolling / slip white noise
-    const bufSize = this.ctx.sampleRate * 1.5;
-    const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-    const data = noiseBuf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = noiseBuf;
-    noise.loop = true;
-    const band = this.ctx.createBiquadFilter();
-    band.type = 'bandpass';
-    band.frequency.value = 950;
-    band.Q.value = 1.8;
-    this.noiseGain = this.ctx.createGain();
-    this.noiseGain.gain.value = 0;
-    noise.connect(band);
-    band.connect(this.noiseGain);
-    this.noiseGain.connect(this.master);
-    noise.start();
-
-    // Dual-tone Toyota Vios horn (400 Hz + 500 Hz)
-    this.hornGain = this.ctx.createGain();
-    this.hornGain.gain.value = 0;
-    const h1 = this.ctx.createOscillator(); h1.type = 'sawtooth'; h1.frequency.value = 410;
-    const h2 = this.ctx.createOscillator(); h2.type = 'sawtooth'; h2.frequency.value = 512;
-    const hFilter = this.ctx.createBiquadFilter(); hFilter.type = 'lowpass'; hFilter.frequency.value = 1600;
-    h1.connect(hFilter); h2.connect(hFilter);
-    hFilter.connect(this.hornGain);
-    this.hornGain.connect(this.master);
-    h1.start(); h2.start();
-
-    // [MỚI chân thật va chạm] tiếng cọ/quẹt thân xe dọc tường, lan can: dải ồn sột soạt, cao dần theo tốc độ trượt
-    this.crashNoise = noiseBuf;
-    const scr = this.ctx.createBufferSource();
-    scr.buffer = noiseBuf;
-    scr.loop = true;
-    this.scrapeFilter = this.ctx.createBiquadFilter();
-    this.scrapeFilter.type = 'bandpass';
-    this.scrapeFilter.frequency.value = 900;
-    this.scrapeFilter.Q.value = 1.4;
-    this.scrapeGain = this.ctx.createGain();
-    this.scrapeGain.gain.value = 0;
-    scr.connect(this.scrapeFilter);
-    this.scrapeFilter.connect(this.scrapeGain);
-    this.scrapeGain.connect(this.master);
-    scr.start();
+    let ctx;
+    try { ctx = new AudioCtx({ latencyHint: 'interactive' }); } catch (e) { ctx = new AudioCtx(); }
+    this._build(ctx);
   }
 
-  update(state) {
+  // Cho kiểm thử: dựng trên một context có sẵn (OfflineAudioContext) và chờ tiếng máy nạp xong
+  async initWith(ctx) {
+    this._build(ctx);
+    await this._engineReady;
+  }
+
+  _build(ctx) {
+    this.ctx = ctx;
+    this.started = true;
+    const sr = ctx.sampleRate;
+
+    // --- đầu ra: bus ngoài xe, bus trong xe (qua vách/kính), bus tiếng trong khoang -> giới hạn đỉnh -> loa ---
+    this.master = ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.limiter = ctx.createDynamicsCompressor();
+    this.limiter.threshold.value = -3;
+    this.limiter.knee.value = 2;
+    this.limiter.ratio.value = 20;
+    this.limiter.attack.value = 0.002;
+    this.limiter.release.value = 0.15;
+    this.master.connect(this.limiter);
+    this.limiter.connect(ctx.destination);
+
+    this.extBus = ctx.createGain();
+    this.extView = ctx.createGain(); this.extView.gain.value = 1;
+    this.extBus.connect(this.extView); this.extView.connect(this.master);
+    // khoang lái: vách ngăn máy, sàn, kính chặn mạnh tần cao, để lọt tiếng trầm (ù) -> lọc thông thấp + nâng nhẹ tần thấp
+    this.cabBus = ctx.createGain();
+    const cabLP = ctx.createBiquadFilter(); cabLP.type = 'lowpass'; cabLP.frequency.value = 1100; cabLP.Q.value = 0.5;
+    const cabLP2 = ctx.createBiquadFilter(); cabLP2.type = 'lowpass'; cabLP2.frequency.value = 3200; cabLP2.Q.value = 0.6;
+    const cabShelf = ctx.createBiquadFilter(); cabShelf.type = 'lowshelf'; cabShelf.frequency.value = 110; cabShelf.gain.value = 4;
+    this.cabView = ctx.createGain(); this.cabView.gain.value = 0;
+    this.cabBus.connect(cabLP); cabLP.connect(cabLP2); cabLP2.connect(cabShelf); cabShelf.connect(this.cabView); this.cabView.connect(this.master);
+    // tiếng phát ra NGAY trong khoang (rơ-le xi-nhan, cần số): không qua lọc, ngoài xe nghe nhỏ
+    this.dryBus = ctx.createGain(); this.dryBus.gain.value = 0.25;
+    this.dryBus.connect(this.master);
+
+    // một bộ đệm ồn trắng dùng chung (mỗi nguồn đọc ở vị trí ngẫu nhiên khác nhau nên không trùng nhau)
+    const nLen = Math.floor(sr * 2.0);
+    this.noiseBuf = ctx.createBuffer(1, nLen, sr);
+    const nd = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) nd[i] = Math.random() * 2 - 1;
+    this.crashNoise = this.noiseBuf;
+    const noise = () => {
+      const s = ctx.createBufferSource();
+      s.buffer = this.noiseBuf; s.loop = true;
+      s.start(0, Math.random() * 1.9);
+      return s;
+    };
+    const filt = (type, f, Q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Q; return b; };
+    const gain = (v = 0) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    // nối một nguồn vào cả hai bus với mức riêng cho ngoài xe / trong xe
+    const send = (node, ext, cab) => {
+      const ge = gain(ext), gc = gain(cab);
+      node.connect(ge); ge.connect(this.extBus);
+      node.connect(gc); gc.connect(this.cabBus);
+    };
+    this._send = send;
+
+    // --- tiếng máy (AudioWorklet) ---
+    this._engineReady = this._loadEngine(send, filt, gain);
+
+    // --- gió: ồn lọc dải, to ∝ v², tần số tăng theo tốc độ; thêm tiếng ù thấp (gió đập thân xe) ---
+    this.windBP = filt('bandpass', 400, 0.55);
+    this.windG = gain();
+    noise().connect(this.windBP); this.windBP.connect(this.windG);
+    send(this.windG, 0.8, 0.45);
+    this.buffLP = filt('lowpass', 150, 0.7);
+    this.buffG = gain();
+    noise().connect(this.buffLP); this.buffLP.connect(this.buffG);
+    send(this.buffG, 0.5, 0.6);
+    this._gust = 1;
+
+    // --- lốp lăn trên đường: ù trầm (truyền qua thân) + tiếng hoa lốp ---
+    this.roadLP = filt('lowpass', 200, 0.7);
+    this.roadG = gain();
+    noise().connect(this.roadLP); this.roadLP.connect(this.roadG);
+    send(this.roadG, 0.9, 0.9);
+    this.treadBP = filt('bandpass', 800, 1.2);
+    this.treadG = gain();
+    noise().connect(this.treadBP); this.treadBP.connect(this.treadG);
+    send(this.treadG, 1.0, 0.55);
+    // mặt đường gồ ghề (theo độ dập bánh xe của vật lý) + tiếng 'cộc' khi qua gờ/ổ gà/vỉa
+    this.roughLP = filt('lowpass', 95, 0.8);
+    this.roughG = gain();
+    noise().connect(this.roughLP); this.roughLP.connect(this.roughG);
+    send(this.roughG, 0.8, 1.0);
+    this.thumpOsc = ctx.createOscillator(); this.thumpOsc.type = 'sine'; this.thumpOsc.frequency.value = 55;
+    this.thumpG = gain();
+    this.thumpOsc.connect(this.thumpG); this.thumpOsc.start();
+    this.thumpNLP = filt('lowpass', 320, 0.7);
+    this.thumpNG = gain();
+    noise().connect(this.thumpNLP); this.thumpNLP.connect(this.thumpNG);
+    send(this.thumpG, 0.7, 1.0);
+    send(this.thumpNG, 0.8, 0.9);
+    this._thumpT = 0;
+    this._rough = 0;
+
+    // --- lốp rít: hai giọng (trục trước, trục sau), âm sắc gần như một nốt (600–1200 Hz) có rung ---
+    this.sq = [0, 1].map((k) => {
+      const o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = 800;
+      const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = 1600;
+      const bp = filt('bandpass', 800, 22);
+      const g2 = gain(0.22), gn = gain(2.2), sum = gain(1), lvl = gain(0), am = gain(1);
+      o1.connect(sum); o2.connect(g2); g2.connect(sum);
+      noise().connect(bp); bp.connect(gn); gn.connect(sum);
+      sum.connect(lvl); lvl.connect(am);
+      // rung (dính - trượt của cao su): điều biên ~13–17 Hz, điều tần chậm ~6–8 Hz
+      const lfoA = ctx.createOscillator(); lfoA.frequency.value = 13 + 4 * k;
+      const lfoAG = gain(0.35); lfoA.connect(lfoAG); lfoAG.connect(am.gain);
+      const lfoF = ctx.createOscillator(); lfoF.frequency.value = 6.3 + 1.7 * k;
+      const lfoFG = gain(35); lfoF.connect(lfoFG); lfoFG.connect(o1.detune); lfoFG.connect(o2.detune); lfoFG.connect(bp.detune);
+      for (const o of [o1, o2, lfoA, lfoF]) o.start();
+      send(am, 1.0, 0.5);
+      return { o1, o2, bp, lvl, lfoAG };
+    });
+
+    // --- ABS: mỗi lần van xả áp kêu 'rắc' (thủy lực + van điện), bơm hồi dầu kêu rè rè suốt lúc ABS làm việc ---
+    this.absBP = filt('bandpass', 230, 1.5);
+    this.absG = gain();
+    noise().connect(this.absBP); this.absBP.connect(this.absG);
+    this.absHP = filt('highpass', 1800, 0.7);
+    this.absClickG = gain();
+    noise().connect(this.absHP); this.absHP.connect(this.absClickG);
+    this.absMotor = ctx.createOscillator(); this.absMotor.type = 'sawtooth'; this.absMotor.frequency.value = 58;
+    const absMLP = filt('lowpass', 380, 0.8);
+    this.absMotorG = gain();
+    this.absMotor.connect(absMLP); absMLP.connect(this.absMotorG); this.absMotor.start();
+    send(this.absG, 0.35, 0.9);
+    send(this.absClickG, 0.25, 0.7);
+    send(this.absMotorG, 0.25, 0.9);
+    this._absSeq = undefined;
+
+    // --- hộp số rít (ăn khớp bánh răng số đang cài) + vi sai ---
+    this.gearOsc = ctx.createOscillator(); this.gearOsc.type = 'sine'; this.gearOsc.frequency.value = 400;
+    this.gearG = gain();
+    this.gearOsc.connect(this.gearG); this.gearOsc.start();
+    this.fdOsc = ctx.createOscillator(); this.fdOsc.type = 'triangle'; this.fdOsc.frequency.value = 600;
+    this.fdG = gain();
+    this.fdOsc.connect(this.fdG); this.fdOsc.start();
+    send(this.gearG, 0.2, 0.55);
+    send(this.fdG, 0.2, 0.45);
+
+    // --- còi đĩa đôi Toyota (~410 Hz + 512 Hz), có cộng hưởng màng còi ---
+    this.hornGain = gain();
+    const h1 = ctx.createOscillator(); h1.type = 'sawtooth'; h1.frequency.value = 410;
+    const h2 = ctx.createOscillator(); h2.type = 'sawtooth'; h2.frequency.value = 512;
+    const hFilter = filt('lowpass', 1800, 0.7);
+    const hPk = ctx.createBiquadFilter(); hPk.type = 'peaking'; hPk.frequency.value = 2400; hPk.Q.value = 2; hPk.gain.value = 6;
+    h1.connect(hFilter); h2.connect(hFilter); hFilter.connect(hPk); hPk.connect(this.hornGain);
+    h1.start(); h2.start();
+    send(this.hornGain, 0.9, 0.6);
+
+    // --- va chạm (playImpact) và cọ tường: bus hiệu ứng ---
+    this.fxIn = gain(1);
+    send(this.fxIn, 1.0, 0.85);
+    // [MỚI chân thật va chạm] tiếng cọ/quẹt thân xe dọc tường, lan can: dải ồn sột soạt, cao dần theo tốc độ trượt
+    this.scrapeFilter = filt('bandpass', 900, 1.4);
+    this.scrapeGain = gain();
+    noise().connect(this.scrapeFilter); this.scrapeFilter.connect(this.scrapeGain); this.scrapeGain.connect(this.fxIn);
+
+    // --- tiếng ngắn dựng sẵn thành bộ đệm (không tạo lại mỗi lần phát) ---
+    this.bufTick = this._makeClick(sr, 3100, 0.0012, 0.003, 0);
+    this.bufTock = this._makeClick(sr, 1650, 0.002, 0.005, 0.5);
+    this.bufClunk = this._makeClunk(sr);
+    this.bufGrind = this._makeGrind(sr);
+
+    // trạng thái theo dõi sự kiện
+    this._crashSeq = undefined;
+    this._stallSeq = undefined;
+    this._wasOn = undefined;
+    this._wasCrank = false;
+    this._rundown = null;
+    this._lastT = ctx.currentTime;
+  }
+
+  async _loadEngine(send, filt, gain) {
+    const ctx = this.ctx;
+    // đường ống xả: bầu tiêu âm lọc thấp + tiếng 'ù' cộng hưởng ống đuôi; ngoài xe nghe rõ ống xả, trong xe nghe ù trầm
+    const exLP = filt('lowpass', 1500, 0.6);
+    const exPk = ctx.createBiquadFilter(); exPk.type = 'peaking'; exPk.frequency.value = 105; exPk.Q.value = 1.3; exPk.gain.value = 3;
+    const exG = gain(1);
+    exLP.connect(exPk); exPk.connect(exG);
+    const inLP = filt('lowpass', 2000, 0.7);
+    const inG = gain(1);
+    inLP.connect(inG);
+    const mG = gain(4);
+    this.engEx = exG; this.engIn = inG; this.engM = mG;
+    send(exG, 1.0, 0.5);
+    send(inG, 0.35, 0.55);
+    send(mG, 0.45, 0.3);
+    try {
+      if (!ctx.audioWorklet) throw new Error('no AudioWorklet');
+      await ctx.audioWorklet.addModule(WORKLET_URL.href);
+      const node = new AudioWorkletNode(ctx, 'vios-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [3] });
+      const sp = ctx.createChannelSplitter(3);
+      node.connect(sp);
+      sp.connect(exLP, 0); sp.connect(inLP, 1); sp.connect(mG, 2);
+      this.engine = node;
+      this.eP = {
+        rpm: node.parameters.get('rpm'), load: node.parameters.get('load'), throttle: node.parameters.get('throttle'),
+        run: node.parameters.get('run'), crank: node.parameters.get('crank'),
+      };
+    } catch (e) {
+      // dự phòng (trình duyệt cũ / không phải localhost hay https): 3 sóng đơn như bản trước
+      console.warn('Engine worklet unavailable, fallback synth:', e && e.message);
+      const f = filt('lowpass', 320, 2.2);
+      const g = gain(0);
+      const mk = (type, v) => { const o = ctx.createOscillator(); o.type = type; const gg = gain(v); o.connect(gg); gg.connect(f); o.start(); return o; };
+      this.fb = { o1: mk('sawtooth', 0.42), o2: mk('triangle', 0.35), o3: mk('sine', 0.28), f, g };
+      f.connect(g); g.connect(exLP);
+    }
+  }
+
+  // đặt giá trị tham số mượt; bỏ qua nếu gần như không đổi (đỡ dồn sự kiện tự động hoá)
+  _set(param, v, tau) {
+    const last = param._last;
+    if (last !== undefined && Math.abs(v - last) <= 1e-4 * (Math.abs(last) + 1e-3)) return;
+    param._last = v;
+    param.setTargetAtTime(v, this.ctx.currentTime, tau);
+  }
+
+  // đường bao 'đánh' ngắn cho một tham số gain (tiếng rắc ABS, tiếng cộc gờ): không tạo nút mới
+  _hit(param, peak, t, tau) {
+    param.cancelScheduledValues(t);
+    param.setValueAtTime(param.value, t);
+    param.linearRampToValueAtTime(peak, t + 0.003);
+    param.setTargetAtTime(0, t + 0.004, tau);
+    param._last = undefined;
+  }
+
+  update(state, cabin = false) {
     if (!this.started || !this.ctx) return;
-    const t = this.ctx.currentTime;
-    const rpm = Math.max(state.rpm || 0, 0);
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const dt = clamp(t - this._lastT, 0, 0.1);
+    this._lastT = t;
+    const C = state.C || {};
+    const R = C.wheelRadius || 0.3;
+    const v = Math.abs(state.speedMS || 0);
 
-    if (state.engineOn || state.cranking) {
-      const f0 = Math.max(14, (rpm / 60) * 2); // 4-cylinder 4-stroke firing freq
-      this.osc1.frequency.setTargetAtTime(f0, t, 0.025);
-      this.osc2.frequency.setTargetAtTime(f0 * 2.0, t, 0.025);
-      this.oscSub.frequency.setTargetAtTime(f0 * 0.5, t, 0.025);
-
-      // [SỬA chân thật] đang cắt xăng ở giới hạn vòng tua thì xi-lanh không nổ: tiếng máy hụt theo nhịp cắt (nghe 'gằn')
-      const firing = state.fuelCut ? 0 : 1;
-      const load = Math.min(1, Math.max(0.1, state.throttle * 0.8 * firing + (state.clutchSlip || 0) * 0.4));
-      const cutoff = 210 + (rpm / 6300) * 1450 + load * 480;
-      this.filter.frequency.setTargetAtTime(cutoff, t, 0.04);
-
-      const vol = state.cranking && !state.engineOn
-        ? 0.24
-        : Math.min(0.75, 0.18 + (rpm / 6300) * 0.35 + load * 0.22);
-      this.engGain.gain.setTargetAtTime(vol, t, 0.04);
-    } else {
-      this.engGain.gain.setTargetAtTime(0.0, t, 0.06);
+    // --- trong xe / ngoài xe: chuyển mượt ~0,15 s ---
+    if (cabin !== this.cabin || this._viewInit === undefined) {
+      this.cabin = cabin; this._viewInit = true;
+      this.extView.gain.setTargetAtTime(cabin ? 0 : 1, t, 0.05);
+      this.cabView.gain.setTargetAtTime(cabin ? 1 : 0, t, 0.05);
+      this.dryBus.gain.setTargetAtTime(cabin ? 1 : 0.25, t, 0.05);
     }
 
-    const slip = Math.min(1, state.tireSlip || 0);
-    const roadRoll = Math.min(0.07, Math.abs(state.speedMS || 0) * 0.0022);
-    this.noiseGain.gain.setTargetAtTime(roadRoll + (slip > 0.35 ? (slip - 0.35) * 0.35 : 0), t, 0.05);
+    // --- tiếng máy ---
+    const on = !!state.engineOn;
+    const crank = !!state.cranking && !on;
+    let rpm = Math.max(state.rpm || 0, 0);
+    if (this._wasOn === undefined) this._wasOn = on;
+    if (this._wasOn && !on && !crank) {
+      // tắt khoá / chết máy: máy không đứng phắt mà quay chậm dần ~0,5 s rồi giật lùi nhẹ trên chân máy
+      this._rundown = { t0: t, rpm0: Math.max(this._lastRpm || 0, 600) };
+      this._hit(this.thumpG.gain, 0.5, t + 0.42, 0.09);
+      this.thumpOsc.frequency.setValueAtTime(24, t + 0.4);
+      this.thumpOsc.frequency.setTargetAtTime(55, t + 0.7, 0.2);
+    }
+    if (!this._wasCrank && crank) this._playBuf(this.bufClunk, 0.55, 0.05, this.fxIn, 0.7); // tiếng 'cạch' cuộn hút đề
+    this._wasCrank = crank;
+    this._wasOn = on;
+    if (on || crank) this._rundown = null;
+    if (this._rundown) {
+      const k = (t - this._rundown.t0) / 0.5;
+      if (k >= 1) this._rundown = null;
+      else rpm = Math.max(rpm, this._rundown.rpm0 * Math.pow(1 - k, 1.6));
+    }
+    this._lastRpm = rpm;
+    const load = on && !state.fuelCut ? clamp(state.engLoad !== undefined ? state.engLoad : state.throttle || 0, 0, 1) : 0;
+    const thr = on ? clamp(state.throttle || 0, 0, 1) : 0;
+    if (this.engine) {
+      this._set(this.eP.rpm, rpm, 0.012);
+      this._set(this.eP.load, load, 0.004);
+      this._set(this.eP.throttle, thr, 0.03);
+      this._set(this.eP.run, on ? 1 : 0, 0.01);
+      this._set(this.eP.crank, crank ? 1 : 0, 0.02);
+    } else if (this.fb) {
+      const fb = this.fb;
+      if (on || crank) {
+        const f0 = Math.max(14, (rpm / 60) * 2);
+        this._set(fb.o1.frequency, f0, 0.025); this._set(fb.o2.frequency, f0 * 2, 0.025); this._set(fb.o3.frequency, f0 * 0.5, 0.025);
+        const ld = Math.max(0.1, load);
+        this._set(fb.f.frequency, 210 + (rpm / 6300) * 1450 + ld * 480, 0.04);
+        this._set(fb.g.gain, crank ? 0.24 : Math.min(0.75, 0.18 + (rpm / 6300) * 0.35 + ld * 0.22), 0.04);
+      } else this._set(fb.g.gain, 0, 0.06);
+    }
 
-    this.hornGain.gain.setTargetAtTime(state.horn ? 0.32 : 0.0, t, 0.015);
+    // --- gió ---
+    this._gust = clamp(this._gust + (Math.random() - 0.5) * 1.2 * dt - (this._gust - 1) * 0.8 * dt, 0.8, 1.2);
+    const vw = v / 33.3;
+    this._set(this.windG.gain, Math.min(4, 1.45 * vw * vw * this._gust), 0.08);
+    this._set(this.windBP.frequency, 300 + 22 * v, 0.1);
+    this._set(this.buffG.gain, Math.min(3, 1.1 * vw * vw * (2 - this._gust)), 0.1);
+
+    // --- lốp lăn + mặt đường ---
+    const wheels = state.wheels || [];
+    let grounded = 0, cg = 0;
+    for (const w of wheels) {
+      if (w.grounded) grounded++;
+      const c = w.cgAud || 0;
+      cg += c;
+      if (c > 0.35 && t - this._thumpT > 0.07) {
+        this._thumpT = t;
+        const a = clamp((c - 0.35) / 1.2, 0.05, 1);
+        this.thumpOsc.frequency.setValueAtTime(w.front ? 58 : 50, t);
+        this._hit(this.thumpG.gain, 0.45 * a, t, 0.05);
+        this._hit(this.thumpNG.gain, 0.3 * a, t, 0.03);
+      }
+      w.cgAud = 0; // đã đọc: xoá đỉnh để lần sau chỉ thấy cú dập mới
+    }
+    const gnd = grounded / Math.max(1, wheels.length || 4);
+    const vr = v / 27.8;
+    this._set(this.roadG.gain, Math.min(4, 1.75 * Math.pow(vr, 1.5)) * gnd, 0.08);
+    this._set(this.roadLP.frequency, 130 + 5 * v, 0.1);
+    this._set(this.treadG.gain, Math.min(1.5, 0.5 * vr * vr) * gnd, 0.08);
+    this._set(this.treadBP.frequency, 650 + 9 * v, 0.1);
+    this._rough += (clamp(cg / 1.5, 0, 1) - this._rough) * Math.min(1, dt * 12);
+    this._set(this.roughG.gain, 2.0 * this._rough * Math.min(1, v / 3), 0.04);
+
+    // --- lốp rít: theo độ trượt tổng (dọc + ngang) chuẩn hoá theo đỉnh bám của từng bánh ---
+    for (let k = 0; k < 2; k++) {
+      let best = 0, bf = 0;
+      for (const w of wheels) {
+        if (!!w.front !== (k === 0) || !w.grounded) continue;
+        const s = w.slip || 0;
+        const sv = Math.hypot((w.omega || 0) * R - (w.vx || 0), w.vy || 0); // tốc độ cao su trượt trên đường (m/s)
+        const ld = clamp((w.fz || 0) / Math.max(1, w.staticLoad || 3000), 0.3, 1.6);
+        // bắt đầu rít khi tới ~85% đỉnh bám, to nhất quanh 1,3–2 lần, bánh bó cứng trượt dài thì rít đục và nhỏ hơn
+        let lv = clamp((s - 0.85) / 0.55, 0, 1) * clamp(sv / 2.0, 0, 1) * Math.sqrt(ld);
+        if (s > 4) lv *= clamp(1 - (s - 4) / 12, 0.55, 1);
+        if (lv > best) {
+          best = lv;
+          bf = 640 + 300 * clamp((s - 0.85) / 2, 0, 1) + 7 * Math.min(sv, 30) - (s > 4 ? 120 : 0);
+        }
+      }
+      const q = this.sq[k];
+      const lvl = 0.3 * best * clamp(v / 2, 0, 1);
+      this._set(q.lvl.gain, lvl, 0.012);
+      if (best > 0.001) {
+        const f = bf * (k === 1 ? 1.07 : 1) * (0.98 + Math.random() * 0.04);
+        this._set(q.o1.frequency, f, 0.03);
+        this._set(q.o2.frequency, f * 2.01, 0.03);
+        this._set(q.bp.frequency, f, 0.03);
+      }
+    }
+
+    // --- ABS ---
+    const aseq = state.absDumpSeq || 0;
+    if (this._absSeq === undefined) this._absSeq = aseq;
+    if (aseq !== this._absSeq) {
+      const n = Math.min(3, Math.abs(aseq - this._absSeq));
+      this._absSeq = aseq;
+      this._hit(this.absG.gain, 1.6 + 0.45 * n, t, 0.014);
+      this._hit(this.absClickG.gain, 0.45, t, 0.004);
+    }
+    this._set(this.absMotorG.gain, state.absActive ? 0.35 : 0, 0.03);
+
+    // --- hộp số rít theo tốc độ trục ---
+    let ratio = 0;
+    if (typeof state.getRatio === 'function') ratio = Math.abs(state.getRatio());
+    else if (state.gear > 0 && C.gears) ratio = C.gears[state.gear - 1] || 0;
+    else if (state.gear === -1) ratio = C.reverseRatio || 3.2;
+    const fd = C.finalDrive || 4.294;
+    let fOm = 0, nF = 0;
+    for (const w of wheels) if (w.front) { fOm += Math.abs(w.omega || 0); nF++; }
+    fOm = nF ? fOm / nF : v / R;
+    const wheelRps = fOm / (2 * Math.PI);
+    const inRps = wheelRps * fd * ratio;
+    const gi = state.gear > 0 ? Math.min(4, state.gear - 1) : -1;
+    const teeth = state.gear === -1 ? REV_TEETH : gi >= 0 ? GEAR_TEETH[gi] : 0;
+    const wl = state.gear === -1 ? 1.0 : gi >= 0 ? GEAR_WHINE[gi] : 0;
+    const torq = 0.35 + 0.65 * clamp(Math.abs(state.lastDriveForce || 0) / 3500, 0, 1);
+    const spd = clamp(inRps / 25, 0, 1);
+    if (teeth && inRps > 1) this._set(this.gearOsc.frequency, inRps * teeth, 0.03);
+    this._set(this.gearG.gain, teeth ? 0.36 * wl * spd * torq : 0, 0.05);
+    if (wheelRps > 0.5) this._set(this.fdOsc.frequency, wheelRps * FD_TEETH_RING, 0.03);
+    this._set(this.fdG.gain, 0.024 * clamp(wheelRps / 15, 0, 1) * torq, 0.05);
+
+    // --- còi ---
+    this._set(this.hornGain.gain, state.horn ? 0.26 : 0.0, 0.012);
 
     // [MỚI chân thật va chạm] cú va mới (vật lý tăng crashSeq) -> tiếng 'uỵch'; đang quẹt -> tiếng cọ
     const seq = state.crashSeq || 0;
@@ -144,10 +431,69 @@ export class VehicleAudio {
       if (state.lastCrash) this.playImpact(state.lastCrash);
     }
     const sl = Math.min(1, state.scrapeLevel || 0), sv = state.scrapeSpeed || 0;
-    if (this.scrapeGain) {
-      this.scrapeGain.gain.setTargetAtTime(sl * 0.32 * Math.min(1, sv / 3), t, 0.03);
-      this.scrapeFilter.frequency.setTargetAtTime(500 + Math.min(sv, 25) * 90, t, 0.05);
+    this._set(this.scrapeGain.gain, sl * 0.32 * Math.min(1, sv / 3), 0.03);
+    this._set(this.scrapeFilter.frequency, 500 + Math.min(sv, 25) * 90, 0.05);
+  }
+
+  // ---------- bộ đệm tiếng ngắn (dựng một lần) ----------
+  // tiếng rơ-le: cú gõ ồn rất ngắn + tiếng ngân kim loại nhỏ; 'tích' cao, 'tắc' đục hơn
+  _makeClick(sr, f, tauN, tauR, low) {
+    const len = Math.floor(sr * 0.03);
+    const b = this.ctx.createBuffer(1, len, sr);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const tt = i / sr;
+      d[i] = 0.55 * (Math.random() * 2 - 1) * Math.exp(-tt / tauN)
+        + 0.5 * Math.sin(2 * Math.PI * f * tt) * Math.exp(-tt / tauR)
+        + low * 0.4 * Math.sin(2 * Math.PI * 190 * tt) * Math.exp(-tt / 0.006);
     }
+    return b;
+  }
+
+  // vào số 'cạch': đồng tốc khớp + cần số chạm khấc: tiếng kim loại ngắn + tiếng 'cục' trầm
+  _makeClunk(sr) {
+    const len = Math.floor(sr * 0.12);
+    const b = this.ctx.createBuffer(1, len, sr);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const tt = i / sr;
+      const t2 = Math.max(0, tt - 0.012);
+      d[i] = 0.35 * (Math.random() * 2 - 1) * Math.exp(-tt / 0.0015)
+        + 0.25 * Math.sin(2 * Math.PI * 1900 * tt) * Math.exp(-tt / 0.006)
+        + 0.18 * Math.sin(2 * Math.PI * 3300 * tt) * Math.exp(-tt / 0.004)
+        + (tt > 0.012 ? 0.3 * (Math.random() * 2 - 1) * Math.exp(-t2 / 0.002) + 0.2 * Math.sin(2 * Math.PI * 2400 * t2) * Math.exp(-t2 / 0.005) : 0)
+        + 0.55 * Math.sin(2 * Math.PI * (120 - 400 * tt) * tt) * Math.exp(-tt / 0.025);
+    }
+    return b;
+  }
+
+  // nghiến số (vào số khi chưa đạp côn): răng bánh răng đập vào nhau rột rột ~38 lần/giây + tiếng rít kim loại
+  _makeGrind(sr) {
+    const len = Math.floor(sr * 0.3);
+    const b = this.ctx.createBuffer(1, len, sr);
+    const d = b.getChannelData(0);
+    let lp = 0, ph = 0;
+    for (let i = 0; i < len; i++) {
+      const tt = i / sr;
+      const tooth = Math.pow(Math.max(0, Math.sin(2 * Math.PI * 38 * tt)), 3);
+      const nz = Math.random() * 2 - 1;
+      lp += (nz - lp) * 0.35;
+      ph += (1850 + 250 * Math.sin(2 * Math.PI * 7 * tt)) / sr;
+      const env = Math.min(1, tt / 0.01) * Math.exp(-tt / 0.16);
+      d[i] = env * (0.5 * (nz - lp) * (0.3 + tooth) + 0.25 * Math.sin(2 * Math.PI * ph) * tooth);
+    }
+    return b;
+  }
+
+  _playBuf(buf, vol, rateJit = 0.05, dest = null, rate = 1) {
+    if (!this.started || !this.ctx || !buf) return;
+    const s = this.ctx.createBufferSource();
+    s.buffer = buf;
+    s.playbackRate.value = rate * (1 - rateJit + Math.random() * 2 * rateJit);
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    s.connect(g); g.connect(dest || this.dryBus);
+    s.start();
   }
 
   // [MỚI chân thật va chạm] Tiếng va tổng hợp: tiếng 'uỵch' trầm của thân xe (sóng sin 75 → 38 Hz) + tiếng tôn/nhựa vỡ
@@ -160,7 +506,7 @@ export class VehicleAudio {
     const dur = 0.12 + 0.4 * lvl;
     const out = ctx.createGain();
     out.gain.value = 1;
-    out.connect(this.master);
+    out.connect(this.fxIn);
     // thân xe 'uỵch'
     const o = ctx.createOscillator();
     o.type = 'sine';
@@ -202,59 +548,17 @@ export class VehicleAudio {
     }
   }
 
+  // rơ-le xi-nhan / công tắc: 'tích' (high) và 'tắc'
   playClick(high = true) {
-    if (!this.started || !this.ctx) return;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.value = high ? 1150 : 840;
-    g.gain.setValueAtTime(0.08, this.ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.035);
-    osc.connect(g);
-    g.connect(this.master);
-    osc.start();
-    osc.stop(this.ctx.currentTime + 0.04);
+    this._playBuf(high ? this.bufTick : this.bufTock, 0.15, 0.03);
   }
 
   playShiftClunk() {
-    if (!this.started || !this.ctx) return;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, this.ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(55, this.ctx.currentTime + 0.06);
-    g.gain.setValueAtTime(0.16, this.ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.07);
-    osc.connect(g);
-    g.connect(this.master);
-    osc.start();
-    osc.stop(this.ctx.currentTime + 0.075);
+    this._playBuf(this.bufClunk, 0.42, 0.06);
   }
 
-  // [MỚI] Tiếng nghiến bánh răng khi sang số không vào được (rột rột ~0,25 s)
+  // [MỚI] Tiếng nghiến bánh răng khi sang số không vào được (rột rột ~0,3 s)
   playGrind() {
-    if (!this.started || !this.ctx) return;
-    const t = this.ctx.currentTime;
-    const len = Math.floor(this.ctx.sampleRate * 0.26);
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const tooth = Math.sin((i / this.ctx.sampleRate) * Math.PI * 2 * 38) > 0 ? 1 : 0.35; // rột rột 38 lần/giây
-      d[i] = (Math.random() * 2 - 1) * tooth;
-    }
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1900;
-    bp.Q.value = 1.3;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.22, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(this.master);
-    src.start();
-    src.stop(t + 0.27);
+    this._playBuf(this.bufGrind, 0.5, 0.08);
   }
 }
