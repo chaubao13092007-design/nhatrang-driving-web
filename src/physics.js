@@ -368,6 +368,7 @@ export class ViosVehicle {
     this.lastDriveGear = 0; // [MỚI tay cầm vòng 2] số tiến vừa rời trước khi về N // [MỚI tay cầm vòng 2] 'pad' khi có tay cầm: lời nhắc ghi nút tay cầm thay vì phím
     this.message = 'Máy đã nổ sẵn (số N) — Giữ Left Shift (côn) + nhấn E vào số 1 để lăn bánh!';
     this._msgSeq = 0;
+    this.frontSlipLong = 0;
     this.frontSlipLat = 0; // [MỚI tay cầm vòng 2] góc trượt ngang lốp trước / sau so với điểm bám tốt nhất (1 = tới giới hạn)
     this.rearSlipLat = 0;
   }
@@ -396,9 +397,10 @@ export class ViosVehicle {
   }
 
   // [MỚI] Bấm LB + RB cùng lúc: rút cần số thẳng về N (vẫn phải đạp côn như xe thật)
-  toNeutral() {
+  // clutchSeen: [tay cầm vòng 3] côn lớn nhất tay cầm thấy từ lúc bấm nút tới lúc sang số (nhả côn ngay sau khi bấm vẫn được)
+  toNeutral(clutchSeen = 0) {
     if (this.transmission === 'Manual') {
-      const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
+      const effClutch = this.autoClutch ? 1.0 : Math.max(this.clutchPedal, clutchSeen);
       if (effClutch < this.C.clutchShiftMin) {
         this.say(`⚠️ Chưa ${this.clutchHint} nên không rút về N được!`);
         return false;
@@ -657,8 +659,8 @@ export class ViosVehicle {
     return n;
   }
 
-  shiftUp() {
-    const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
+  shiftUp(clutchSeen = 0) {
+    const effClutch = this.autoClutch ? 1.0 : Math.max(this.clutchPedal, clutchSeen);
     if (this.transmission === 'Manual') {
       if (effClutch < this.C.clutchShiftMin) {
         this.say(`⚠️ Chưa ${this.clutchHint} nên không sang số được!`);
@@ -696,8 +698,8 @@ export class ViosVehicle {
     }
   }
 
-  shiftDown() {
-    const effClutch = this.autoClutch ? 1.0 : this.clutchPedal;
+  shiftDown(clutchSeen = 0) {
+    const effClutch = this.autoClutch ? 1.0 : Math.max(this.clutchPedal, clutchSeen);
     if (this.transmission === 'Manual') {
       if (effClutch < this.C.clutchShiftMin) {
         this.say(`⚠️ Chưa ${this.clutchHint} nên không về số được!`);
@@ -1389,6 +1391,8 @@ export class ViosVehicle {
     // 0 = rolling cleanly, 1 = sliding hard (sound, rumble, HUD)
     this.tireSlip = clamp((maxSlip - 0.7) / 1.3, 0, 1);
     this.frontSlipLat = Math.abs(this.speedMS) > 3 ? latF : 0;
+    // [MỚI tay cầm vòng 3] độ trượt dọc của bánh trước (bánh kéo) so với điểm bám tốt nhất, cho rung cò ga khi quay trượt
+    this.frontSlipLong = Math.max(Math.abs(this.wheels[0].kappa || 0), Math.abs(this.wheels[1].kappa || 0)) / this.C.peakSlipRatio;
     this.rearSlipLat = Math.abs(this.speedMS) > 3 ? latR : 0;
 
     // Aerodynamic drag

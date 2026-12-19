@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261218d';
-import { OpenWorldMap } from './world.js?v=20261218d';
-import { RealMirrorSystem } from './mirrors.js?v=20261218d';
-import { DashCluster } from './cluster.js?v=20261218d';
-import { VehicleAudio } from './audio.js?v=20261218d';
-import { VehicleHUD } from './hud.js?v=20261218d';
-import { RobloxGamepadController } from './gamepad.js?v=20261218d';
+import { ViosVehicle } from './physics.js?v=20261219a';
+import { OpenWorldMap } from './world.js?v=20261219a';
+import { RealMirrorSystem } from './mirrors.js?v=20261219a';
+import { DashCluster } from './cluster.js?v=20261219a';
+import { VehicleAudio } from './audio.js?v=20261219a';
+import { VehicleHUD } from './hud.js?v=20261219a';
+import { RobloxGamepadController } from './gamepad.js?v=20261219a';
 
 const TELEPORTS = {
   nhatrang: { x: -34.5, y: 0.65, z: 36.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú & Tháp Trầm Hương (Nha Trang)' },
@@ -79,7 +79,7 @@ async function boot() {
     let steerAngle = 0;
     // [MỚI vòng kiểm tra 1] Bàn phím không còn bật/tắt 0–100% tức thì: ga, phanh, côn nhấn/nhả dần như chân thật
     let kbThr = 0, kbBrk = 0, kbClu = 0;
-    let padLowT = 0, padBA = false; // [MỚI vòng kiểm tra 5] hỗ trợ phanh gấp cho cò tay cầm
+    let padLowT = 0, padBA = false, padBAPeak = 0; // [MỚI vòng kiểm tra 5] hỗ trợ phanh gấp cho cò tay cầm
     let lastSteerSrc = 'kb'; // [MỚI tay cầm] lần cuối đánh lái bằng gì (để trả lái theo đúng kiểu)
 
     // [MỚI tay cầm] Xi-nhan như xe thật:
@@ -307,18 +307,18 @@ async function boot() {
         }
         hud.showToast('Đã ngắt kết nối tay cầm');
       },
-      shiftUp: () => {
+      shiftUp: (clutchSeen) => {
         audio.init();
-        shiftResult(car.shiftUp());
+        shiftResult(car.shiftUp(clutchSeen));
       },
-      shiftDown: () => {
+      shiftDown: (clutchSeen) => {
         audio.init();
-        shiftResult(car.shiftDown());
+        shiftResult(car.shiftDown(clutchSeen));
       },
-      shiftNeutral: () => {
+      shiftNeutral: (clutchSeen) => {
         audio.init();
         if (car.transmission === 'Manual' && car.gear === 0) return;
-        shiftResult(car.toNeutral());
+        shiftResult(car.toNeutral(clutchSeen));
       },
       parkingBrakePress: () => {
         audio.init();
@@ -558,9 +558,13 @@ async function boot() {
       // [MỚI vòng kiểm tra 5] Hỗ trợ phanh gấp (BA) cho tay cầm: bóp cò từ gần 0 lên quá 70% trong ≤0,15 s thì xe hiểu là
       // phanh gấp và phanh hết cỡ, tới khi nhả cò xuống dưới 30%. Bóp từ từ như phanh thường thì không bao giờ kích hoạt.
       // [SỬA tay cầm] Đo theo vị trí cò thật (trước khi uốn cong): bóp từ gần 0 lên ≥90% trong ≤0,08 s mới là phanh gấp.
+      // [SỬA tay cầm vòng 3] Như BA của Toyota: nới cò (xuống dưới 80% mức bóp cao nhất) là thôi phanh hết cỡ ngay.
       if (gp.brakeRaw < 0.1) { padLowT = 0; padBA = false; } else padLowT += frameDt;
-      if (!padBA && gp.brakeRaw >= 0.9 && padLowT <= 0.08) padBA = true;
-      if (padBA && gp.brakeRaw < 0.3) padBA = false;
+      if (!padBA && gp.brakeRaw >= 0.9 && padLowT <= 0.08) { padBA = true; padBAPeak = gp.brakeRaw; }
+      if (padBA) {
+        padBAPeak = Math.max(padBAPeak, gp.brakeRaw);
+        if (gp.brakeRaw < 0.8 * padBAPeak) padBA = false;
+      }
       const brk = Math.max(kbBrk, padBA ? 1 : gp.brake);
       const clu = Math.max(kbClu, gp.clutch);
       const kbSteer = ((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0) - ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0);
@@ -608,6 +612,7 @@ async function boot() {
           if (strCmd !== 0) rate /= 1 + Math.max(0, Math.abs(car.speedMS) - 8) * 0.10;
         }
         steerAngle += THREE.MathUtils.clamp(target - steerAngle, -rate, rate);
+        gamepad.wheelFrac = maxRad > 0 ? steerAngle / maxRad : 0; // cho tay cầm biết vô lăng đã trả về bao nhiêu
       } else {
         if (strCmd !== 0) {
           steerAngle = THREE.MathUtils.clamp(steerAngle + strCmd * 1.55 * frameDt, -maxRad, maxRad);

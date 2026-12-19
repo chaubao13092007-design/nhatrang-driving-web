@@ -211,8 +211,10 @@ export class VehicleHUD {
     }
 
     // Toast messages from physics
-    if (car.message && car.message !== this.lastToastText) {
+    // [SỬA tay cầm vòng 3] Hiện lại cả khi cùng một câu được báo lần nữa (vd. bị từ chối sang số lần hai), nhờ số thứ tự lời nhắn
+    if (car.message && (car.message !== this.lastToastText || car._msgSeq !== this.lastMsgSeq)) {
       this.lastToastText = car.message;
+      this.lastMsgSeq = car._msgSeq;
       this.showToast(car.message);
     }
 
