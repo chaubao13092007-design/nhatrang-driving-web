@@ -7,6 +7,7 @@ import { DashCluster } from './cluster.js?v=20261219e';
 import { VehicleAudio } from './audio.js?v=20261219e';
 import { VehicleHUD } from './hud.js?v=20261219e';
 import { RobloxGamepadController } from './gamepad.js?v=20261219e';
+import { CockpitHead } from './cockpitcam.js?v=20261219f';
 
 const TELEPORTS = {
   nhatrang: { x: -34.5, y: 0.65, z: 36.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú & Tháp Trầm Hương (Nha Trang)' },
@@ -69,7 +70,9 @@ async function boot() {
     const hud = new VehicleHUD();
 
     // Expose debug handle for automated browser verification & quick inspection
-    window.__SIM = { car, map, mirrors, dash, hud, TELEPORTS };
+    // [SỬA chân thật] Đầu người lái có lò xo-giảm chấn, bù nghiêng chân trời, FOV nới theo tốc độ (cockpitcam.js)
+    const head = new CockpitHead();
+    window.__SIM = { car, map, mirrors, dash, hud, TELEPORTS, head };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
@@ -638,6 +641,7 @@ async function boot() {
           ignitionHeld,
         });
         world.step();
+        head.step(FIXED_DT, car); // [SỬA chân thật] đầu người lái theo gia tốc xe (đứng yên khi tạm dừng)
         accumulator -= FIXED_DT;
       }
       // đèn pha nháy (giữ F = sáng pha liên tục), xi-nhan tự tắt
@@ -667,7 +671,7 @@ async function boot() {
       const carQuat = car.carGroup.quaternion;
 
       if (camMode === 'Cockpit') {
-        const eyeLocal = new THREE.Vector3(-0.34, 1.19 - car.comHeightOffset, -0.08);
+        const eyeLocal = new THREE.Vector3(-0.34, 1.19 - car.comHeightOffset, -0.08).add(head.off);
         const eyeWorld = eyeLocal.applyMatrix4(car.carGroup.matrixWorld);
         camera.position.copy(eyeWorld);
 
@@ -679,7 +683,7 @@ async function boot() {
             'YXZ'
           )
         );
-        camera.quaternion.copy(carQuat).multiply(lookQ);
+        camera.quaternion.copy(carQuat).multiply(head.compQuat()).multiply(lookQ);
       } else {
         const yawLookRad = THREE.MathUtils.degToRad(smoothLookYaw);
         const offset = new THREE.Vector3(Math.sin(yawLookRad) * 6.4, 2.25 - lookPitch * 0.04, Math.cos(yawLookRad) * 6.4);
@@ -690,6 +694,10 @@ async function boot() {
         chaseLookAt.copy(carPos).add(new THREE.Vector3(0, 0.72, 0));
         camera.lookAt(chaseLookAt);
       }
+
+      // [SỬA chân thật] FOV = mặc định + phím [ ] + phần nới theo tốc độ (chỉ trong khoang lái)
+      const fovWant = (camMode === 'Cockpit' ? 60 + head.fovAdd : 62) + fovOffset;
+      if (Math.abs(camera.fov - fovWant) > 0.01) { camera.fov = fovWant; camera.updateProjectionMatrix(); }
 
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(carQuat);
       const yawRad = Math.atan2(fwd.x, -fwd.z);
