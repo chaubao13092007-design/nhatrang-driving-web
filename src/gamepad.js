@@ -103,6 +103,8 @@ export class RobloxGamepadController {
     this.dipRelease = 0.3; // [vòng 4] thời gian tự nhả côn (về số làm máy vọt lên nhiều thì nhả chậm hơn)
     this.dipThrT = 0; this.dipHintShown = false; // [vòng 4] nhắc khi côn đang được giữ mà bóp ga
     this.liftWait = 0; this.clutchHist = []; // [vòng 5] kiểu 2: ngón cái nhấc khỏi cần côn để bấm B/X
+    this.prevRAng = null; // [vòng 6] góc cần phải khung trước (đo tốc độ quét cần)
+    this.lastShiftPressT = -10; this.lastShiftDir = 0; // [vòng 6] kiểu 2: B rồi X bằng một ngón (cách nhau tới 0,2 s) = về N
     this.rearGlanceT = 0; // [vòng 3] chạm View ở số tiến: ngoái nhìn sau một lúc
     this.clutchDownZoneT = 0; // [MỚI vòng 2] cần phải nằm trong vùng côn bao lâu (để nhận côn cả khi đi vòng từ góc nhìn gương)
     // [MỚI vòng 2] kiểu nút: 1 = số ở RB/LB (mặc định), 2 = số ở B/X (như Forza)
@@ -205,20 +207,32 @@ export class RobloxGamepadController {
     const rawY = -(gp.axes[3] || 0);
     const mag = Math.hypot(rawX, rawY);
     const ang = (Math.atan2(Math.abs(rawX), Math.max(-rawY, 1e-4)) * 180) / Math.PI; // 0° = straight down, 90° = horizontal
+    const ang2 = (Math.atan2(Math.abs(rawX), -rawY) * 180) / Math.PI; // [vòng 6] 0° xuống … 90° ngang … 180° lên
+    // [vòng 6] tốc độ quét cần theo góc (độ/giây), chỉ khi cần đẩy ra mép
+    const rAng = (Math.atan2(rawX, -rawY) * 180) / Math.PI;
+    let rAngVel = 0;
+    if (mag >= 0.5 && this.prevRAng !== null && dt > 0) {
+      let d = rAng - this.prevRAng; if (d > 180) d -= 360; if (d < -180) d += 360;
+      rAngVel = Math.abs(d) / dt;
+    }
+    this.prevRAng = mag >= 0.5 ? rAng : null;
 
     let gpClutch = 0; // độ kéo cần (0–1), chưa đổi sang bàn đạp
     if (mag < 0.2) this.stickClutchArmed = true; // cần về giữa thì sẵn sàng nhận côn lần sau
     // [SỬA tay cầm vòng 2] đang nhìn gương rồi vòng cần xuống thẳng (không qua giữa) để đạp côn khi phanh: nằm yên trong
     // vùng côn ~0,12 s là nhận côn (vòng qua nhanh thì không, nên quay đầu nhìn không bị dính côn).
     const inDownZone = rawY < -0.14 && ang <= CLUTCH_CONE_DEG;
-    this.clutchDownZoneT = inDownZone ? this.clutchDownZoneT + dt : 0;
+    // [SỬA tay cầm vòng 6] chỉ tính là "nằm yên trong vùng côn" khi cần gần như đứng yên (quét dưới ~90°/s); quét cần
+    // dọc mép dưới từ gương phải sang gương trái thì không bị dính côn.
+    this.clutchDownZoneT = inDownZone && rAngVel < 90 ? this.clutchDownZoneT + dt : 0;
     if (inDownZone && this.clutchDownZoneT >= 0.12) this.stickClutchArmed = true;
     if (this.stickClutchLatched) {
-      if (mag <= 0.16 || rawY >= 0.25) {
+      // [SỬA tay cầm vòng 6] đang giữ côn thì côn theo độ đẩy cần ra khỏi giữa theo BẤT KỲ hướng nào (xoay cần lên để
+      // ngoái nhìn sau vẫn giữ côn, như chân vẫn đạp côn khi quay đầu); chỉ nhả khi cần về giữa.
+      if (mag <= 0.16) {
         this.stickClutchLatched = false;
       } else {
-        const upFade = rawY > 0.05 ? clamp((0.25 - rawY) / 0.2, 0, 1) : 1;
-        gpClutch = clamp((Math.min(mag, 1) - 0.12) / 0.8, 0, 1) * upFade;
+        gpClutch = clamp((Math.min(mag, 1) - 0.12) / 0.8, 0, 1);
       }
     } else if (this.stickClutchArmed && inDownZone) {
       gpClutch = clamp((Math.min(mag, 1) - 0.14) / 0.78, 0, 1);
@@ -292,7 +306,13 @@ export class RobloxGamepadController {
       if (u < 0.38) deg = mirrorDeg * (u / 0.38);
       else if (u <= 0.62) deg = mirrorDeg; // Mirror detent!
       else deg = mirrorDeg + ((u - 0.62) / 0.38) * (LOOK_MAX_DEG - mirrorDeg);
-      gpLookDeg = -dir * deg;
+      // [MỚI tay cầm vòng 6] đang giữ côn mà xoay cần quá ngang (lên trên) -> ngoái nhìn sau 150–172°
+      if (w > 0.5 && ang2 > 90) {
+        deg = ang2 < 120 ? LOOK_MAX_DEG + ((ang2 - 90) / 30) * (150 - LOOK_MAX_DEG) : 150 + ((ang2 - 120) / 60) * 22;
+      }
+      gpLookDeg = -(dir || 1) * deg;
+    } else if (w > 0.5 && ang2 > 150) {
+      gpLookDeg = -172; // cần đẩy thẳng lên khi đang giữ côn
     }
 
     const gpLookBack = !this.stickClutchLatched && gpClutch < 0.05 && rawY > 0.5
@@ -335,8 +355,18 @@ export class RobloxGamepadController {
       // [SỬA tay cầm vòng 4] kiểu 2: côn tự nhấp lo phần côn, nên về N không bị từ chối dù côn chưa kịp vào
       this.actions.shiftNeutral?.(autoDip ? 1 : Math.max(this.shiftClutchMax, this.prevClutchOut, out.clutch));
       if (autoDip) this.dipLevel = 1;
+    } else if (!this.shiftComboLock && autoDip && this.shiftPending === 0 && (upNew || downNew) &&
+      this.lastShiftDir === (upNew ? -1 : 1) && this.t - this.lastShiftPressT <= 0.2) {
+      // [MỚI tay cầm vòng 6] kiểu 2: một ngón cái bấm B rồi X (hoặc X rồi B) cách nhau tới 0,2 s -> về N, không lên rồi xuống số
+      this.shiftQueue = 0;
+      this.shiftComboLock = true;
+      this.lastShiftDir = 0;
+      startDip();
+      this.dipLevel = 1;
+      this.actions.shiftNeutral?.(1);
     } else if (!this.shiftComboLock) {
       const dir = upNew ? 1 : downNew ? -1 : 0;
+      if (dir !== 0) { this.lastShiftPressT = this.t; this.lastShiftDir = dir; }
       if (dir !== 0) {
         if (this.shiftPending === dir) {
           // [SỬA tay cầm vòng 3] bấm nhanh hai lần cùng chiều: xếp hàng lần thứ hai, không bỏ mất
@@ -534,12 +564,14 @@ export class RobloxGamepadController {
     return out;
   }
 
-  // [MỚI tay cầm vòng 2, SỬA vòng 3] Ngón cái trái vừa lái (cần trái) vừa bấm D-pad: nhấc ngón khỏi cần để bấm D-pad thì cần
-  // bật về giữa, làm vô lăng tự trả lái giữa cua. Cách giữ góc lái (đo theo thời gian thật, không phụ thuộc khung hình):
-  //  - "cần bật về giữa" = lúc này cần < 0,08 nhưng trong ~50 ms vừa qua có lúc ≥ 0,15; góc giữ = góc lớn nhất trong 50 ms đó.
+  // [MỚI tay cầm vòng 2, SỬA vòng 3, 5, 6] Ngón cái trái vừa lái (cần trái) vừa bấm D-pad: nhấc ngón khỏi cần để bấm D-pad
+  // thì cần bật về giữa, làm vô lăng tự trả lái giữa cua. Cách giữ góc lái (đo theo thời gian thật, không theo khung hình):
+  //  - "cần bật về giữa" = lúc này cần ~0 nhưng trong khoảng max(50 ms, 2,5 khung) vừa qua có lúc ≥ 0,03 (góc nhỏ cũng tính);
+  //    góc giữ = góc lớn nhất trong khoảng đó.
   //  - Nếu lúc đó đang bấm D-pad (hoặc vừa bấm ≤ 80 ms trước) -> giữ góc ngay.
-  //  - Nếu không -> vô lăng trả lái bình thường, KHÔNG chờ. [vòng 5] Bấm nút D-pad bất kỳ trong 0,25 s sau đó (ngón cái
-  //    đi từ cần sang D-pad mất 100–200 ms) thì vô lăng dịch êm lại góc cũ trong 0,12 s.
+  //  - Nếu không -> 0,25 s đầu vô lăng chỉ tự trả chậm như khi buông tay lái (~0,8 s mới về thẳng), rồi mới trả lái bình
+  //    thường. Bấm nút D-pad bất kỳ trong 0,25 s đó (ngón cái đi sang D-pad mất 100–200 ms) thì vô lăng dịch êm lại góc cũ
+  //    trong 0,12 s.
   //  - Thôi giữ khi thả D-pad + 0,3 s, hoặc khi cần trái được đẩy lại. Buông cần từ từ (trả lái bằng tay) thì không giữ.
   holdSteerForDpad(steer, isDown) {
     const dpadAny = isDown(12) || isDown(13) || isDown(14) || isDown(15);
@@ -548,20 +580,21 @@ export class RobloxGamepadController {
     if (dpadNew) this.lastDpadPressT = this.t;
     const t = this.t;
     const hist = this.steerHist;
-    // giá trị cần lớn nhất (theo độ lớn) trong 50 ms trước khung này
+    // giá trị cần lớn nhất (theo độ lớn) trong max(50 ms, 2,5 khung hình) trước khung này
+    const win = Math.max(0.05, 2.5 * (this._lastDt || 1 / 60));
     let peak = 0;
-    for (const h of hist) if (t - h.t <= 0.05 + 1e-6 && Math.abs(h.s) > Math.abs(peak)) peak = h.s;
+    for (const h of hist) if (t - h.t <= win + 1e-6 && Math.abs(h.s) > Math.abs(peak)) peak = h.s;
     hist.push({ t, s: steer });
-    while (hist.length && t - hist[0].t > 0.1) hist.shift();
+    while (hist.length && t - hist[0].t > Math.max(0.1, win)) hist.shift();
 
-    // cần trái được đẩy lại -> thôi giữ
-    if (Math.abs(steer) >= 0.08) {
+    // cần trái được đẩy lại -> thôi giữ / thôi tự trả chậm
+    if (Math.abs(steer) >= 0.05) {
       this.steerHold = null;
       this.snapT = -1;
       return steer;
     }
-    // vừa bật về giữa?
-    if (this.steerHold === null && this.snapT < 0 && Math.abs(peak) >= 0.15) {
+    // vừa bật về giữa? (bật nhanh: lúc này gần 0, còn ít ra 0,03 trong khoảng vừa qua)
+    if (this.steerHold === null && this.snapT < 0 && Math.abs(steer) < 0.02 && Math.abs(peak) >= 0.03) {
       this.snapT = t;
       this.snapVal = peak;
       if (dpadAny || t - this.lastDpadPressT <= 0.08) {
@@ -569,17 +602,13 @@ export class RobloxGamepadController {
         this.steerHoldUntil = Infinity;
       }
     }
-    // bấm D-pad trái/phải ngay sau đó, vô lăng mới trả về chưa tới 30% -> dịch êm lại góc cũ
-    // [SỬA tay cầm vòng 5] ngón cái đi từ cần trái sang D-pad mất 100–200 ms: bấm nút D-pad nào trong 0,25 s sau khi cần
-    // bật về giữa thì vô lăng dịch êm lại góc cũ trong 0,12 s (vô lăng đã trả về bao nhiêu cũng được)
+    // bấm nút D-pad nào trong 0,25 s sau khi cần bật về giữa -> vô lăng dịch êm lại góc cũ trong 0,12 s
     if (this.steerHold === null && this.snapT >= 0 && dpadNew && t - this.snapT <= 0.25) {
       const frac = this.snapVal !== 0 ? clamp(this.wheelFrac / this.snapVal, 0, 1) : 0; // phần góc lái còn lại so với lúc bật về
-      {
-        this.steerHold = this.snapVal;
-        this.steerHoldFrom = this.snapVal * Math.min(1, frac);
-        this.steerHoldT = 0;
-        this.steerHoldUntil = Infinity;
-      }
+      this.steerHold = this.snapVal;
+      this.steerHoldFrom = this.snapVal * frac;
+      this.steerHoldT = 0;
+      this.steerHoldUntil = Infinity;
     }
     if (this.steerHold !== null) {
       if (dpadAny) this.steerHoldUntil = Infinity;
@@ -592,7 +621,12 @@ export class RobloxGamepadController {
       this.steerHoldT = Math.min(1, this.steerHoldT + this._lastDt / 0.12);
       return this.steerHoldFrom + (this.steerHold - this.steerHoldFrom) * this.steerHoldT;
     }
-    if (this.snapT >= 0 && t - this.snapT > 0.25) this.snapT = -1;
+    if (this.snapT >= 0) {
+      const since = t - this.snapT;
+      if (since > 0.25) { this.snapT = -1; return steer; }
+      // [vòng 6] 0,25 s đầu: tự trả chậm như buông tay lái (về thẳng trong ~0,8 s)
+      return this.snapVal * Math.max(0, 1 - since / 0.8);
+    }
     return steer;
   }
 
