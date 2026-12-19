@@ -70,6 +70,8 @@ async function boot() {
 
     // Expose debug handle for automated browser verification & quick inspection
     window.__SIM = { car, map, mirrors, dash, hud, TELEPORTS };
+    // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
+    window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
     // Input & Camera State
     const keys = {};

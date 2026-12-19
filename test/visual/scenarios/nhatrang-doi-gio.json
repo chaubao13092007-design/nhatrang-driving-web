@@ -1,0 +1,14 @@
+{
+  "name": "nhatrang-doi-gio",
+  "path": "/",
+  "threshold": 0.03,
+  "memoryThreshold": 1,
+  "steps": [
+    { "action": "waitForFirstRender" },
+    { "action": "evaluate", "script": "new Promise(r => { const t = setInterval(() => { if (window.__SIM) { clearInterval(t); setTimeout(r, 6000); } }, 200); })" },
+    { "action": "keyframe", "name": "binh-minh" },
+    { "action": "evaluate", "script": "(() => { const s = document.getElementById('time-select'); s.value = 'night'; s.dispatchEvent(new Event('change')); })()" },
+    { "action": "wait", "ms": 5000 },
+    { "action": "keyframe", "name": "dem" }
+  ]
+}

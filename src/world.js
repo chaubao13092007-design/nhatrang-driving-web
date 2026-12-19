@@ -166,6 +166,8 @@ export class OpenWorldMap {
       envScene.add(envSky);
       if (this.envRT) this.envRT.dispose();
       this.envRT = this.pmrem.fromScene(envScene, 0.04);
+      envSky.geometry.dispose(); // bầu trời tạm chỉ để nướng phản chiếu: dùng xong phải bỏ, không thì mỗi lần đổi giờ rò 1 geometry
+      envSky.material.dispose();
       this.scene.environment = this.envRT.texture;
     }
 
