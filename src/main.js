@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261219e';
+import { ViosVehicle } from './physics.js?v=20261219g';
 import { OpenWorldMap } from './world.js?v=20261219e';
 import { RealMirrorSystem } from './mirrors.js?v=20261219e';
 import { DashCluster } from './cluster.js?v=20261219e';
-import { VehicleAudio } from './audio.js?v=20261219e';
+import { VehicleAudio } from './audio.js?v=20261219g';
 import { VehicleHUD } from './hud.js?v=20261219e';
 import { RobloxGamepadController } from './gamepad.js?v=20261219e';
 import { CockpitHead } from './cockpitcam.js?v=20261219f';

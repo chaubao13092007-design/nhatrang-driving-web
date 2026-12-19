@@ -76,16 +76,26 @@ export const VIOS_CONFIG = {
   // trước đây còn ~89% nên phanh bó bánh chỉ dài hơn có ABS 6% (xe thật 15–25%)
 
   // Máy 2NR-FE 1.5L (107 mã lực @ 6000, 140 Nm @ 4200)
-  engineInertia: 0.125, // [SỬA] theo Roblox
+  engineInertia: 0.16, // [SỬA chân thật] 0.125 → 0.16 (ước tính, chưa có nguồn): trục khuỷu + bánh đà máy 1.5L; trước đó vê ga lúc chưa vào số 800 → 6000 v/p chỉ 0,61 s như máy đua
   idleRPM: 800,
   stallRPM: 430, // [SỬA] theo Roblox
   redlineRPM: 6300,
+  // [MỚI chân thật] cắt nhiên liệu kiểu bật/tắt ở giới hạn vòng tua (như ECU thật): vượt revCutRPM thì ngắt xăng, có xăng lại khi
+  // tụt dưới revResumeRPM hoặc đã ngắt quá revCutMaxTime -> kim vòng tua giật quanh vạch đỏ (~100–200 v/p, chu kỳ ~40–80 ms), xe 'gằn'
+  revCutRPM: 6350,
+  revResumeRPM: 6200,
+  revCutMaxTime: 0.04,
   frictionBase: 11, // [SỬA] theo Roblox
   frictionPerRPM: 0.0065,
   closedThrottlePump: 3, // [MỚI vòng kiểm tra 4, SỬA vòng 5: 8 → 3] N·m cản thêm mỗi 1000 v/p trên pumpStartRPM khi nhả hết ga: phanh động cơ số 3 ở 80 km/h ~0,09 g, số N 6300 → 1000 v/p ~2 s
   pumpStartRPM: 1000, // [SỬA vòng kiểm tra 5] 1500 → 1000
   idleGain: 0.9, // [SỬA vòng kiểm tra 2] 0.55 → 0.9: bộ giữ ga cầm chừng (ECU) phản ứng mạnh hơn khi máy bị kéo tụt vòng tua
-  idleTorqueMax: 110, // [SỬA vòng kiểm tra 2] 84 → 110: nhả côn từ từ không ga ở số 1 / số lùi thì xe bò đi như xe thật, không chết máy
+  idleTorqueMax: 35, // [SỬA chân thật] 110 → 35 (ước tính, chưa có nguồn): van gió cầm chừng không thể cho mô-men lớn hơn cả lúc đạp hết ga;
+  // trước đó số 5 ở 20 km/h không ga xe vẫn tự tăng tốc. Lúc đang nhả côn thì dùng idleLaunchTorqueMax bên dưới
+  idleFullRPM: 800, // [MỚI chân thật] dưới mức này bộ giữ ga yếu dần, tới stallRPM thì hết tác dụng (máy quá chậm, cháy không đều): xe ì số cao thì rung rồi chết máy
+  idleLaunchTorqueMax: 90, // [MỚI chân thật] lúc đang nhả côn (bàn đạp > idleLaunchPedal) bộ giữ ga mạnh hơn (kiểu 'chống chết máy khi khởi hành'; Vios có hay không chưa kiểm chứng) để nhả côn từ từ không ga vẫn bò được (ước tính)
+  idleLaunchFullRPM: 480, // lúc nhả côn chỉ yếu đi sát vòng chết máy (giữ được đề-pa dốc 20% bằng phanh tay như trước)
+  idleLaunchPedal: 0.05,
   engineOffDrag: 40, // GIỮ SỐ THẬT: máy tắt mà cài số thì nén xi-lanh giữ xe trên dốc (Roblox chỉ lấy 2 lần ma sát)
   throttleExp: 0.65,
   // [MỚI vòng kiểm tra 2] Kiểm soát lực kéo (TRC) và Hỗ trợ khởi hành ngang dốc (HAC): Vios E 1.5 MT đời 2023–2024
@@ -332,6 +342,8 @@ export class ViosVehicle {
     this.crankTimer = 0;
     this.rpm = this.C.idleRPM;
     this.engineOmega = (this.C.idleRPM * Math.PI * 2) / 60;
+    this.fuelCut = false; // [MỚI chân thật] đang cắt xăng ở giới hạn vòng tua (cho âm thanh / tay cầm nếu cần)
+    this.fuelCutT = 0;
 
     this.throttle = 0;
     this.brakePedal = 0;
@@ -1203,15 +1215,31 @@ export class ViosVehicle {
       const maxT = sampleCurve(C.torqueCurve, Math.max(rpmNow, 1000)) * lowEnd;
       let comb = Math.pow(this.throttle, C.throttleExp) * (maxT + fricT) * this.trcCut * this.vscCut; // TRC/VSC cắt bớt phần ga
       if (rpmNow < C.idleRPM + 150) {
-        const idleReq = clamp(fricT + (C.idleRPM - rpmNow) * C.idleGain, 0, C.idleTorqueMax);
+        // [SỬA chân thật] sức của bộ giữ ga giảm dần dưới idleFullRPM, về 0 ở stallRPM (máy ì quá thì không cứu được)
+        // Đang nhả côn (bàn đạp chưa buông hết, có số): ECU 'chống chết máy' khi xe lăn bánh cho thêm ga cầm chừng,
+        // nhưng không bao giờ quá mô-men máy có được khi đạp hết ga ở vòng tua đó
+        const launch = this.transmission === 'Manual' && Math.abs(G) > 0.01 && this.clutchPedal > C.idleLaunchPedal;
+        const idleMax = launch ? Math.min(C.idleLaunchTorqueMax, maxT + fricT) : C.idleTorqueMax;
+        const idleFull = launch ? C.idleLaunchFullRPM : C.idleFullRPM;
+        const idleCap = idleMax * clamp((rpmNow - C.stallRPM) / (idleFull - C.stallRPM), 0, 1);
+        const idleRaw = fricT + (C.idleRPM - rpmNow) * C.idleGain;
+        const idleReq = clamp(idleRaw, 0, idleCap);
         if (idleReq > comb) {
           // [SỬA vòng kiểm tra 3] van gió cầm chừng cộng thêm vào phần ga người lái đang đạp (không chỉ lấy cái lớn hơn),
           // nên đề-pa dốc có ga nhẹ với xe nặng 1150 kg không bị tụt máy chết như trước
           comb = idleReq + 0.5 * comb;
-          if (idleReq < C.idleTorqueMax) engK += (C.idleGain * 60) / (Math.PI * 2);
+          if (idleRaw < idleCap) engK += (C.idleGain * 60) / (Math.PI * 2);
         }
       }
-      if (rpmNow > C.redlineRPM) comb *= clamp(1 - (rpmNow - C.redlineRPM) / 90, 0, 1); // fuel cut
+      // [SỬA chân thật] cắt xăng bật/tắt có độ trễ thay cho đường giảm mượt (trước kim đứng im phẳng ở 6362)
+      if (this.fuelCut) {
+        this.fuelCutT += dt;
+        if (rpmNow < C.revResumeRPM || this.fuelCutT >= C.revCutMaxTime) this.fuelCut = false;
+      } else if (rpmNow > C.revCutRPM) {
+        this.fuelCut = true;
+        this.fuelCutT = 0;
+      }
+      if (this.fuelCut) comb = 0;
       engT = comb - fricT;
       // [MỚI vòng kiểm tra 4] nhả hết ga ở vòng tua cao: bướm ga đóng, máy phải 'hút' qua khe hẹp (tổn thất bơm) nên vòng tua tụt
       // nhanh hơn như xe thật. Dưới pumpStartRPM (1000 v/p) không đổi gì (cầm chừng, bò xe, chết máy giữ nguyên).
@@ -1232,6 +1260,7 @@ export class ViosVehicle {
         engT = -hold * Math.sign(this.engineOmega);
       }
     }
+    if (!this.engineOn) this.fuelCut = false;
     let iE = C.engineInertia + dt * engK;
 
     // 5. Drivetrain: clutch (manual) or torque converter (auto) → torque at each front wheel

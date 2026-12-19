@@ -100,7 +100,9 @@ export class VehicleAudio {
       this.osc2.frequency.setTargetAtTime(f0 * 2.0, t, 0.025);
       this.oscSub.frequency.setTargetAtTime(f0 * 0.5, t, 0.025);
 
-      const load = Math.min(1, Math.max(0.1, state.throttle * 0.8 + (state.clutchSlip || 0) * 0.4));
+      // [SỬA chân thật] đang cắt xăng ở giới hạn vòng tua thì xi-lanh không nổ: tiếng máy hụt theo nhịp cắt (nghe 'gằn')
+      const firing = state.fuelCut ? 0 : 1;
+      const load = Math.min(1, Math.max(0.1, state.throttle * 0.8 * firing + (state.clutchSlip || 0) * 0.4));
       const cutoff = 210 + (rpm / 6300) * 1450 + load * 480;
       this.filter.frequency.setTargetAtTime(cutoff, t, 0.04);
 
