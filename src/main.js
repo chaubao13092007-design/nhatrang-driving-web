@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261219i';
+import { ViosVehicle } from './physics.js?v=20261219rb';
 import { OpenWorldMap } from './world.js?v=20261219i';
 import { RealMirrorSystem } from './mirrors.js?v=20261219e';
 import { DashCluster } from './cluster.js?v=20261219k';

@@ -46,7 +46,8 @@ export const VIOS_CONFIG = {
   tyreEnvelopeLen: 0.32, // m, lốp 'ôm' mấp mô ngắn hơn ~2 lần chiều dài vết tiếp xúc (gờ vuông được làm tròn như lốp thật)
   tyreMaxDefl: 0.07, // m, lốp bẹp tối đa ~7 cm trước khi vành chạm (gờ cao hơn thì vành đẩy bánh lên như bánh cứng)
   antiRollFront: 7000, // [SỬA vòng kiểm tra 3] 4200 → 7000: lốp có độ nhún nên thân nghiêng thêm, tăng thanh cân bằng để giữ ~5,7 °/g
-  antiRollRear: 2600, // [SỬA vòng kiểm tra 3] 1600 → 2600
+  antiRollRear: 4600, // [SỬA chân thật] 2600 → 4600 (ước tính): dầm xoắn sau tự nó cứng chống nghiêng; độ cứng chống nghiêng sau từ ~38% lên ~42% tổng
+  // (xe cầu trước thường 35–45%) -> cầu sau gánh thêm chuyển tải ngang, cầu trước bớt quá tải nên cua tối đa nhích lên chút, đuôi bớt 'đầm'. Trước đó [SỬA vòng kiểm tra 3] 1600 → 2600
   rollCenterFront: 0.09, // [SỬA] tâm nghiêng McPherson trước, theo Roblox
   rollCenterRear: 0.14, // [SỬA] tâm nghiêng dầm xoắn sau, theo Roblox
   antiDive: 0.15, // [MỚI] hình học treo chống chúi đầu khi phanh
@@ -60,12 +61,14 @@ export const VIOS_CONFIG = {
   // Lốp 185/60R15 (Magic Formula, gộp trượt dọc + ngang)
   grip: 0.92, // [SỬA vòng kiểm tra 4] 0.95 → 0.92: lốp xe phổ thông (185/60R15) cua tối đa ~0,8–0,85 g, phanh 100–0 ~42 m như Vios đo thật
   gripFront: 1.0,
-  gripRear: 1.12, // [SỬA vòng kiểm tra 1] 1.06 → 1.12: xe hơi thiếu lái nhẹ như xe cầu trước thật (độ thiếu lái 1,5–4 °/g)
+  gripRear: 1.05, // [SỬA chân thật] 1.12 → 1.05: lốp sau giống hệt lốp trước, chỉ bám hơn vì chở nhẹ hơn: (tải tĩnh mỗi bánh trước/sau ~3430/2210 N)^0,11 ≈ 1,05
+  // (bám theo tải bên dưới chia cho tải tĩnh TỪNG bánh nên phải bù chênh lệch này ở đây). 1,12 (vòng kiểm tra 1) làm đuôi xe bám thừa ~7%, nhả ga/rà phanh trong cua gần như không xoay thêm
   loadSensitivity: 0.11, // [SỬA] bám giảm theo (tải / tải tĩnh)^-0,11 như Roblox
   lowSpeedRef: 2.0,
   peakSlipRatio: 0.12, // [SỬA] theo Roblox
   peakSlipAngleDegFront: 8.4, // [SỬA vòng kiểm tra 3] 9.2 → 8.4: lốp ăn lái nhanh hơn chút, đánh lái gấp xe không 'vọt' quá đà
-  peakSlipAngleDegRear: 5.8, // [SỬA vòng kiểm tra 3] 7.0 → 5.8 (giữ độ thiếu lái ~2 °/g, đuôi xe 'đầm' hơn khi đánh lái gấp); [SỬA vòng kiểm tra 1] 8.0 → 7.0: lốp sau 'cứng' hơn lốp trước, trước đây độ thiếu lái chỉ 1,2 °/g
+  peakSlipAngleDegRear: 7.0, // [SỬA chân thật] 5.8 → 7.0 (ước tính): cùng loại lốp với trước (8,4°), thấp hơn ~17% để thay cho độ chụm tự sinh của dầm xoắn khi chịu lực ngang;
+  // 5,8° làm cầu sau 'cứng' hơn lốp thật ~30%, góc trượt thân gần như không đổi khi nhả ga. Độ thiếu lái còn ~2,9 °/g (vẫn trong 2–4). Lịch sử: [SỬA vòng kiểm tra 3] 7.0 → 5.8 (giữ độ thiếu lái ~2 °/g, đuôi xe 'đầm' hơn khi đánh lái gấp); [SỬA vòng kiểm tra 1] 8.0 → 7.0: lốp sau 'cứng' hơn lốp trước, trước đây độ thiếu lái chỉ 1,2 °/g
   corneringLoadExp: 0.35, // [MỚI] bánh chịu tải nặng đạt bám đỉnh ở góc trượt lớn hơn -> đầu xe ì như sedan cầu trước
   tyreRelaxLength: 0.35, // [SỬA vòng kiểm tra 3] 0.6 → 0.35: thành lốp cần lăn ~0,35 m mới sinh đủ lực ngang (lốp trễ một chút khi đánh lái)
   gripLongFactor: 1.01, // [SỬA vòng kiểm tra 4] 1.08 → 1.01: lốp xe phổ thông bám dọc gần bằng bám ngang (trước phanh 38 m, Vios đo thật 43 m)
