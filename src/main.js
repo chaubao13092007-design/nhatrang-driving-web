@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261219rb';
+import { ViosVehicle } from './physics.js?v=20261219sf';
 import { OpenWorldMap } from './world.js?v=20261219i';
 import { RealMirrorSystem } from './mirrors.js?v=20261219e';
 import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261219g';
 import { VehicleHUD } from './hud.js?v=20261219e';
-import { RobloxGamepadController } from './gamepad.js?v=20261219h';
+import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261219sf';
 import { CockpitHead } from './cockpitcam.js?v=20261219f';
 
 const TELEPORTS = {
@@ -85,7 +85,7 @@ async function boot() {
     // [MỚI vòng kiểm tra 1] Bàn phím không còn bật/tắt 0–100% tức thì: ga, phanh, côn nhấn/nhả dần như chân thật
     let kbThr = 0, kbBrk = 0, kbClu = 0;
     let padLowT = 0, padBA = false, padBAPeak = 0; // [MỚI vòng kiểm tra 5] hỗ trợ phanh gấp cho cò tay cầm
-    let lastSteerSrc = 'kb'; // [MỚI tay cầm] lần cuối đánh lái bằng gì (để trả lái theo đúng kiểu)
+    const steerCtl = new SteerController(); // [SỬA chân thật] vô lăng ảo (tay cầm + phím), xem gamepad.js
 
     // [MỚI tay cầm] Xi-nhan như xe thật:
     //  - chạm D-pad trái/phải: nháy 3 lần rồi tự tắt (chuyển làn)
@@ -587,45 +587,11 @@ async function boot() {
       const smoothLookYaw = gamepad.stepLookYaw(frameDt, targetLookYaw);
       lookPitch += (mousePitch - lookPitch) * Math.min(1, frameDt * 12);
 
-      // Speed-sensitive steering limit + Real/Pad steer modes
-      // [SỬA vòng kiểm tra 1] Góc lái tối đa giảm mạnh hơn theo tốc độ: ở 100 km/h chỉ còn ~7° ở bánh (trước ~13°,
-      // đánh hết là xe trượt thẳng). Tốc độ quay bánh lái 1,0 rad/s ≈ vô lăng quay ~950°/s (trước 2,5 rad/s ≈ 2400°/s).
-      const maxRad = THREE.MathUtils.degToRad(car.C.maxSteerDeg) / (1 + Math.max(0, Math.abs(car.speedMS) - 6) * 0.18);
-      if (steerMode === 'Pad') {
-        const target = strCmd * maxRad;
-        if (strCmd !== 0) lastSteerSrc = strCmd === kbSteer && kbSteer !== 0 ? 'kb' : 'pad';
-        let rate;
-        if (lastSteerSrc === 'pad') {
-          // [SỬA tay cầm] Cần trái: thời gian đi từ giữa tới góc tối đa (đã giới hạn theo tốc độ) giảm dần theo tốc độ:
-          // đứng yên 0,62 s tới hết lái; từ ~72 km/h trở lên 0,30 s. Trả lái: 0,42 s -> 0,30 s.
-          // Nhờ vậy ở 100 km/h gạt hết cần nhanh, bánh lái quay chậm hơn trước (~0,4 rad/s thay vì 1,0) -> xe không giật ngang.
-          // [SỬA tay cầm vòng 2] Tốc độ đỗ xe (dưới ~10 km/h): đánh từ giữa tới hết lái ~0,9 s (vô lăng nặng khi xe gần đứng),
-          // trả lái chậm hơn, và khi xe đứng yên thì vô lăng không tự trả về (xe thật chỉ tự trả lái khi bánh lăn).
-          const v = Math.abs(car.speedMS);
-          const k = THREE.MathUtils.clamp((v - 6) / 14, 0, 1);
-          const kLow = THREE.MathUtils.clamp((v - 2.8) / 3.2, 0, 1); // 10 -> 21,6 km/h
-          let T;
-          if (strCmd !== 0) T = v < 6 ? THREE.MathUtils.lerp(0.9, 0.62, kLow) : THREE.MathUtils.lerp(0.62, 0.30, k);
-          else if (v < 0.3) T = Infinity;
-          else T = v < 6 ? THREE.MathUtils.lerp(1.6, 0.42, THREE.MathUtils.clamp((v - 0.3) / 5.7, 0, 1)) : THREE.MathUtils.lerp(0.42, 0.30, k);
-          const fullRad = THREE.MathUtils.degToRad(car.C.maxSteerDeg);
-          rate = ((strCmd !== 0 ? maxRad : Math.max(maxRad, Math.min(fullRad, Math.abs(steerAngle)))) / T) * frameDt;
-        } else {
-          rate = (strCmd !== 0 ? 1.0 : 1.45) * frameDt;
-          // [SỬA vòng kiểm tra 5] Phím A/D chỉ bật/tắt nên ở tốc độ cao bánh lái quay chậm lại: 100 km/h chạm A 0,1 s chỉ
-          // lệch ~2° (xe dạt ~0,14 g như chuyển làn), giữ A vẫn cua hết bám sau ~0,35 s. Dưới ~30 km/h (đỗ xe) không đổi.
-          if (strCmd !== 0) rate /= 1 + Math.max(0, Math.abs(car.speedMS) - 8) * 0.10;
-        }
-        steerAngle += THREE.MathUtils.clamp(target - steerAngle, -rate, rate);
-        gamepad.wheelFrac = maxRad > 0 ? steerAngle / maxRad : 0; // cho tay cầm biết vô lăng đã trả về bao nhiêu
-      } else {
-        if (strCmd !== 0) {
-          steerAngle = THREE.MathUtils.clamp(steerAngle + strCmd * 1.55 * frameDt, -maxRad, maxRad);
-        } else if (Math.abs(car.speedMS) > 1.2) {
-          const selfAlign = Math.min(1, Math.abs(car.speedMS) * 0.12) * 1.3 * frameDt;
-          steerAngle += THREE.MathUtils.clamp(-steerAngle, -selfAlign, selfAlign);
-        }
-      }
+      // [SỬA chân thật] Vô lăng ảo: bỏ giới hạn góc lái theo tốc độ (trước 34,5°/(1 + 0,18·(v−6)), ~7° ở 100 km/h),
+      // thay bằng giới hạn tốc độ quay + đường cong cần theo tốc độ; buông tay thì vô lăng tự về theo mô-men tự cân bằng
+      // của lốp. Toàn bộ logic ở SteerController (gamepad.js) để thử nghiệm được.
+      steerAngle = steerCtl.step(frameDt, car, strCmd, kbSteer, steerMode);
+      gamepad.wheelFrac = steerCtl.wheelFrac; // cho tay cầm biết vô lăng đã trả về bao nhiêu
 
       // [MỚI tay cầm vòng 4] Bảng hướng dẫn đang mở (Y hoặc /) thì tạm dừng game: xe và thế giới đứng yên trong lúc đọc
       const paused = !!elHelpPanel && !elHelpPanel.classList.contains('hidden');

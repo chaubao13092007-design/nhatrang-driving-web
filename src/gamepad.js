@@ -63,6 +63,133 @@ function stickValue(x) {
   return Math.sign(x) * Math.pow(t, STICK_CURVE);
 }
 
+// [SỬA chân thật] Vô lăng ảo (tay cầm + bàn phím), tách thành lớp thuần để thử nghiệm được.
+//  - Bỏ giới hạn GÓC lái theo tốc độ (trước: góc tối đa = 34,5°/(1 + 0,18·(v−6)), ~7° ở 100 km/h; xe thật không có).
+//    Góc đó nay chỉ là "vùng lái mịn": cần trái 0–85% vẫn cho góc y như trước (giữ độ nhạy đã chỉnh), 85–98% cần
+//    là vùng đánh lái lớn, lên tới hết lái 34,5°.
+//  - Thay bằng giới hạn TỐC ĐỘ QUAY: trong vùng mịn nhanh như trước (0,30 s tới mép vùng ở tốc độ cao); qua khỏi vùng
+//    mịn bánh quay chậm hơn (~19°/s bánh ≈ 285°/s vô lăng ở 100 km/h) -> giật cần không bị quá lái, nhưng giữ hết cần
+//    đủ lâu (tránh vật cản khẩn cấp) vẫn đánh lái lớn được.
+//  - Buông cần / buông phím: vô lăng tự về theo mô-men tự cân bằng của lốp (car.steerTorqueCol từ physics.js): chạy nhanh,
+//    đang cua thì về mạnh; đứng yên không về; bánh trước trượt (SAT tụt) thì về yếu hẳn; xe văng đuôi thì vô lăng tự
+//    xoay theo hướng bánh đang lăn (tự bẻ lái ngược) như xe thật buông tay.
+const DEG = Math.PI / 180;
+const STEER_KNEE = 0.85; // cần (sau đường cong cần) tới đây là hết vùng lái mịn
+const STEER_KNEE_END = 0.98; // cần từ đây trở lên = hết lái (bỏ 2% mép cho cần mòn)
+
+export class SteerController {
+  // cản của trục lái + mô-tơ trợ lực khi buông tay (Nm ở trục lái cho mỗi rad/s ở bánh): RET_DAMP0 + RET_DAMP_V·v —
+  // trợ lực điện thật tăng cản theo tốc độ cho vô lăng khỏi lắc khi buông tay ở tốc độ cao (ước tính)
+  static RET_DAMP0 = 4;
+  static RET_DAMP_V = 1.5;
+  static RET_MAX = 1.2; // rad/s bánh (~1050°/s vô lăng): tự về nhanh nhất
+
+  constructor() {
+    this.angle = 0; // rad ở bánh, + = trái
+    this.lastSrc = 'kb'; // lần cuối đánh lái bằng gì ('pad' / 'kb')
+    this.wheelFrac = 0; // góc hiện tại quy ra độ đẩy cần (cho giữ góc lái khi bấm D-pad)
+  }
+
+  // góc biên vùng lái mịn (rad) — đúng bằng giới hạn cứng cũ, để cần 0–85% cho cảm giác y như trước
+  static fineRad(C, v) {
+    return (C.maxSteerDeg * DEG) / (1 + Math.max(0, v - 6) * 0.18);
+  }
+
+  // tốc độ quay bánh tối đa ngoài vùng lái mịn (rad/s ở bánh): 0,6 (~34°/s) ở 22 km/h -> 0,26 (~15°/s) ở 120 km/h
+  static extRate(v) {
+    return 0.6 + (0.26 - 0.6) * clamp((v - 6) / 27.3, 0, 1);
+  }
+
+  // độ đẩy cần (đã qua đường cong cần, -1..1) -> góc bánh mục tiêu
+  static mapStick(s, fine, full) {
+    const a = Math.min(1, Math.abs(s));
+    const sg = Math.sign(s);
+    if (a <= STEER_KNEE) return sg * Math.min(a * fine, full);
+    const u = clamp((a - STEER_KNEE) / (STEER_KNEE_END - STEER_KNEE), 0, 1);
+    // nối trơn (cùng độ dốc) với vùng mịn, rồi tăng dần tới hết lái ở 98% cần
+    return sg * (STEER_KNEE * fine + (STEER_KNEE_END - STEER_KNEE) * fine * u + Math.max(0, full - STEER_KNEE_END * fine) * u * u * u);
+  }
+
+  // ngược lại: góc bánh -> độ đẩy cần tương ứng
+  static unmapStick(ang, fine, full) {
+    const a = Math.abs(ang);
+    if (fine <= 0) return 0;
+    if (a <= STEER_KNEE * fine) return ang / fine;
+    let lo = STEER_KNEE, hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (SteerController.mapStick(mid, fine, full) < a) lo = mid; else hi = mid;
+    }
+    return Math.sign(ang) * (lo + hi) / 2;
+  }
+
+  // dt: giây; cmd: lệnh lái đã chọn (tay cầm hoặc phím, + = trái); kbCmd: phím; mode: 'Pad' | 'Real'
+  step(dt, car, cmd, kbCmd, mode = 'Pad') {
+    const C = car.C;
+    const v = Math.abs(car.speedMS || 0);
+    const full = C.maxSteerDeg * DEG;
+    const fine = SteerController.fineRad(C, v);
+    const ext = SteerController.extRate(v);
+    let a = this.angle;
+    if (cmd !== 0) this.lastSrc = cmd === kbCmd && kbCmd !== 0 ? 'kb' : 'pad';
+    // tiến về target, tốc độ rateIn khi còn trong vùng mịn, rateExt khi đã ra ngoài (không vọt qua mép vùng trong một khung)
+    const moveOut = (target, rateIn, rateExt) => {
+      const dir = Math.sign(target - a);
+      let step = rateExt * dt;
+      if (Math.abs(a) < fine) {
+        // phần thời gian còn trong vùng mịn đi nhanh, phần còn lại (đã qua mép vùng) đi chậm
+        const tIn = (fine - Math.abs(a)) / rateIn;
+        step = tIn >= dt ? rateIn * dt : (fine - Math.abs(a)) + rateExt * (dt - tIn);
+      }
+      return a + dir * Math.min(Math.abs(target - a), step);
+    };
+    if (mode === 'Pad' && cmd !== 0) {
+      const target = this.lastSrc === 'pad' ? SteerController.mapStick(cmd, fine, full) : Math.sign(cmd) * full;
+      const outward = a === 0 || (Math.sign(target - a) === Math.sign(a) && Math.sign(target) === Math.sign(a));
+      if (this.lastSrc === 'pad') {
+        // [giữ từ SỬA tay cầm] thời gian đi từ giữa tới mép vùng mịn: đứng yên 0,9 s, ~21 km/h 0,62 s, từ ~72 km/h 0,30 s
+        const k = clamp((v - 6) / 14, 0, 1);
+        const kLow = clamp((v - 2.8) / 3.2, 0, 1);
+        const T = v < 6 ? 0.9 + (0.62 - 0.9) * kLow : 0.62 + (0.30 - 0.62) * k;
+        if (outward) a = moveOut(target, fine / T, ext);
+        else a += Math.sign(target - a) * Math.min(Math.abs(target - a), (Math.max(fine, Math.min(full, Math.abs(a))) / T) * dt);
+      } else {
+        // [giữ từ SỬA vòng kiểm tra 5] phím A/D: 1,0 rad/s, chậm dần trên ~30 km/h; ra ngoài vùng mịn chậm hơn nữa
+        // (giữ A lâu ở tốc độ cao không còn bị chặn ở ~7°, mà xoay tiếp chậm: chạm/nhịp phím để cua mượt)
+        const kb = 1.0 / (1 + Math.max(0, v - 8) * 0.10);
+        if (outward) a = moveOut(target, kb, Math.min(kb, ext) * 0.6);
+        else a += Math.sign(target - a) * Math.min(Math.abs(target - a), kb * Math.max(1, Math.abs(a) / fine) * dt);
+      }
+    } else if (mode !== 'Pad' && cmd !== 0) {
+      // Vô lăng XOAY (phím K): giữ = xoay 1,55 rad/s (theo độ đẩy cần), ngoài vùng mịn chậm lại như trên; tới hết lái
+      const r = Math.abs(a) < fine || Math.sign(cmd) !== Math.sign(a) ? 1.55 : Math.min(1.55, ext);
+      a = clamp(a + cmd * r * dt, -full, full);
+    } else {
+      // Buông tay: vô lăng tự quay về góc mà mô-men tự cân bằng bằng 0, nhanh chậm theo độ lớn mô-men (chia cho cản trục lái).
+      // Bước bị chặn không vượt qua điểm cân bằng (ổn định cả khi khung hình dài).
+      // Mô-men tính theo góc thanh răng (trễ sau vô lăng ~0,06 s), nên điểm cân bằng cũng lấy theo góc thanh răng.
+      const col = car.steerTorqueCol || 0;
+      const stiff = car.steerTorqueStiff || 0;
+      if (stiff > 1e-3 && v > 0.3) {
+        const free = (car.rackAngle ?? a) + col / stiff; // mô-men = −độ cứng × (góc − góc cân bằng)
+        const damp = SteerController.RET_DAMP0 + SteerController.RET_DAMP_V * v;
+        const rate = Math.min(Math.abs(col) / damp, SteerController.RET_MAX);
+        a += Math.sign(free - a) * Math.min(Math.abs(free - a), rate * dt);
+      }
+      // bàn phím không giữ được góc giữa: đứng yên / chạy chậm buông phím vô lăng vẫn trả về như trước (1,45 rad/s), chạy
+      // nhanh thì thêm ít nhất ~34°/s ở bánh cho cú chạm phím 0,1 s ở 100 km/h vẫn chỉ dạt nhẹ như chuyển làn
+      if (this.lastSrc === 'kb' && mode === 'Pad') {
+        const floor = (1.45 * clamp(1 - v / 8, 0, 1) + 0.6) * dt;
+        a -= Math.sign(a) * Math.min(Math.abs(a), floor);
+      }
+      if (Math.abs(a) < 2e-4 && v > 1) a = 0;
+    }
+    this.angle = clamp(a, -full, full);
+    this.wheelFrac = SteerController.unmapStick(this.angle, fine, full);
+    return this.angle;
+  }
+}
+
 export class RobloxGamepadController {
   constructor(actions) {
     this.actions = actions; // callbacks: shiftUp, shiftDown, shiftNeutral, parkingBrakePress/Release, latchTurnSignal, cancelSignalLatch, toggleCam, toggleTCS, toggleHeadlight, toggleABS, toggleTrans, toggleHelp, toggleAutoClutch, resetCar, setTurnSignal, playClick, say
@@ -652,6 +779,7 @@ export class RobloxGamepadController {
   //  - đề máy: rung đều ~9 nhịp/giây; máy nổ: một cú rung mạnh ngắn; tắt máy: rùng nhẹ ngắn
   //  - vào số (cả số tự động): một cái giật nhẹ; máy ì: rung nặng; vòng tua cao: rè rất nhẹ, chạm giới hạn vòng tua: đập
   //  - cò phải rung khi bánh trước quay trượt; cua sát giới hạn bám: rung nhẹ từ ~90% giới hạn
+  //    (và rè rất nhẹ sớm hơn, khi mô-men tự cân bằng của lốp qua đỉnh rồi tụt — vô lăng "nhẹ tay")
   //  - mặt đường: gờ, ổ gà, vạch rung, đường xấu -> rè nhẹ theo độ giật của bánh; cú dằn mạnh -> một cú "thịch";
   //    bánh trái thiên motor trái, bánh phải thiên motor phải. Đường phẳng thì im.
   //  - va chạm: cả hai motor rung mạnh 0,15–0,3 s theo độ mạnh của cú va
@@ -779,7 +907,17 @@ export class RobloxGamepadController {
     // [SỬA rung] cua tới giới hạn bám: lốp trước tới ~90% giới hạn là bắt đầu rè nhẹ (0,15), tăng dần khi quá;
     // đuôi xe trượt (thừa lái) -> rung mạnh hơn, đập theo nhịp để phân biệt được.
     const fl = car.frontSlipLat || 0;
-    const under = fl >= 0.9 ? 0.15 + clamp((fl - 0.9) / 0.4, 0, 1) * 0.35 : 0;
+    // [SỬA chân thật] báo sớm hơn nữa theo mô-men tự cân bằng (SAT): SAT qua đỉnh rồi tụt (vô lăng xe thật "nhẹ tay" đi)
+    // -> rè rất nhẹ ở motor nhỏ. Chỉ rõ khi độ tụt đang TĂNG (đánh thêm lái / vào cua nhanh hơn); giữ nguyên thì nhỏ dần
+    // gần như im trong ~1 s, để không rung liên tục. Mức rung 90% giới hạn bám bên dưới vẫn giữ như cũ.
+    const drop = car.absActive ? 0 : (car.satDrop || 0);
+    // (SAT bắt đầu tụt ~1,5% khi bánh trước tới ~70% góc trượt đỉnh; 25% khi đã trượt quá đỉnh ~1,5 lần)
+    // mốc so sánh: theo độ tụt đi xuống ngay, đi lên chậm (~0,6 s) -> "đang tụt thêm" = độ tụt cao hơn mốc
+    const ref = this._hSatRef ?? drop;
+    this._hSatRef = drop < ref ? drop : ref + (drop - ref) * 0.065; // mỗi nhịp 40 ms
+    const fresh = clamp((drop - this._hSatRef) / 0.02, 0, 1); // tụt chậm rì rì (giữ cua) thì coi như không mới
+    const satCue = drop > 0.015 ? (0.06 + clamp((drop - 0.015) / 0.25, 0, 1) * 0.12) * (0.3 + 0.7 * fresh) : 0;
+    const under = Math.max(satCue, fl >= 0.9 ? 0.15 + clamp((fl - 0.9) / 0.4, 0, 1) * 0.35 : 0);
     const over = clamp(((car.rearSlipLat || 0) - 0.8) / 0.5, 0, 1);
     const corner = car.absActive ? 0 : under + over * (this._absPhase ? 0.55 : 0.3);
     // [SỬA tay cầm vòng 3] cò phải chỉ rung khi bánh trước (bánh kéo) quay trượt theo chiều chạy

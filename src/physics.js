@@ -166,6 +166,16 @@ export const VIOS_CONFIG = {
   steeringRatio: 15.2, // [SỬA tay cầm] Vios thật ~2,9 vòng vô lăng từ hết lái trái sang hết lái phải (34,5° x 15,2 x 2 ≈ 1050°)
   steerComplianceDegPerKN: 0.2, // [MỚI] lực ngang ép bánh trước làm bánh quay ít hơn vô lăng một chút
   steerLagS: 0.06, // [MỚI] bánh xe theo vô lăng trễ ~0,06 s (trục lái, trợ lực điện)
+  // [SỬA chân thật] Mô-men tự cân bằng (SAT) truyền lên vô lăng. Chỉ để XUẤT RA (cảm giác tay cầm), không đổi lực lốp.
+  // Mọi số dưới đây là ƯỚC TÍNH (không có số đo riêng của Vios):
+  satTrail0: 0.026, // m, vệt bánh khí nén khi góc trượt ~0 (≈ 1/6 vết tiếp xúc ~0,15 m của lốp 185/60R15)
+  satTrailZeroSlip: 1.7, // vệt khí nén giảm dần, về 0 khi độ trượt = 1,7 lần điểm bám tốt nhất -> SAT đạt đỉnh ở ~57% góc trượt đỉnh
+  satTrailMin: -0.004, // m, trượt hẳn thì vệt khí nén hơi âm
+  casterTrail: 0.015, // m, vệt bánh cơ khí do góc caster (~4–5°)
+  kingpinJackLever: 0.020, // m, KPI + caster nhấc thân xe khi đánh lái -> kéo vô lăng về giữa khi bánh lăn (cả lúc chạy chậm)
+  epsAssistLow: 2.5, // trợ lực điện (EPS): mô-men tay = mô-men cột lái / (1 + A); A = 3,1 khi đứng yên...
+  epsAssistHigh: 0.6, // ...giảm dần còn ~1,0 ở 100 km/h (vô lăng nặng dần theo tốc độ)
+  epsAssistSpeed: 14, // m/s
 };
 
 function clamp(v, a, b) {
@@ -460,6 +470,37 @@ export class ViosVehicle {
     this.stallSeq = 0; // [MỚI tay cầm vòng 4] đếm số lần chết máy (cho tay cầm rung)
     this.frontSlipLat = 0; // [MỚI tay cầm vòng 2] góc trượt ngang lốp trước / sau so với điểm bám tốt nhất (1 = tới giới hạn)
     this.rearSlipLat = 0;
+    // [SỬA chân thật] mô-men tự cân bằng (SAT) ở vô lăng — xem stepSteerTorque()
+    this.steerTorque = 0; // Nm tay người lái cảm thấy (sau trợ lực điện), dấu: + = kéo vô lăng sang trái
+    this.steerTorqueCol = 0; // Nm ở trục lái trước trợ lực (lực làm vô lăng tự quay khi buông tay)
+    this.steerTorqueStiff = 0; // Nm (trục lái) mỗi rad góc bánh, quanh điểm mô-men = 0
+    this.steerFreeAngle = 0; // rad, góc bánh mà mô-men về 0 (buông tay thì vô lăng đi về đây)
+    this.frontMz = 0; // Nm, tổng mô-men quanh trụ lái của 2 bánh trước (chưa chia tỉ số lái)
+    this.satDrop = 0; // 0..1: SAT đã tụt bao nhiêu so với đỉnh (bánh trước sắp / đang trượt -> vô lăng nhẹ đi)
+  }
+
+  // [SỬA chân thật] vệt bánh tổng (m) theo độ trượt đã chuẩn hoá s (1 = điểm bám tốt nhất): vệt khí nén giảm dần + caster
+  frontTrail(s) {
+    const C = this.C;
+    const tp = s < C.satTrailZeroSlip
+      ? C.satTrail0 * (1 - s / C.satTrailZeroSlip)
+      : C.satTrailMin * Math.min(1, (s - C.satTrailZeroSlip) / 0.5);
+    return tp + C.casterTrail;
+  }
+
+  // [SỬA chân thật] độ trượt mà SAT (lực bên × vệt bánh) đạt đỉnh, tính một lần từ chính mô hình lốp
+  satPeakSlip() {
+    if (this._satPeakS !== undefined) return this._satPeakS;
+    const C = this.C;
+    const B = Math.tan(Math.PI / (2 * C.shapeLat));
+    let best = 0, bestS = 0.5;
+    for (let s = 0.05; s <= 2; s += 0.005) {
+      const m = Math.sin(C.shapeLat * Math.atan(B * s)) * this.frontTrail(s);
+      if (m > best) { best = m; bestS = s; }
+    }
+    this._satPeakS = bestS;
+    this._satPeakShape = best; // lực bên (chia μ·Fz) × vệt bánh tại đỉnh
+    return bestS;
   }
 
   // [MỚI tay cầm vòng 2] Lời nhắc theo cách điều khiển: có tay cầm thì ghi nút tay cầm
@@ -1479,6 +1520,7 @@ export class ViosVehicle {
     // 8. Tyre forces with the new wheel speeds → apply to chassis
     let maxSlip = 0;
     let latF = 0, latR = 0;
+    let mzSum = 0, mzPkSum = 0, mzKSum = 0; // [SỬA chân thật] SAT: mô-men, mô-men đỉnh tham chiếu, độ cứng quanh 0
     // mô-men giữ của máy đã tắt truyền tới mỗi bánh trước (chỉ khi côn đóng hẳn, có số, trục máy gần đứng yên)
     const engOffHoldT = !this.engineOn && !crankingNow && this.transmission === 'Manual' && Math.abs(G) > 0.01 && this.clutchEngage > 0.95 && Math.abs(this.engineOmega) < 0.3
       ? (C.engineOffDrag + C.frictionBase) * Math.abs(G) * eta * 0.5
@@ -1490,7 +1532,7 @@ export class ViosVehicle {
           const mp = w.mount.clone().applyQuaternion(q).add(pos);
           this.body.addForceAtPoint({ x: up.x * w.fBody, y: up.y * w.fBody, z: up.z * w.fBody }, { x: mp.x, y: mp.y, z: mp.z }, true);
         }
-        w.kappa = 0; w.alpha = 0; w.lastFy = 0; w.spin -= w.omega * dt; continue;
+        w.kappa = 0; w.alpha = 0; w.lastFy = 0; w.mzSat = 0; w.spin -= w.omega * dt; continue;
       }
       const kappa = (w.omega * Rw - w.vx) / w.vRef;
       const f = this.tyreForce(w, kappa, w.tanA);
@@ -1525,6 +1567,22 @@ export class ViosVehicle {
       const stopY = (Math.abs(w.vy) * C.mass * 0.25) / dt;
       const fyUse = clamp(f.fy, -stopY, stopY);
       w.lastFy = fyUse;
+      if (w.front) {
+        // [SỬA chân thật] SAT quanh trụ lái = lực bên × (vệt khí nén + vệt caster); + = quay bánh sang trái.
+        // Lực bên nằm sau trụ lái nên luôn kéo bánh xuôi theo hướng bánh đang lăn (về giữa khi cua bình thường).
+        // Thêm mô-men nhấc thân xe (KPI + caster) kéo về giữa khi bánh lăn — cái làm vô lăng tự trả cả lúc chạy chậm.
+        const roll = clamp(Math.abs(w.vx) / 1.0, 0, 1);
+        const mzT = fyUse * this.frontTrail(f.s);
+        const mzJ = -w.fz * C.kingpinJackLever * Math.sin(w.steer || 0) * roll;
+        mzSum += mzT + mzJ;
+        // đỉnh SAT tham chiếu của bánh này (cùng tải, cùng độ bám) để biết SAT đã tụt bao nhiêu; bánh chưa qua đỉnh thì tính
+        // chính nó là đỉnh (không tụt)
+        mzPkSum += f.s > this.satPeakSlip() ? Math.max(w.mu * w.fz * this._satPeakShape, Math.abs(mzT)) : Math.abs(mzT);
+        // độ cứng mô-men theo góc bánh quanh 0: độ cứng góc trượt × vệt bánh lúc chưa trượt + phần nhấc thân xe
+        const Blat = Math.tan(Math.PI / (2 * C.shapeLat));
+        mzKSum += (w.mu * w.fz * C.shapeLat * Blat / (w.ap || 0.15)) * this.frontTrail(0) + w.fz * C.kingpinJackLever * roll;
+        w.mzSat = mzT;
+      }
       const n = w.normal;
       // Normal force at the contact patch, tyre forces a few cm above it (suspension geometry share)
       const pN = w.hitPoint;
@@ -1554,6 +1612,7 @@ export class ViosVehicle {
     // [MỚI tay cầm vòng 3] độ trượt dọc của bánh trước (bánh kéo) so với điểm bám tốt nhất, cho rung cò ga khi quay trượt
     this.frontSlipLong = Math.max(Math.abs(this.wheels[0].kappa || 0), Math.abs(this.wheels[1].kappa || 0)) / this.C.peakSlipRatio;
     this.rearSlipLat = Math.abs(this.speedMS) > 3 ? latR : 0;
+    this.stepSteerTorque(mzSum, mzPkSum, mzKSum);
 
     // Aerodynamic drag
     const speedSq = linVel.lengthSq();
@@ -1563,6 +1622,25 @@ export class ViosVehicle {
     }
 
     this.syncVisuals(dt);
+  }
+
+  // [SỬA chân thật] Mô-men lên vô lăng từ SAT (ước tính, giả lập đơn giản):
+  //   cột lái = tổng mô-men quanh 2 trụ lái / tỉ số lái 15,2; tay người lái = cột lái / (1 + trợ lực EPS theo tốc độ).
+  //   Không tính mô-men xoay bánh tại chỗ khi xe đứng yên (lốp miết mặt đường) và lực truyền động lệch (torque steer).
+  stepSteerTorque(mzSum, mzPkSum, mzKSum) {
+    const C = this.C;
+    const v = Math.abs(this.speedMS);
+    this.frontMz = mzSum;
+    const col = mzSum / C.steeringRatio;
+    const assist = C.epsAssistHigh + (C.epsAssistLow - C.epsAssistHigh) / (1 + (v / C.epsAssistSpeed) ** 2);
+    this.steerTorqueCol = col;
+    this.steerTorque = col / (1 + assist);
+    this.steerTorqueStiff = mzKSum / C.steeringRatio;
+    // góc bánh mà mô-men về 0 (tuyến tính hoá quanh góc hiện tại; dùng cho tay cầm: buông tay thì vô lăng đi về đây)
+    this.steerFreeAngle = this.steerTorqueStiff > 1e-3 ? (this.rackAngle ?? this.steerAngle) + col / this.steerTorqueStiff : this.steerAngle;
+    // SAT đã tụt bao nhiêu so với đỉnh (chỉ tính khi bánh trước đã qua điểm SAT đỉnh, xe đang chạy)
+    const mzTyre = Math.abs((this.wheels[0].mzSat || 0) + (this.wheels[1].mzSat || 0));
+    this.satDrop = v > 3 && mzPkSum > 1 ? clamp(1 - mzTyre / mzPkSum, 0, 1) : 0;
   }
 
   // Normalised-slip Magic Formula: one curve for the combined slip vector, so braking or
