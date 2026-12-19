@@ -648,7 +648,7 @@ export class RobloxGamepadController {
   }
 
   // [SỬA tay cầm, viết lại vòng rung] Rung tay cầm:
-  //  - ABS: rung đập ~12 lần/giây (như bàn đạp phanh rung khi ABS làm việc); tay cầm có rung cò thì rung mạnh ở cò trái
+  //  - ABS: rung đập đúng nhịp van xả áp của ABS vật lý (~9–12 lần/giây trên đường khô, như bàn đạp phanh rung); tay cầm có rung cò thì rung mạnh ở cò trái
   //  - đề máy: rung đều ~9 nhịp/giây; máy nổ: một cú rung mạnh ngắn; tắt máy: rùng nhẹ ngắn
   //  - vào số (cả số tự động): một cái giật nhẹ; máy ì: rung nặng; vòng tua cao: rè rất nhẹ, chạm giới hạn vòng tua: đập
   //  - cò phải rung khi bánh trước quay trượt; cua sát giới hạn bám: rung nhẹ từ ~90% giới hạn
@@ -748,7 +748,7 @@ export class RobloxGamepadController {
 
     this._hapticTimer += dt;
     if (this._hapticTimer < 0.04) return;
-    this._hapticTimer = Math.min(this._hapticTimer - 0.04, 0.04); // nhịp đều 40 ms -> ABS đập 12,5 lần/giây
+    this._hapticTimer = Math.min(this._hapticTimer - 0.04, 0.04); // nhịp đều 40 ms
     this._absPhase = !this._absPhase;
     const hasTrig = Array.isArray(act.effects) && act.effects.includes('trigger-rumble');
 
@@ -765,7 +765,13 @@ export class RobloxGamepadController {
     const catchP = this._hCatchT > 0 ? 0.75 : 0;
     const offP = this._hOffT > 0 ? (this._absPhase ? 0.4 : 0.15) : 0;
     // [SỬA rung] ABS: tay cầm có rung cò -> cò trái rung mạnh, motor lớn chỉ nhẹ; không có -> như cũ
-    const absOn = car.absActive && this._absPhase;
+    // [SỬA chân thật] rung theo nhịp ABS thật của vật lý: chỉ đập khi có kênh ABS vừa xả áp kể từ lần đọc trước (cờ vật lý tự bật, tay cầm đọc rồi xoá),
+    // thay vì nhịp cố định 12,5 lần/giây không khớp ABS
+    // (một nhịp rung 40 ms đập thì nhịp sau nghỉ, để hai lần xả áp sát nhau không dính thành một cú rung dài)
+    if (car.absDump) { this._absPend = true; car.absDump = false; }
+    const absOn = car.absActive && !!this._absPend && !this._absWasOn;
+    if (absOn || !car.absActive) this._absPend = false;
+    this._absWasOn = absOn;
     const absPulse = car.absActive ? (absOn ? (hasTrig ? 0.25 : 0.7) : 0) : 0;
     const bite = (car.clutchSlip || 0) * 0.35;
     const gearP = this._hGearT > 0 ? (car.transmission === 'Manual' ? 0.4 : 0.25) : 0;

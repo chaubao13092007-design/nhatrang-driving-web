@@ -139,9 +139,23 @@ export const VIOS_CONFIG = {
   brakeForce: 16000, // [SỬA] theo Roblox
   brakeBias: 0.64, // [SỬA] theo Roblox (có EBD chia lại phanh sau)
   ebd: true, // [MỚI] bánh sau càng nhẹ tải càng bớt phanh
-  absSlipThreshold: 1.12, // [MỚI] ABS nhả khi bánh trượt quá 1,12 lần điểm bám tốt nhất (như Roblox)
   handbrakeForce: 5500, // [SỬA] theo Roblox
-  absMinSpeed: 1.2, // [SỬA] m/s, dưới tốc độ này ABS nghỉ (Roblox 1,2)
+  // [SỬA chân thật] ABS kiểu bộ điều khiển thật (van giữ áp / xả áp / tăng áp từng bánh, trục sau 'chọn bánh yếu'),
+  // xét cả độ trượt lẫn gia tốc góc bánh, có ngưỡng trễ. Trước đây chỉ bơm theo độ trượt nên đập 4–6 lần/giây;
+  // ABS thật 'có thể đập tới 15 lần/giây' (HowStuffWorks), các số dưới đây là ước tính để ra ~9–12 lần/giây trên đường khô.
+  absMinSpeed: 2.0, // m/s (~7 km/h): chậm hơn thì ABS tự tắt như xe thật (bánh có thể bó ngay trước khi dừng)
+  absSlipDump: 1.15, // xả áp khi độ trượt > 1,15 lần điểm bám tốt nhất VÀ bánh đang ghìm chậm nhanh hơn absDecelThr
+  absSlipHard: 1.6, // trượt quá 1,6 lần điểm bám tốt nhất thì xả áp ngay, không cần xét gia tốc bánh
+  absSlipLow: 1.0, // bánh quay lại dưới điểm bám tốt nhất -> thôi giữ áp, tăng áp lại
+  absDecelThr: 16, // m/s² (ở vành lốp, ~1,6 g): bánh chậm lại nhanh hơn thân xe nhiều -> sắp bó cứng
+  absAccelThr: 12, // m/s²: bánh hết 'bật' quay lên lại (gia tốc vành dưới mức này) thì bắt đầu tăng áp
+  absDumpRate: 11, // phần áp lúc sắp bó cứng bị xả mỗi giây (van xả mở)
+  absReapplyJump: 0.8, // mở van nạp: áp nhảy nhanh về 80% mức lúc sắp bó cứng...
+  absReapplyRate: 4.0, // ...rồi tăng từng nấc chậm (phần áp sắp bó cứng mỗi giây) cho tới khi bánh lại sắp bó
+  absHoldMax: 0.06, // s, giữ áp lâu nhất trước khi buộc phải quyết định xả tiếp hay tăng lại
+  // [MỚI chân thật] Độ trễ thủy lực bàn đạp -> heo dầu (bầu trợ lực, tổng phanh, đường ống, kẹp phanh): bộ lọc bậc 1 (ước tính)
+  brakeLagApply: 0.05, // s, hằng số thời gian khi đạp
+  brakeLagRelease: 0.04, // s, khi nhả (dầu hồi về bình nhanh hơn chút)
   dragCoef: 0.40, // [SỬA] theo Roblox
   rollingResistance: 0.011, // [SỬA] theo Roblox
   rollingResistanceSpeed: 0.45, // [SỬA] cản lăn × (1 + 0,45·(v / 100 km/h)²) như Roblox
@@ -354,6 +368,9 @@ export class ViosVehicle {
     this.speedMS = 0;
     this.abs = true;
     this.absActive = false;
+    this.brakePress = 0; // [MỚI chân thật] áp tổng phanh sau độ trễ thủy lực (0..1 theo bàn đạp)
+    this.absDump = false; // [MỚI chân thật] kênh ABS bánh trước vừa xả áp (tay cầm đọc rồi xoá để rung đúng nhịp ABS)
+    this.absCh = [0, 1, 2].map(() => ({ st: 0, p: 0, pLock: 0, tHold: 0 })); // FL, FR, trục sau
     this.tcs = true; // [SỬA vòng kiểm tra 2] xe thật bật TRC sẵn mỗi khi nổ máy
     this.tcsActive = false;
     this.trcCut = 1; // phần ga TRC cho phép (1 = không cắt)
@@ -610,9 +627,12 @@ export class ViosVehicle {
     this.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.brakePress = 0;
+    if (this.absCh) for (const ch of this.absCh) { ch.st = 0; ch.p = 0; ch.pLock = 0; ch.tHold = 0; }
     for (const w of this.wheels) {
       w.omega = 0;
       w.absP = 1;
+      w.absOmPrev = 0;
       w.kappa = 0;
       w.anchor = null;
       w.comp = w.staticComp;
@@ -834,7 +854,7 @@ export class ViosVehicle {
   //  - bánh xe tính "ẩn" (implicit) nên không rung lắc ở 120 Hz, phanh khoá bánh kiểu ma sát thật
   //  - côn: khi đủ lực thì khoá cứng máy với bánh, thiếu lực thì trượt -> nhả côn nhanh không ga sẽ chết máy
   //  - máy: ga-lăng-ti tự giữ 800 v/p, phanh động cơ khi nhả ga, tắt máy mà cài số thì xe bị giữ lại
-  //  - ABS từng bánh nhả/đạp ~10 lần mỗi giây, nghỉ dưới ~6 km/h
+  //  - ABS từng bánh (trục sau chung một kênh) giữ / xả / tăng áp ~10 lần mỗi giây, nghỉ dưới ~7 km/h; áp phanh trễ ~50 ms sau bàn đạp
   //  - lực mặt đường đẩy theo pháp tuyến mặt đường -> xe số N trên đường bằng đứng yên, không tự trôi
   step(dt, controls) {
     this.stepCount = (this.stepCount || 0) + 1; // [MỚI rung] tay cầm biết game đang chạy hay tạm dừng
@@ -1161,26 +1181,66 @@ export class ViosVehicle {
     }
 
     // 3. Brake torques (per-wheel ABS modulator)
+    // [MỚI chân thật] áp tổng phanh đuổi theo bàn đạp với độ trễ thủy lực (bậc 1), đạp và nhả khác nhau chút
+    {
+      const tau = this.brakePedal > this.brakePress ? C.brakeLagApply : C.brakeLagRelease;
+      this.brakePress += (this.brakePedal - this.brakePress) * (1 - Math.exp(-dt / tau));
+      if (this.brakePress < 1e-4 && this.brakePedal === 0) this.brakePress = 0;
+    }
+    const pm = this.brakePress;
+    // [SỬA chân thật] ABS theo pha như bộ điều khiển thật. Mỗi kênh (bánh trước trái, phải, trục sau) có áp riêng p ≤ áp tổng:
+    //  0 BÌNH THƯỜNG: van nạp mở, p = áp tổng
+    //  1 XẢ ÁP: bánh sắp bó (trượt quá ngưỡng và đang ghìm chậm mạnh, hoặc trượt quá nhiều) -> van xả mở, áp tụt nhanh
+    //  2 GIỮ ÁP: bánh hết ghìm chậm -> đóng cả hai van, chờ bánh quay lên lại
+    //  3 TĂNG ÁP: bánh đã bám lại -> nạp nhanh về gần mức sắp bó rồi tăng từng nấc, tới khi bánh lại sắp bó -> quay về 1
+    // Trục sau 'chọn bánh yếu' (lấy bánh trượt nhiều hơn) để đuôi xe ổn định khi phanh trong cua, như ABS 4 kênh thường gặp.
     this.absActive = false;
+    const pk = C.peakSlipRatio;
+    const chSlip = [-1e9, -1e9, -1e9], chAcc = [1e9, 1e9, 1e9], chOk = [false, false, false];
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
-      let brakeF = this.brakePedal * C.brakeForce * (w.front ? C.brakeBias : 1 - C.brakeBias) * 0.5;
+      const c = i < 2 ? i : 2;
+      if (w.absOmPrev === undefined) w.absOmPrev = w.omega;
+      const aw = ((w.omega - w.absOmPrev) / dt) * Rw * Math.sign(w.vx || 1); // gia tốc vành lốp theo chiều chạy (âm = đang chậm lại)
+      w.absOmPrev = w.omega;
+      if (!w.grounded || Math.abs(w.vx) <= C.absMinSpeed) continue;
+      chOk[c] = true;
+      chSlip[c] = Math.max(chSlip[c], -((w.omega * Rw - w.vx) / w.vRef) * Math.sign(w.vx));
+      chAcc[c] = Math.min(chAcc[c], aw);
+    }
+    for (let c = 0; c < 3; c++) {
+      const ch = this.absCh[c];
+      if (!this.abs || pm < 0.02 || !chOk[c]) { ch.st = 0; ch.p = pm; continue; }
+      const sl = chSlip[c], aw = chAcc[c];
+      const nearLock = (sl > pk * C.absSlipDump && aw < -C.absDecelThr) || sl > pk * C.absSlipHard;
+      if (ch.st === 0 || ch.st === 3) {
+        if (nearLock) { ch.st = 1; ch.pLock = Math.max(ch.p, 0.05); }
+      } else if (ch.st === 1) {
+        if (aw > 0 || sl < pk * C.absSlipLow) { ch.st = 2; ch.tHold = 0; }
+      } else if (ch.st === 2) {
+        ch.tHold += dt;
+        if (sl < pk * C.absSlipLow || (aw < C.absAccelThr && sl < pk * C.absSlipDump)) {
+          ch.st = 3; ch.p = Math.max(ch.p, ch.pLock * C.absReapplyJump);
+        } else if (ch.tHold > C.absHoldMax) {
+          if (sl > pk * C.absSlipHard) ch.st = 1; else { ch.st = 3; ch.p = Math.max(ch.p, ch.pLock * C.absReapplyJump); }
+        }
+      }
+      if (ch.st === 0) ch.p = pm;
+      else if (ch.st === 1) { ch.p -= C.absDumpRate * ch.pLock * dt; if (c < 2) this.absDump = true; } // bàn đạp giật chủ yếu theo hai kênh trước
+      else if (ch.st === 3) {
+        ch.p += C.absReapplyRate * ch.pLock * dt;
+        if (ch.p >= pm) ch.st = 0; // áp đã bằng áp tổng: thôi can thiệp
+      }
+      ch.p = clamp(ch.p, 0, pm);
+      if (ch.st !== 0) this.absActive = true;
+    }
+    for (let i = 0; i < 4; i++) {
+      const w = this.wheels[i];
+      const ch = this.absCh[i < 2 ? i : 2];
+      w.absP = pm > 0.02 ? ch.p / pm : 1; // phần áp ABS cho qua (1 = không can thiệp)
+      let brakeF = ch.p * C.brakeForce * (w.front ? C.brakeBias : 1 - C.brakeBias) * 0.5;
       // [MỚI] EBD: bánh sau càng nhẹ tải (phanh chúi đầu, bánh trong khi cua) càng bớt phanh - như Roblox
       if (C.ebd && !w.front && brakeF > 0) brakeF *= clamp((w.grounded ? w.fz : w.staticLoad) / w.staticLoad, 0.25, 1);
-      // [SỬA] ABS: ngưỡng nhả giống Roblox (bánh trượt quá 1,12 lần điểm bám tốt nhất). Cách nhả thì giữ kiểu
-      // bơm áp suất như ABS thật (nhả nhanh, đạp lại chậm ~10 lần/giây): cách "giới hạn mô-men" của Roblox cần
-      // bước tính 480 lần/giây, ở 120 lần/giây của bản web nó làm quãng phanh dài thêm ~6 m so với xe thật.
-      if (w.absP === undefined) w.absP = 1;
-      if (this.abs && brakeF > 0 && w.grounded && Math.abs(w.vx) > C.absMinSpeed) {
-        const brkSlip = -((w.omega * Rw - w.vx) / w.vRef) * Math.sign(w.vx);
-        if (brkSlip > C.peakSlipRatio * C.absSlipThreshold) w.absP -= dt * 14;
-        else if (brkSlip < C.peakSlipRatio * 0.7) w.absP += dt * 5;
-        w.absP = clamp(w.absP, 0.08, 1);
-        if (w.absP < 0.97) this.absActive = true;
-      } else {
-        w.absP = 1;
-      }
-      brakeF *= w.absP;
       if (this.hacHoldF > 0) brakeF = Math.max(brakeF, this.hacHoldF); // [MỚI vòng kiểm tra 2] HAC giữ xe
       // [MỚI vòng kiểm tra 2] TRC bóp phanh bánh trước đang quay trơn (vi sai thường: một bánh quay tít thì bánh kia mất lực)
       if (w.front && this.tcs && this.throttle > 0.05 && this.brakePedal < 0.1) {
