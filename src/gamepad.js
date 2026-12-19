@@ -4,15 +4,17 @@
 //   Right Stick (axes 2,3): Pull Down (<=28 deg, starting from centre) = Clutch (latched!), Left/Right = Look with Mirror Detents (38/56 deg), Push Up = Look Back (-172 deg)
 //   Kiểu nút 1 (mặc định): RB (btn 5) / LB (btn 4) = Lên / Về số, RB + LB cùng lúc = về N
 //   Kiểu nút 2 (số ở nút mặt, như Forza): B (btn 1) / X (btn 2) = Lên / Về số, B + X cùng lúc = về N;
-//     đèn chuyển sang RB, giữ LB 1 giây = Số sàn <-> Tự động. Đổi kiểu: giữ View rồi chạm Y.
+//     LB / RB = xi-nhan trái / phải (LB + RB = khẩn cấp), đèn ở D-pad →, giữ D-pad ← 1 giây = Số sàn <-> Tự động.
+//     Đổi kiểu: giữ View rồi chạm Y.
 //     Kiểu 2 số sàn (tắt hỗ trợ côn): đang chạy thì côn tự nhấp lúc sang số; dừng xe thì côn giữ tới khi kéo cần phải thay.
 //   D-pad Down (btn 13): Parking Brake (dưới ~10 km/h: bấm = kéo/nhả; nhanh hơn: chỉ phanh khi đang giữ)
 //   Hold D-pad Up (btn 12): Ignition Start/Stop (Manual: clutch in)
-//   D-pad Left/Right (btn 14/15): chạm = xi-nhan nháy 3 lần (chuyển làn), giữ 0,3 s = xi-nhan giữ luôn (tự tắt khi trả lái),
+//   Menu (btn 9): chạm = đèn khẩn cấp (cả hai kiểu)
+//   D-pad Left/Right (btn 14/15, kiểu 1): chạm = xi-nhan nháy 3 lần (chuyển làn), giữ 0,3 s = xi-nhan giữ luôn (tự tắt khi trả lái),
 //     bấm cả trái + phải = đèn khẩn cấp (Hazard)
 //   Bấm D-pad bằng ngón cái trái: nếu cần trái bật về giữa đúng lúc đó thì giữ nguyên góc lái (không tự trả lái)
 //   A (btn 0): Tap = Camera, Hold 1.0s = TCS
-//   Nút đèn (B ở kiểu 1, RB ở kiểu 2): chạm = bật/tắt đèn, giữ 0,4 s = pha, chạm hai lần (giữ lần hai) = nháy pha suốt lúc giữ
+//   Nút đèn (B ở kiểu 1, D-pad → ở kiểu 2): chạm = bật/tắt đèn, giữ 0,4 s = pha, chạm hai lần (giữ lần hai) = nháy pha suốt lúc giữ
 //   X (btn 2, kiểu 1): Hold 1.0s = Manual <-> Auto
 //   Y (btn 3): Tap = Help/Pause, Hold 0.5s = Auto-Clutch toggle
 //   View/Select (btn 8): Tap = ngoái nhìn sau (số lùi: giữ nguyên; số tiến: 1,2 s), Hold 1.0s = Reset Car
@@ -98,6 +100,8 @@ export class RobloxGamepadController {
     this.shiftClutchMax = 0; // [vòng 3] côn lớn nhất từ khung trước lúc bấm tới lúc sang số
     this.prevClutchOut = 0;
     this.dipT = -1; this.dipHold = false; this.dipLevel = 0; // [vòng 3] kiểu 2: tự nhấp côn khi sang số
+    this.dipRelease = 0.3; // [vòng 4] thời gian tự nhả côn (về số làm máy vọt lên nhiều thì nhả chậm hơn)
+    this.dipThrT = 0; this.dipHintShown = false; // [vòng 4] nhắc khi côn đang được giữ mà bóp ga
     this.rearGlanceT = 0; // [vòng 3] chạm View ở số tiến: ngoái nhìn sau một lúc
     this.clutchDownZoneT = 0; // [MỚI vòng 2] cần phải nằm trong vùng côn bao lâu (để nhận côn cả khi đi vòng từ góc nhìn gương)
     // [MỚI vòng 2] kiểu nút: 1 = số ở RB/LB (mặc định), 2 = số ở B/X (như Forza)
@@ -233,9 +237,20 @@ export class RobloxGamepadController {
       else if (this.dipHold && !moving && car.gear !== 0) {
         this.dipLevel = 1;
         if (out.clutch >= 0.85) this.dipT = -1; // cần phải đã giữ côn thay
+        // [MỚI tay cầm vòng 4] bóp ga mà côn vẫn đang được giữ: máy rú mà xe đứng yên -> nhắc cách cho xe chạy
+        this.dipThrT = out.throttle > 0.1 ? this.dipThrT + dt : 0;
+        if (this.dipThrT >= 0.4 && !this.dipHintShown) {
+          this.dipHintShown = true;
+          this.actions.say?.('Côn đang được giữ: kéo cần phải xuống rồi nhả từ từ để xe chạy');
+        }
       } else {
         this.dipHold = false;
-        this.dipLevel = Math.max(0, this.dipLevel - dt / 0.3);
+        // [SỬA tay cầm vòng 4] nhả nhanh tới điểm côn bắt đầu ăn, đi chậm qua đoạn ăn côn (dipRelease), rồi nhả hết
+        // như chân người lái: lên số ~0,3 s qua đoạn ăn côn; về số làm máy vọt lên nhiều thì ~0,8 s cho đỡ giật.
+        const bEnd = car.C?.clutchBiteEnd ?? 0.68, bStart = car.C?.clutchBiteStart ?? 0.28;
+        const inBite = this.dipLevel <= bEnd + 1e-6 && this.dipLevel > bStart;
+        const rate = inBite ? (bEnd - bStart) / this.dipRelease : 1 / 0.08;
+        this.dipLevel = Math.max(0, this.dipLevel - dt * rate);
         if (this.dipLevel <= 0) this.dipT = -1;
       }
       if (this.dipT < 0) this.dipLevel = 0;
@@ -274,8 +289,12 @@ export class RobloxGamepadController {
     //    Bấm hai nút số gần như cùng lúc (trong 60 ms) = rút về N; mỗi lần bấm chờ 60 ms (người không cảm thấy) để biết có phải bấm đôi không.
     const UP = this.layout === 2 ? 1 : 5;
     const DOWN = this.layout === 2 ? 2 : 4;
-    const LIGHT = this.layout === 2 ? 5 : 1;
-    const TRANS = this.layout === 2 ? 4 : 2;
+    // [SỬA tay cầm vòng 4] Kiểu 2: LB/RB = xi-nhan trái/phải (như gạt cần xi-nhan mà tay không rời vô lăng),
+    // đèn chuyển sang D-pad →, giữ D-pad ← 1 giây = Số sàn ↔ Tự động. Kiểu 1 giữ nguyên.
+    const LIGHT = this.layout === 2 ? 15 : 1;
+    const TRANS = this.layout === 2 ? 14 : 2;
+    const IND_L = this.layout === 2 ? 4 : 14;
+    const IND_R = this.layout === 2 ? 5 : 15;
     const upNew = isDown(UP) && !this.prevBtns[UP];
     const downNew = isDown(DOWN) && !this.prevBtns[DOWN];
     if (!isDown(UP) && !isDown(DOWN)) this.shiftComboLock = false;
@@ -284,13 +303,16 @@ export class RobloxGamepadController {
       if (!autoDip) return;
       if (this.dipT < 0 || this.dipT >= 0.1) { this.dipT = 0; this.dipLevel = Math.max(this.dipLevel, 0); }
       this.dipHold = Math.abs(car.speedMS) <= 3;
+      this.dipRelease = 0.3; this.dipThrT = 0; this.dipHintShown = false;
     };
     if ((upNew && downNew) || (this.shiftPending === 1 && downNew) || (this.shiftPending === -1 && upNew)) {
       this.shiftPending = 0;
       this.shiftQueue = 0;
       this.shiftComboLock = true;
       startDip();
-      this.actions.shiftNeutral?.(Math.max(this.shiftClutchMax, this.prevClutchOut, out.clutch));
+      // [SỬA tay cầm vòng 4] kiểu 2: côn tự nhấp lo phần côn, nên về N không bị từ chối dù côn chưa kịp vào
+      this.actions.shiftNeutral?.(autoDip ? 1 : Math.max(this.shiftClutchMax, this.prevClutchOut, out.clutch));
+      if (autoDip) this.dipLevel = 1;
     } else if (!this.shiftComboLock) {
       const dir = upNew ? 1 : downNew ? -1 : 0;
       if (dir !== 0) {
@@ -310,8 +332,14 @@ export class RobloxGamepadController {
       this.shiftClutchMax = Math.max(this.shiftClutchMax, out.clutch);
       if (this.shiftPendingT >= 0.06) {
         const dirNow = this.shiftPending;
+        const rpmFrom = typeof car.rpmInGear === 'function' && car.gear > 0 ? car.rpmInGear(car.gear) : 0;
         if (dirNow === 1) this.actions.shiftUp?.(this.shiftClutchMax);
         else this.actions.shiftDown?.(this.shiftClutchMax);
+        // [MỚI tay cầm vòng 4] kiểu 2 về số làm máy vọt lên > 800 v/p: côn tự nhả chậm (0,7 s) cho đỡ giật, như người lái nhả côn từ từ
+        if (autoDip) {
+          const rpmTo = typeof car.rpmInGear === 'function' && car.gear > 0 ? car.rpmInGear(car.gear) : 0;
+          this.dipRelease = dirNow === -1 && rpmFrom > 0 && rpmTo - rpmFrom > 800 ? 0.8 : 0.3;
+        }
         if (this.shiftQueue > 0) {
           this.shiftQueue--;
           this.shiftPendingT = 0;
@@ -327,7 +355,7 @@ export class RobloxGamepadController {
     if (isDown(13) && !this.prevBtns[13]) this.actions.parkingBrakePress?.();
     else if (!isDown(13) && this.prevBtns[13]) this.actions.parkingBrakeRelease?.();
 
-    // 3b. Nút đèn (B ở kiểu 1, RB ở kiểu 2): chạm = bật/tắt đèn (chờ 0,25 s xem có chạm lần hai),
+    // 3b. Nút đèn (B ở kiểu 1, D-pad → ở kiểu 2): chạm = bật/tắt đèn (chờ 0,25 s xem có chạm lần hai),
     //     chạm hai lần = nháy pha (sáng suốt lúc còn giữ lần chạm thứ hai), giữ 0,4 s = bật/tắt pha — như cần đèn xe thật.
     const bDown = isDown(LIGHT);
     const bWas = this.prevBtns[LIGHT];
@@ -364,8 +392,8 @@ export class RobloxGamepadController {
 
     // 4. D-pad trái (14) / phải (15): chạm = xi-nhan chuyển làn (nháy 3 lần), giữ 0,3 s = xi-nhan giữ luôn,
     //    bấm cả hai bên = đèn khẩn cấp. [vòng 3] bỏ "giữ 1 s = đèn khẩn cấp" (xe thật có nút khẩn cấp riêng).
-    const lDown = isDown(14), rDown = isDown(15);
-    const lNew = lDown && !this.prevBtns[14], rNew = rDown && !this.prevBtns[15];
+    const lDown = isDown(IND_L), rDown = isDown(IND_R);
+    const lNew = lDown && !this.prevBtns[IND_L], rNew = rDown && !this.prevBtns[IND_R];
     if ((lNew && rDown) || (rNew && lDown)) {
       // bấm cả hai bên: đèn khẩn cấp (bỏ xi-nhan vừa bật bởi lần giữ trước đó nếu có)
       if (this.dpadLatchFired) this.actions.cancelSignalLatch?.();
@@ -375,7 +403,7 @@ export class RobloxGamepadController {
     } else if (this.dpadHoldDir === 2) {
       if (!lDown && !rDown) this.dpadHoldDir = 0;
     } else {
-      for (const [btnIdx, dir, down] of [[14, -1, lDown], [15, 1, rDown]]) {
+      for (const [btnIdx, dir, down] of [[IND_L, -1, lDown], [IND_R, 1, rDown]]) {
         const was = this.prevBtns[btnIdx];
         if (down && !was) {
           this.dpadHoldDir = dir;
@@ -408,16 +436,18 @@ export class RobloxGamepadController {
       this.actions.playClick?.(true);
       this.actions.say?.(this.layout === 2
         ? (car.transmission === 'Manual' && !car.autoClutch
-          ? '🎮 Kiểu nút 2: B = lên số, X = về số, B+X = về N · RB = đèn. Xe đang chạy: bấm B/X là côn tự nhấp. Lúc dừng: côn được giữ tới khi bạn kéo cần phải xuống'
-          : '🎮 Kiểu nút 2: B = lên số, X = về số, B+X = về N · RB = đèn · giữ LB 1 s = đổi số sàn/tự động')
+          ? '🎮 Kiểu nút 2: B = lên số, X = về số, B+X = về N · LB/RB = xi-nhan · D-pad → = đèn. Xe đang chạy: bấm B/X là côn tự nhấp. Lúc dừng: côn được giữ tới khi bạn kéo cần phải xuống'
+          : '🎮 Kiểu nút 2: B = lên số, X = về số, B+X = về N · LB/RB = xi-nhan · D-pad → = đèn · giữ D-pad ← 1 s = đổi số sàn/tự động')
         : '🎮 Kiểu nút 1: RB = lên số, LB = về số, RB+LB = về N · B = đèn · giữ X 1 s = đổi số sàn/tự động');
       this.actions.layoutChanged?.(this.layout);
     }
 
     // 5. Tap / Hold Buttons matching CarClient.client.lua PAD table:
-    const transHint = this.layout === 2 ? 'Giữ LB 1 giây để đổi Số sàn ↔ Tự động' : 'Giữ X 1 giây để đổi Số sàn ↔ Tự động';
+    const transHint = this.layout === 2 ? 'Giữ D-pad ← 1 giây để đổi Số sàn ↔ Tự động' : 'Giữ X 1 giây để đổi Số sàn ↔ Tự động';
     const padDefs = {
       0: { tap: () => this.actions.toggleCam?.(), hold: () => this.actions.toggleTCS?.(), holdTime: 1.0 },
+      // [MỚI tay cầm vòng 4] nút Menu (≡) = nút đèn khẩn cấp (xe thật có nút riêng giữa táp-lô)
+      9: { tap: () => this.actions.toggleHazard?.() },
       [TRANS]: { hold: () => this.actions.toggleTrans?.(), holdTime: 1.0, hint: transHint },
       3: { tap: () => this.actions.toggleHelp?.(), hold: () => this.actions.toggleAutoClutch?.(), holdTime: 0.5, hint: 'Giữ Y 0.5s để bật/tắt Hỗ trợ côn (chạm = hướng dẫn)' },
       8: {
@@ -537,6 +567,9 @@ export class RobloxGamepadController {
     return steer;
   }
 
+  // [MỚI tay cầm vòng 4] vào số trượt (kêu rột rột): rung nhẹ 0,15 s
+  pulseGrind() { this._hGrindT = 0.15; }
+
   // Smooth critically damped head-look spring (k=175)
   stepLookYaw(dt, targetDeg) {
     const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
@@ -568,6 +601,11 @@ export class RobloxGamepadController {
     if (this._hEngine === undefined) this._hEngine = car.engineOn;
     if (car.engineOn && !this._hEngine) this._hCatchT = 0.16;
     this._hEngine = car.engineOn;
+    // [MỚI tay cầm vòng 4] chết máy: một cú rung mạnh ~0,2 s
+    if (this._hStall === undefined) this._hStall = car.stallSeq || 0;
+    if ((car.stallSeq || 0) !== this._hStall) { this._hStall = car.stallSeq || 0; this._hStallT = 0.2; }
+    this._hStallT = Math.max(0, (this._hStallT || 0) - dt);
+    this._hGrindT = Math.max(0, (this._hGrindT || 0) - dt);
     this._hGearT = Math.max(0, (this._hGearT || 0) - dt);
     this._hCatchT = Math.max(0, (this._hCatchT || 0) - dt);
 
@@ -577,6 +615,12 @@ export class RobloxGamepadController {
     this._absPhase = !this._absPhase;
 
     const lug = car.engineOn && car.rpm < 680 ? clamp((680 - car.rpm) / 260, 0, 1) * 0.45 : 0;
+    // [MỚI tay cầm vòng 4] máy ì: số cao, vòng tua dưới ~1300 mà đạp ga trên 40% -> rung nặng, đập chậm
+    const inGear = car.transmission === 'Manual' ? car.gear > 0 && car.clutchPedal < 0.3 : false;
+    const lugLoad = car.engineOn && inGear && car.throttle > 0.4 && car.rpm < 1300 && car.rpm >= 680
+      ? clamp((1300 - car.rpm) / 400, 0.3, 1) * (this._absPhase ? 0.5 : 0.3) : 0;
+    const stallP = this._hStallT > 0 ? 0.85 : 0;
+    const grindP = this._hGrindT > 0 ? 0.3 : 0;
     const crank = car.cranking && !car.engineOn ? 0.3 + Math.random() * 0.2 : 0;
     const catchP = this._hCatchT > 0 ? 0.75 : 0;
     const absPulse = car.absActive ? (this._absPhase ? 0.7 : 0) : 0;
@@ -592,8 +636,8 @@ export class RobloxGamepadController {
     const fLong = car.frontSlipLong || 0;
     const spin = car.throttle > 0.2 && car.brakePedal < 0.05 && fLong > 1.5 ? clamp((fLong - 1.5) * 0.25, 0, 0.8) : 0;
 
-    const strong = clamp(lug + crank + catchP + absPulse, 0, 0.9);
-    const weak = clamp(bite + slip + gearP + crank * 0.6 + corner, 0, 0.8);
+    const strong = clamp(lug + lugLoad + crank + catchP + absPulse + stallP, 0, 0.9);
+    const weak = clamp(bite + slip + gearP + crank * 0.6 + corner + grindP, 0, 0.8);
     const hasTrig = Array.isArray(act.effects) && act.effects.includes('trigger-rumble');
     const lt = hasTrig ? absPulse : 0;
     const rt = hasTrig ? spin : 0;

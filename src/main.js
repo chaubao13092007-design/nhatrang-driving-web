@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261219a';
-import { OpenWorldMap } from './world.js?v=20261219a';
-import { RealMirrorSystem } from './mirrors.js?v=20261219a';
-import { DashCluster } from './cluster.js?v=20261219a';
-import { VehicleAudio } from './audio.js?v=20261219a';
-import { VehicleHUD } from './hud.js?v=20261219a';
-import { RobloxGamepadController } from './gamepad.js?v=20261219a';
+import { ViosVehicle } from './physics.js?v=20261219b';
+import { OpenWorldMap } from './world.js?v=20261219b';
+import { RealMirrorSystem } from './mirrors.js?v=20261219b';
+import { DashCluster } from './cluster.js?v=20261219b';
+import { VehicleAudio } from './audio.js?v=20261219b';
+import { VehicleHUD } from './hud.js?v=20261219b';
+import { RobloxGamepadController } from './gamepad.js?v=20261219b';
 
 const TELEPORTS = {
   nhatrang: { x: -34.5, y: 0.65, z: 36.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú & Tháp Trầm Hương (Nha Trang)' },
@@ -184,7 +184,7 @@ async function boot() {
     // Sang số: kêu "cạch" khi vào được; số sàn mà không vào được thì kêu rột rột (nghiến bánh răng)
     const shiftResult = (ok) => {
       if (ok) audio.playShiftClunk();
-      else if (car.transmission === 'Manual') audio.playGrind();
+      else if (car.transmission === 'Manual') { audio.playGrind(); gamepad?.pulseGrind?.(); }
     };
     const approach = (v, target, rate) => v + THREE.MathUtils.clamp(target - v, -rate, rate);
     let mouseYaw = 0;
@@ -622,7 +622,10 @@ async function boot() {
         }
       }
 
-      accumulator += frameDt;
+      // [MỚI tay cầm vòng 4] Bảng hướng dẫn đang mở (Y hoặc /) thì tạm dừng game: xe và thế giới đứng yên trong lúc đọc
+      const paused = !!elHelpPanel && !elHelpPanel.classList.contains('hidden');
+      if (paused) accumulator = 0;
+      else accumulator += frameDt;
       while (accumulator >= FIXED_DT) {
         car.step(FIXED_DT, {
           throttle: thr,

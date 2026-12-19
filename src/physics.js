@@ -369,6 +369,7 @@ export class ViosVehicle {
     this.message = 'Máy đã nổ sẵn (số N) — Giữ Left Shift (côn) + nhấn E vào số 1 để lăn bánh!';
     this._msgSeq = 0;
     this.frontSlipLong = 0;
+    this.stallSeq = 0; // [MỚI tay cầm vòng 4] đếm số lần chết máy (cho tay cầm rung)
     this.frontSlipLat = 0; // [MỚI tay cầm vòng 2] góc trượt ngang lốp trước / sau so với điểm bám tốt nhất (1 = tới giới hạn)
     this.rearSlipLat = 0;
   }
@@ -1304,6 +1305,7 @@ export class ViosVehicle {
         const assisted = this.transmission === 'Auto' || this.autoClutch;
         if (rpmNow < C.stallRPM && !assisted) {
           this.engineOn = false;
+          this.stallSeq++;
           this.say(this.hint('💥 Chết máy! Nhả ga, đạp hết côn (Left Shift) rồi giữ I để đề lại.', '💥 Chết máy! Nhả ga, kéo hết cần phải xuống (côn) rồi giữ D-pad lên để đề lại.'));
         } else if (assisted) {
           this.engineOmega = Math.max(this.engineOmega, (C.idleRPM * 0.8 * Math.PI * 2) / 60);
