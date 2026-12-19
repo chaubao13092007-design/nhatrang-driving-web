@@ -87,6 +87,22 @@ export class VehicleAudio {
     hFilter.connect(this.hornGain);
     this.hornGain.connect(this.master);
     h1.start(); h2.start();
+
+    // [MỚI chân thật va chạm] tiếng cọ/quẹt thân xe dọc tường, lan can: dải ồn sột soạt, cao dần theo tốc độ trượt
+    this.crashNoise = noiseBuf;
+    const scr = this.ctx.createBufferSource();
+    scr.buffer = noiseBuf;
+    scr.loop = true;
+    this.scrapeFilter = this.ctx.createBiquadFilter();
+    this.scrapeFilter.type = 'bandpass';
+    this.scrapeFilter.frequency.value = 900;
+    this.scrapeFilter.Q.value = 1.4;
+    this.scrapeGain = this.ctx.createGain();
+    this.scrapeGain.gain.value = 0;
+    scr.connect(this.scrapeFilter);
+    this.scrapeFilter.connect(this.scrapeGain);
+    this.scrapeGain.connect(this.master);
+    scr.start();
   }
 
   update(state) {
@@ -119,6 +135,71 @@ export class VehicleAudio {
     this.noiseGain.gain.setTargetAtTime(roadRoll + (slip > 0.35 ? (slip - 0.35) * 0.35 : 0), t, 0.05);
 
     this.hornGain.gain.setTargetAtTime(state.horn ? 0.32 : 0.0, t, 0.015);
+
+    // [MỚI chân thật va chạm] cú va mới (vật lý tăng crashSeq) -> tiếng 'uỵch'; đang quẹt -> tiếng cọ
+    const seq = state.crashSeq || 0;
+    if (this._crashSeq === undefined) this._crashSeq = seq;
+    if (seq !== this._crashSeq) {
+      this._crashSeq = seq;
+      if (state.lastCrash) this.playImpact(state.lastCrash);
+    }
+    const sl = Math.min(1, state.scrapeLevel || 0), sv = state.scrapeSpeed || 0;
+    if (this.scrapeGain) {
+      this.scrapeGain.gain.setTargetAtTime(sl * 0.32 * Math.min(1, sv / 3), t, 0.03);
+      this.scrapeFilter.frequency.setTargetAtTime(500 + Math.min(sv, 25) * 90, t, 0.05);
+    }
+  }
+
+  // [MỚI chân thật va chạm] Tiếng va tổng hợp: tiếng 'uỵch' trầm của thân xe (sóng sin 75 → 38 Hz) + tiếng tôn/nhựa vỡ
+  // (ồn dải 0,9–3 kHz) + tiếng tôn ngân ngắn; to và dài theo tốc độ va (đâm nhẹ 5 km/h nghe 'cộp' nhựa, 50 km/h nghe 'rầm').
+  playImpact(ev) {
+    if (!this.started || !this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const v = Math.max(0, ev.speed || 0); // m/s tốc độ lún vào lúc chạm
+    const lvl = Math.min(1, Math.max(0.06, v / 11)); // ~40 km/h là to nhất
+    const dur = 0.12 + 0.4 * lvl;
+    const out = ctx.createGain();
+    out.gain.value = 1;
+    out.connect(this.master);
+    // thân xe 'uỵch'
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(75 + 30 * (1 - lvl), t);
+    o.frequency.exponentialRampToValueAtTime(38, t + dur);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.9 * lvl + 0.1, t + 0.006);
+    og.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(og); og.connect(out);
+    o.start(t); o.stop(t + dur + 0.02);
+    // tôn/nhựa vỡ: ồn qua lọc dải, va mạnh thì thấp và dài hơn
+    if (this.crashNoise) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.crashNoise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2600 - 1500 * lvl;
+      bp.Q.value = 0.7;
+      const ng = ctx.createGain();
+      const nd = 0.05 + 0.55 * lvl * lvl;
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.25 + 0.6 * lvl, t + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + nd);
+      n.connect(bp); bp.connect(ng); ng.connect(out);
+      n.start(t, Math.random() * 0.8); n.stop(t + nd + 0.02);
+    }
+    // tôn ngân (cộng hưởng tấm thân xe), nhẹ
+    for (const f of [410, 655]) {
+      const r = ctx.createOscillator();
+      r.type = 'triangle';
+      r.frequency.value = f * (0.95 + Math.random() * 0.1);
+      const rg = ctx.createGain();
+      rg.gain.setValueAtTime(0.0001, t);
+      rg.gain.exponentialRampToValueAtTime(0.05 + 0.08 * lvl, t + 0.005);
+      rg.gain.exponentialRampToValueAtTime(0.0005, t + 0.18 + 0.25 * lvl);
+      r.connect(rg); rg.connect(out);
+      r.start(t); r.stop(t + 0.45 + 0.25 * lvl);
+    }
   }
 
   playClick(high = true) {

@@ -782,7 +782,7 @@ export class RobloxGamepadController {
   //    (và rè rất nhẹ sớm hơn, khi mô-men tự cân bằng của lốp qua đỉnh rồi tụt — vô lăng "nhẹ tay")
   //  - mặt đường: gờ, ổ gà, vạch rung, đường xấu -> rè nhẹ theo độ giật của bánh; cú dằn mạnh -> một cú "thịch";
   //    bánh trái thiên motor trái, bánh phải thiên motor phải. Đường phẳng thì im.
-  //  - va chạm: cả hai motor rung mạnh 0,15–0,3 s theo độ mạnh của cú va
+  //  - va chạm: cả hai motor rung mạnh 0,12–0,37 s theo tốc độ va (sự kiện va của vật lý); quẹt dọc tường: rè motor nhỏ
   //  - game tạm dừng (mở bảng hướng dẫn): tắt rung
   updateHaptics(gp, dt, car) {
     const act = gp.vibrationActuator;
@@ -816,7 +816,6 @@ export class RobloxGamepadController {
         this._hSilenced = true;
         try { if (typeof act.reset === 'function') act.reset(); else send(0, 0, 0, 0, 20); } catch (_) {}
       }
-      this._hPrevVel = null;
       return;
     }
     this._hSilenced = false;
@@ -858,20 +857,18 @@ export class RobloxGamepadController {
         }
       }
     }
-    // [MỚI rung] va chạm: vận tốc thân xe đổi > 1 m/s trong một khung (gờ giảm tốc chỉ ~0,1)
-    const lv = car.body?.linvel?.();
+    // [SỬA chân thật va chạm] va chạm: theo sự kiện va của vật lý (car.crashSeq, tốc độ lún vào lúc chạm), thay cho việc đoán
+    // từ vận tốc thân xe đổi > 1 m/s trong một khung (va chạm giờ mềm, kéo dài ~0,07 s nên cách cũ đoán sai độ mạnh)
+    const cs = car.crashSeq || 0;
     const tp = car.teleportSeq || 0;
-    if (lv) {
-      if (this._hPrevVel && this._hTp === tp) {
-        const dv = Math.hypot(lv.x - this._hPrevVel.x, lv.y - this._hPrevVel.y, lv.z - this._hPrevVel.z);
-        if (dv > 1) {
-          const sev = clamp((dv - 1) / 9, 0, 1);
-          const mag = 0.6 + sev * 0.4;
-          if (mag >= (this._hCrashT > 0 ? this._hCrashMag : 0)) { this._hCrashMag = mag; this._hCrashT = 0.15 + sev * 0.15; }
-        }
-      }
-      this._hPrevVel = { x: lv.x, y: lv.y, z: lv.z };
-      this._hTp = tp;
+    if (this._hCrashSeq === undefined || this._hTp !== tp) this._hCrashSeq = cs;
+    this._hTp = tp;
+    if (cs !== this._hCrashSeq) {
+      this._hCrashSeq = cs;
+      const v = car.lastCrash ? car.lastCrash.speed || 0 : 0;
+      const sev = clamp((v - 1) / 12, 0, 1); // 1 m/s chạm nhẹ ... 13 m/s (~47 km/h) mạnh nhất
+      const mag = 0.45 + sev * 0.55;
+      if (mag >= (this._hCrashT > 0 ? this._hCrashMag : 0)) { this._hCrashMag = mag; this._hCrashT = 0.12 + sev * 0.25; }
     }
 
     this._hapticTimer += dt;
@@ -940,9 +937,11 @@ export class RobloxGamepadController {
       roadWeak = Math.max(roadWeak, m * (side < 0 ? 0.6 : 1));
     }
     const crash = this._hCrashT > 0 ? this._hCrashMag || 0.6 : 0;
+    // [MỚI chân thật va chạm] quẹt dọc tường/lan can: rè ở motor nhỏ theo độ mạnh của tiếng cọ
+    const scrapeP = clamp(car.scrapeLevel || 0, 0, 1) * clamp((car.scrapeSpeed || 0) / 4, 0, 1) * (this._absPhase ? 0.45 : 0.3);
 
     const strong = Math.max(clamp(lug + lugLoad + crank + catchP + absPulse + stallP + offP + roadStrong, 0, 0.9), crash);
-    const weak = Math.max(clamp(bite + slip + gearP + crank * 0.6 + corner + grindP + revs + roadWeak, 0, 0.8), crash);
+    const weak = Math.max(clamp(bite + slip + gearP + crank * 0.6 + corner + grindP + revs + roadWeak + scrapeP, 0, 0.8), crash);
     const lt = hasTrig ? (absOn ? 0.95 : 0) : 0;
     const rt = hasTrig ? spin : 0;
 

@@ -178,8 +178,73 @@ export const VIOS_CONFIG = {
   epsAssistSpeed: 14, // m/s
 };
 
+// [MỚI chân thật va chạm] Vỏ va chạm ôm thân hiển thị Vios (một nửa bên phải x ≥ 0, mét, trục thân xe: −z mũi, +y lên).
+// Lấy từ đỉnh lưới thân xe (khối lồi, rút gọn còn 55 điểm, thân hiển thị lồi ra ngoài vỏ tối đa 1,5 cm); đáy cắt ở y = −0,20;
+// chân gương (0,86; 0,54) hạ về 0,84; 0,40 để hông xe là mặt gần đứng như thân thật (đâm hông không bị lực đặt quá cao làm lật).
+const SKIN_HALF_PTS = [
+  0.24, -0.12, -2.14, 0.24, -0.01, -2.14, 0.03, -0.2, -2.12, 0.46, -0.2, -2.07, 0.54, -0.1, -2.05, 0.39, 0.09, -2.05, 0, 0.2, -2.04,
+  0.59, 0, -2, 0.65, -0.2, -1.96, 0.25, 0.26, -1.93, 0.66, 0.09, -1.91, 0.75, -0.2, -1.85, 0.58, 0.26, -1.85, 0.07, 0.32, -1.84,
+  0.72, 0.09, -1.83, 0.69, 0.29, -1.72, 0.73, 0.22, -1.7, 0.59, 0.35, -1.66, 0.81, -0.2, -1.62, 0.82, 0.04, -1.56, 0.84, 0.4, -0.73,
+  0.81, -0.2, -0.49, 0.57, 0.78, -0.41, 0, 0.84, -0.36, 0.53, 0.86, -0.15, 0.02, 0.92, 0.01, 0.8, -0.2, 0.07, 0.51, 0.9, 0.26,
+  0.01, 0.93, 0.58, 0.52, 0.89, 0.72, 0.51, 0.87, 0.91, 0.58, 0.8, 0.98, 0.83, 0.36, 1.02, 0, 0.91, 1.16, 0.55, 0.78, 1.2,
+  0.83, 0.08, 1.56, 0.78, -0.19, 1.63, 0.59, 0.52, 2, 0.72, 0.43, 2.01, 0.73, -0.15, 2.02, 0.7, -0.2, 2.05, 0.63, 0.43, 2.08,
+  0.42, 0.53, 2.08, 0.64, -0.19, 2.12, 0.51, 0.43, 2.13, 0.14, 0.55, 2.14, 0.64, -0.02, 2.15, 0, 0.53, 2.17, 0.5, -0.19, 2.18,
+  0.3, 0.38, 2.19, 0.53, -0.01, 2.2, 0.38, -0.12, 2.22, 0.04, -0.17, 2.24, 0.23, 0.11, 2.24, 0.05, 0, 2.25,
+];
+const SKIN_FRONT_Z = -2.14, SKIN_REAR_Z = 2.25, SKIN_HALF_W = 0.86, SKIN_BOTTOM = -0.2, SKIN_TOP = 0.93;
+// [MỚI chân thật va chạm] Vùng hấp thụ xung lực (crumple zone). Lực đẩy theo độ lún d của vỏ vào vật cản:
+//   chất tải  F = Fp·s²/(1+s²) + ks·(d − ds)²₊ + cl·v·min(1, s),  s = d/d0   (mềm lúc đầu như cản xốp, rồi gần như phẳng
+//             như dầm hấp thụ bị bẹp, cứng dần khi sắp lún hết; cl·v: kết cấu cứng hơn khi bị ép nhanh);
+//   nhả tải   chỉ trả lại phần đàn hồi (rec = 15% độ lún) -> hệ số phục hồi ~0,1 như va chạm xe thật (gần như không nẩy);
+//   phần lún còn lại (xe thật bị bẹp vĩnh viễn, ở đây thân không biến dạng) được đẩy ra từ từ bằng lực nhỏ có giảm chấn
+//   (đủ thắng phanh/bánh xe, nhưng tốc độ đẩy ra chỉ vài cm/s), để thân hiển thị không nằm lại trong tường.
+// Mốc xe thật (tham khảo chung, chưa có số riêng của Vios): đâm tường cứng ~50–56 km/h, xung lực kéo dài ~0,08–0,1 s,
+// lún động ~0,5–0,7 m, trung bình ~20–25 g. Ở đây vùng lún ngắn hơn (tối đa 0,5 m ở mũi) vì thân xe hiển thị không bẹp,
+// nên cứng hơn xe thật khoảng 1,5 lần: 50 km/h -> xung ~75–90 ms, lún ~0,22 m. Các số là ƯỚC TÍNH.
+const CRUSH = {
+  coreFront: -1.50, coreRear: 1.70, coreHalfW: 0.70, coreBottom: -0.22, coreTop: 0.80, // lõi cứng (m, trục thân xe)
+  zones: {
+    front: { Fp: 250e3, d0: 0.12, ds: 0.45, ks: 1.5e7, cl: 10e3 }, // mũi: lún tới 0,64 m mới chạm lõi
+    rear: { Fp: 220e3, d0: 0.12, ds: 0.38, ks: 1.5e7, cl: 10e3 }, // đuôi: 0,55 m
+    side: { Fp: 180e3, d0: 0.05, ds: 0.10, ks: 3.0e7, cl: 8e3 }, // hông: 0,16 m
+    roof: { Fp: 120e3, d0: 0.04, ds: 0.08, ks: 3.0e7, cl: 6e3 },
+  },
+  rec: 0.11, // phần độ lún đàn hồi trả lại (tối đa) ...
+  unloadK: 6e6, // ...và độ cứng lúc nhả tải (N/m): phần đàn hồi chỉ vài cm -> nẩy lại ~0,07–0,1 vận tốc va (xe thật ~0,1)
+  capK: 2.5, // lực vùng hấp thụ tối đa = 2,5·Fp
+  pushK: 400e3, pushMax: 20e3, pushC: 60e3, // lực đẩy thân ra khỏi vật cản sau cú va (N/m, N, N·s/m)
+  relax: 0.5, relaxAge: 0.3, relaxV: 1.0, // "quên" vết lún 0,5 m/s khi xe nằm/tựa vào vật cản quá 0,3 s và lún/nhả chậm hơn 1 m/s
+  mu: 0.4, // ma sát tôn/nhựa với bê tông khi quẹt
+  impactMin: 0.6, // m/s: chạm nhẹ hơn thì không tính là cú va (chỉ cọ)
+};
+
 function clamp(v, a, b) {
   return Math.max(a, Math.min(b, v));
+}
+
+// [MỚI chân thật va chạm] Hình thân xe nén tạm thời theo độ lún vùng hấp thụ (chỉ phần đầu trước z = −1,05 m và đuôi sau +1,15 m,
+// khoang lái không đổi), để mũi/đuôi xe nhìn thấy dừng ở mặt tường thay vì xuyên vào. Hết lún (xe lùi ra) thì hình trở lại:
+// KHÔNG lưu hỏng hóc. Làm trong shader đỉnh (không sửa lưới), dùng chung cho mọi vật liệu ngoại thất.
+const SQUASH = { f0: -1.05, nose: SKIN_FRONT_Z, r0: 1.15, tail: SKIN_REAR_Z };
+function addCrushShader(mat, U) {
+  if (!mat || mat.userData.crushShader) return;
+  mat.userData.crushShader = true;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prev) prev.call(mat, shader, renderer);
+    Object.assign(shader.uniforms, U);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform mat4 uCrushBody;\nuniform mat4 uCrushBodyInv;\nuniform vec2 uCrush;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  if (uCrush.x + uCrush.y > 0.0) {
+    vec3 crB = (uCrushBodyInv * (modelMatrix * vec4(transformed, 1.0))).xyz;
+    float crDz = uCrush.x * clamp((${SQUASH.f0.toFixed(3)} - crB.z) / ${(SQUASH.f0 - SQUASH.nose).toFixed(3)}, 0.0, 1.0)
+               - uCrush.y * clamp((crB.z - ${SQUASH.r0.toFixed(3)}) / ${(SQUASH.tail - SQUASH.r0).toFixed(3)}, 0.0, 1.0);
+    transformed += inverse(mat3(modelMatrix)) * (mat3(uCrushBody) * vec3(0.0, 0.0, crDz));
+  }`);
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.customProgramCacheKey = () => (key ? key() : '') + '|vios-crush';
 }
 
 function sampleCurve(curve, x) {
@@ -346,13 +411,35 @@ export class ViosVehicle {
     const groundLocalY = 0.04 - restAtCom + 0.14 - this.C.wheelRadius; // ≈ -0.52
     const comLocal = {
       x: 0,
-      // [SỬA vòng kiểm tra 1] Rapier tính trọng tâm theo tâm hộp va chạm (hộp đặt cao hơn thân 0,22 m),
+      // [SỬA vòng kiểm tra 1] Rapier tính trọng tâm theo khung của khối va chạm (đặt cao hơn thân 0,22 m),
       // nên phải trừ 0,22 m. Trước đây trọng tâm thực tế nằm ở ~0,76 m thay vì 0,54 m → xe nghiêng quá nhiều.
+      // [SỬA chân thật va chạm] khối lõi mới vẫn đặt ở +0,22 m như hộp cũ: trọng tâm/khối lượng/quán tính giống hệt từng bit.
       y: groundLocalY + this.C.comHeight - 0.22,
       z: -this.C.wheelbase * 0.5 + (1 - this.C.frontWeight) * this.C.wheelbase,
     };
-    const colDesc = RAPIER.ColliderDesc.cuboid(0.83, 0.44, 2.08)
-      .setTranslation(0, 0.22, 0) // hộp va chạm cao hơn 0,22 m (trọng tâm phía trên đã trừ khoảng này)
+    // [SỬA chân thật va chạm] Hai lớp va chạm thay cho hộp cứng 1,66 × 0,88 × 4,16 m (thấp hơn thân thật 0,57 m, ngắn hơn 0,22 m):
+    //  - "vỏ" (skin): khối lồi ôm sát thân hiển thị (sai lệch < 1,5 cm, bỏ gương gập được), chỉ để dò chạm, KHÔNG cho Rapier đẩy;
+    //    lực đẩy do vùng hấp thụ xung lực tự tính trong stepCrush() theo độ lún + tốc độ lún, nên xe dừng trong ~0,07–0,09 s như xe thật
+    //    thay vì 1 bước vật lý (8 ms, 140–230 g);
+    //  - "lõi" (core): khối cứng Rapier nhỏ hơn vỏ đúng bằng chiều sâu vùng hấp thụ (mũi 0,50 m, đuôi 0,45 m, hông 0,16 m, mui 0,13 m):
+    //    chỉ chạm khi vùng hấp thụ đã lún hết (đâm rất mạnh), và giữ xe không bao giờ xuyên qua tường.
+    //  Đáy vỏ/lõi cao như hộp cũ (0,30 m trên mặt đường) để gờ, vỉa, mặt đường vẫn chỉ chạm qua bánh xe như trước.
+    const half = SKIN_HALF_PTS;
+    const skinPts = [];
+    for (let i = 0; i < half.length; i += 3) {
+      skinPts.push(half[i], half[i + 1], half[i + 2]);
+      if (half[i] > 0.01) skinPts.push(-half[i], half[i + 1], half[i + 2]);
+    }
+    const CR = CRUSH;
+    // lõi = vỏ co lại: đoạn đầu/đuôi xe (ngoài ±1,0 m) nén theo chiều dọc, bề ngang và chiều cao co đều
+    const coreMapZ = (z) => (z < -1.0 ? -1.0 + (z + 1.0) * (CR.coreFront + 1.0) / (SKIN_FRONT_Z + 1.0)
+      : z > 1.0 ? 1.0 + (z - 1.0) * (CR.coreRear - 1.0) / (SKIN_REAR_Z - 1.0) : z);
+    const corePts = [];
+    for (let i = 0; i < skinPts.length; i += 3) {
+      corePts.push(skinPts[i] * CR.coreHalfW / SKIN_HALF_W, CR.coreBottom + (skinPts[i + 1] - SKIN_BOTTOM) * (CR.coreTop - CR.coreBottom) / (SKIN_TOP - SKIN_BOTTOM) - 0.22, coreMapZ(skinPts[i + 2]));
+    }
+    const colDesc = RAPIER.ColliderDesc.convexHull(new Float32Array(corePts))
+      .setTranslation(0, 0.22, 0) // điểm lõi đã trừ 0,22 ở trên
       .setMassProperties(
         this.C.mass,
         comLocal,
@@ -360,8 +447,23 @@ export class ViosVehicle {
         { x: 0, y: 0, z: 0, w: 1 }
       )
       .setFriction(0.35)
-      .setRestitution(0.08);
+      .setRestitution(0.05);
     this.chassisCollider = world.createCollider(colDesc, this.body);
+    const skinDesc = RAPIER.ColliderDesc.convexHull(new Float32Array(skinPts))
+      .setDensity(0)
+      .setContactSkin(0.35) // dò trước 0,35 m (xe 120 km/h đi 0,28 m mỗi bước) để lực bắt đầu đúng lúc vỏ chạm, không trễ 1–2 bước
+      .setSolverGroups(0); // không nhóm giải lực nào: Rapier vẫn tính điểm chạm nhưng không đẩy
+    this.skinCollider = world.createCollider(skinDesc, this.body);
+    this.crushCfg = CRUSH;
+    this.crushPairs = new Map(); // mỗi vật đang chạm vỏ: độ lún lớn nhất, lực lớn nhất (vòng trễ biến dạng)
+    this.crashSeq = 0; // [MỚI va chạm] tăng 1 mỗi cú va (âm thanh, rung tay cầm, camera đọc)
+    this.lastCrash = null;
+    this.scrapeLevel = 0; // 0..1 độ mạnh tiếng cọ/quẹt dọc vật cản
+    this.scrapeSpeed = 0;
+    this.crushDepth = 0; // độ lún sâu nhất hiện tại (m) và vùng (front/rear/side/roof), cho hình thân xe nén tạm
+    this.crushZone = null;
+    this.visCrushF = 0; this.visCrushR = 0; // độ nén hình mũi/đuôi xe (m)
+    this.crushU = { uCrushBody: { value: new THREE.Matrix4() }, uCrushBodyInv: { value: new THREE.Matrix4() }, uCrush: { value: new THREE.Vector2() } };
 
     // 4 Raycast Suspension Wheels (in carGroup local coords: -X Left, +X Right, +Y Up, -Z Forward, +Z Rear)
     const mountY = 0.04;
@@ -610,6 +712,10 @@ export class ViosVehicle {
       // [MỚI] Kính cửa sổ và kính đèn không chặn nắng: nắng chiếu qua kính vào khoang lái như xe thật
       // (trước đây kính đổ bóng như tấm tôn nên khoang lái chỉ còn ánh sáng trời đều đều, trông bệt và sáng trắng).
       if (obj.name === 'Vios_Glass' || obj.name === 'Vios_LightGlass') obj.castShadow = false;
+      // [MỚI chân thật va chạm] ngoại thất nén hình tạm thời khi đâm (khoang lái, vô lăng, bánh, gương trong không đổi)
+      if (obj.name && !/Interior|Steering|Wheel|Mirror|DashCluster/.test(obj.name)) {
+        for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) addCrushShader(m, this.crushU);
+      }
 
       // [MỚI] Khoang lái bị mui, cột, cửa che bớt ánh sáng trời: giảm phần ánh sáng gián tiếp (trời, môi trường)
       // trên nội thất còn ~40%. Nắng chiếu thẳng qua kính vẫn sáng đủ. Cột A màu be hết bị trắng bệch.
@@ -716,6 +822,13 @@ export class ViosVehicle {
     this.headSpotR = mkHeadSpot(+0.62);
   }
 
+  // [MỚI chân thật va chạm] cho bài thử: hàm đổi z (trục thân xe) của một điểm thân hiển thị theo độ nén hiện tại, null nếu không nén
+  visualCrush() {
+    const f = this.visCrushF || 0, r = this.visCrushR || 0;
+    if (!(f + r > 0)) return null;
+    return (_x, _y, z) => z + f * clamp((SQUASH.f0 - z) / (SQUASH.f0 - SQUASH.nose), 0, 1) - r * clamp((z - SQUASH.r0) / (SQUASH.tail - SQUASH.r0), 0, 1);
+  }
+
   teleport(x, y, z, yawDeg = 0) {
     this.teleportSeq = (this.teleportSeq || 0) + 1; // [MỚI rung] tay cầm bỏ qua cú "va chạm" giả khi dịch chuyển xe
     const yawRad = THREE.MathUtils.degToRad(yawDeg);
@@ -751,6 +864,10 @@ export class ViosVehicle {
       w.lastFy = 0;
     }
     this.steerCompliance = 0; // [MỚI]
+    // [MỚI chân thật va chạm] xoá trạng thái va chạm; bỏ qua điểm chạm cũ của bước Rapier trước (ở chỗ cũ)
+    if (this.crushPairs) this.crushPairs.clear();
+    this.scrapeLevel = 0; this.crushDepth = 0; this.crushZone = null; this.visCrushF = 0; this.visCrushR = 0;
+    this._crSkip = 2;
     this.prevLinVel = null;
     this.rackAngle = 0;
     this.speedMS = 0;
@@ -1621,7 +1738,142 @@ export class ViosVehicle {
       this.body.addForce({ x: dragVec.x, y: dragVec.y, z: dragVec.z }, true);
     }
 
+    this.stepCrush(dt); // [MỚI chân thật va chạm]
     this.syncVisuals(dt);
+  }
+
+  // [MỚI chân thật va chạm] Lực vùng hấp thụ xung lực + sự kiện va chạm (xem CRUSH ở đầu file).
+  // Điểm chạm lấy từ Rapier (vỏ chỉ dò chạm, dò trước 0,35 m).
+  // Mọi mảnh tam giác của cùng một vật gộp làm một chỗ chạm (đi dọc lan can không thành nhiều cú va).
+  stepCrush(dt) {
+    const skin = this.skinCollider, world = this.world;
+    if (!skin || typeof world.contactPairsWith !== 'function') return;
+    if (this._crSkip > 0) { this._crSkip--; return; }
+    const CR = this.crushCfg;
+    const r = this.body.rotation();
+    const q = this._crQ || (this._crQ = new THREE.Quaternion());
+    q.set(r.x, r.y, r.z, r.w);
+    const qi = (this._crQi || (this._crQi = new THREE.Quaternion())).copy(q).invert();
+    const tr = this.body.translation();
+    const com = this.body.worldCom();
+    const lv = this.body.linvel(), av = this.body.angvel();
+    const V = this._crV || (this._crV = { n: new THREE.Vector3(), p: new THREE.Vector3(), w: new THREE.Vector3(), v: new THREE.Vector3(), sn: new THREE.Vector3(), sp: new THREE.Vector3(), lp: new THREE.Vector3(), vt: new THREE.Vector3() });
+    const velAt = (p, out) => {
+      const rx = p.x - com.x, ry = p.y - com.y, rz = p.z - com.z;
+      return out.set(lv.x + av.y * rz - av.z * ry, lv.y + av.z * rx - av.x * rz, lv.z + av.x * ry - av.y * rx);
+    };
+    const seen = this._crSeen || (this._crSeen = new Set());
+    seen.clear();
+    let scrape = 0, scrapeV = 0, deep = 0, deepZone = null, deepPt = null, deepN = null, ev = null, visF = 0, visR = 0;
+    const mass = this.C.mass;
+    world.contactPairsWith(skin, (other) => {
+      if (!other || other.isSensor()) return;
+      // gộp mọi mảnh chạm của vật này
+      let sw = 0, dMax = 0;
+      V.sn.set(0, 0, 0); V.sp.set(0, 0, 0);
+      world.contactPair(skin, other, (man, flipped) => {
+        const nc = man.numContacts();
+        if (!nc) return;
+        const ln = flipped ? man.localNormal2() : man.localNormal1(); // pháp tuyến ra ngoài vỏ (trục thân xe)
+        V.n.set(-ln.x, -ln.y, -ln.z).applyQuaternion(q); // hướng vật cản đẩy xe
+        for (let i = 0; i < nc; i++) {
+          const lp = flipped ? man.localContactPoint2(i) : man.localContactPoint1(i);
+          V.p.set(lp.x, lp.y, lp.z).applyQuaternion(q).add(tr);
+          // Rapier bản này cập nhật điểm chạm sau khi dời vật (đúng vị trí hiện tại); cộng quãng lún trong bước sắp tới (v·dt)
+          // để lực tính theo vị trí cuối bước (bán ẩn) -> ổn định, không để xe lún sâu thêm cả bước mới có lực
+          const vc = -velAt(V.p, V.v).dot(V.n); // tốc độ lún vào (+)
+          const d = -man.contactDist(i) + vc * dt;
+          if (!(d > 0)) continue;
+          sw += d;
+          V.sn.addScaledVector(V.n, d);
+          V.sp.addScaledVector(V.p, d);
+          if (d > dMax) dMax = d;
+        }
+      });
+      if (!(sw > 0) || V.sn.lengthSq() < 1e-12) return;
+      const h = other.handle;
+      seen.add(h);
+      const n = V.sn.normalize();
+      const p = V.sp.multiplyScalar(1 / sw);
+      const v = velAt(p, V.v);
+      const vc = -v.dot(n);
+      const d = Math.min(dMax, 0.8);
+      // vùng của thân xe theo điểm chạm (trục thân xe)
+      const lp = V.lp.copy(p).sub(tr).applyQuaternion(qi);
+      const zone = lp.z < -1.2 ? 'front' : lp.z > 1.2 ? 'rear' : lp.y > 0.6 ? 'roof' : 'side';
+      const Z = CR.zones[zone];
+      let st = this.crushPairs.get(h);
+      // tách ra quá 0,1 s thì coi là lần chạm mới; nẩy tách ngắn hơn (xe lắc khi nằm/tựa) vẫn nhớ vết lún
+      if (st && this.stepCount - st.seen > 12) st = null;
+      const isNew = !st;
+      if (!st) { st = { dmax: 0, Fmax: 0, age: 0, seen: 0 }; this.crushPairs.set(h, st); }
+      st.age += dt;
+      st.seen = this.stepCount;
+      let F;
+      const s = d / Z.d0;
+      if (d >= st.dmax && vc > 0) {
+        // chất tải: kết cấu bẹp thêm (chỉ khi còn đang lún vào)
+        F = Z.Fp * s * s / (1 + s * s) + Z.ks * Math.max(0, d - Z.ds) ** 2 + Z.cl * vc * Math.min(1, s);
+        F = Math.min(F, CR.capK * Z.Fp); // lún hết vùng hấp thụ thì lõi cứng (Rapier) chịu phần còn lại
+        st.dmax = d; st.Fmax = F;
+      } else {
+        // nhả tải: chỉ phần đàn hồi trả lại; phần bẹp còn lại đẩy ra chậm (giảm chấn chống bật ra)
+        if (d > st.dmax) st.dmax = d;
+        else if (st.age > CR.relaxAge && Math.abs(vc) < CR.relaxV) st.dmax = Math.max(d, st.dmax - CR.relax * dt); // nằm/tựa yên lâu: vết lún cũ "quên" dần -> đỡ bằng phần đàn hồi, không rung rinh
+        const recL = Math.max(1e-4, Math.min(CR.rec * st.dmax, st.Fmax / CR.unloadK));
+        const dp = st.dmax - recL;
+        let el = 0;
+        if (d > dp) {
+          const u = Math.min(1, (d - dp) / recL);
+          // tính ẩn: phần đàn hồi rất cứng, nếu đẩy cả bước với lực lớn nhất thì xe bật ra mạnh hơn năng lượng đàn hồi thật
+          const kEl = 1.5 * st.Fmax * Math.sqrt(u) / recL;
+          el = st.Fmax * u ** 1.5 / (1 + kEl * dt * dt / (0.5 * mass));
+        }
+        const pu = Math.max(0, Math.min(CR.pushMax, CR.pushK * d) + CR.pushC * Math.min(0, vc));
+        F = Math.max(el, pu);
+      }
+      const nLoc = V.w.copy(n).applyQuaternion(qi);
+      if (d > deep) { deep = d; deepZone = zone; deepPt = lp.clone(); deepN = nLoc.clone(); }
+      // độ nén hình thân xe tạm thời (mũi/đuôi) = độ lún ở cuối bước này (hình vẽ sau bước vật lý) quy về chiều dọc xe (+1,5 cm sai số vỏ)
+      if (zone === 'front' || zone === 'rear') {
+        const vis = Math.min(0.7, (d + 0.015) / Math.max(0.5, Math.abs(nLoc.z)));
+        if (zone === 'front') visF = Math.max(visF, vis); else visR = Math.max(visR, vis);
+      }
+      const vt = V.vt.copy(v).addScaledVector(n, vc); // phần vận tốc tiếp tuyến (v − (v·n)n, vc = −v·n)
+      const vtl = vt.length();
+      if (isNew && vc >= CR.impactMin && (!ev || vc > ev.speed)) {
+        ev = { speed: vc, tang: vtl, zone, x: lp.x, y: lp.y, z: lp.z, energy: 0.5 * mass * vc * vc };
+      }
+      if (!Number.isFinite(F) || F <= 0) return;
+      // ma sát quẹt dọc vật cản
+      const ft = vtl > 1e-4 ? (CR.mu * F) / (vtl + 0.08) : 0; // gần như ma sát khô (trượt rất chậm vẫn bị giữ)
+      this.body.addForceAtPoint(
+        { x: n.x * F - vt.x * ft, y: n.y * F - vt.y * ft, z: n.z * F - vt.z * ft },
+        { x: p.x, y: p.y, z: p.z },
+        true
+      );
+      if (vtl > 0.3) scrape += (Math.min(F, 40e3) / 20e3) * clamp((vtl - 0.3) / 5, 0, 1);
+      scrapeV = Math.max(scrapeV, vtl);
+    });
+    for (const [h, st] of this.crushPairs) if (!seen.has(h) && this.stepCount - st.seen > 12) this.crushPairs.delete(h);
+    this.scrapeLevel = clamp(scrape, 0, 1);
+    this.scrapeSpeed = scrapeV;
+    this.crushDepth = deep;
+    this.crushZone = deepZone;
+    this.visCrushF = visF;
+    this.visCrushR = visR;
+    this.crushPoint = deepPt;
+    this.crushNormal = deepN;
+    if (ev) {
+      // cú va mới: cú mạnh hơn trong vòng 0,15 s thay cú trước (không đếm hai lần một cú va)
+      const prev = this.lastCrash;
+      const recent = prev && this.stepCount - prev.step < 18;
+      if (!recent || ev.speed > prev.speed * 1.3) {
+        ev.step = this.stepCount;
+        this.lastCrash = ev;
+        this.crashSeq++;
+      }
+    }
   }
 
   // [SỬA chân thật] Mô-men lên vô lăng từ SAT (ước tính, giả lập đơn giản):
@@ -1669,6 +1921,13 @@ export class ViosVehicle {
     const r = this.body.rotation();
     this.carGroup.position.set(t.x, t.y, t.z);
     this.carGroup.quaternion.set(r.x, r.y, r.z, r.w);
+    // [MỚI chân thật va chạm] cập nhật ma trận thân xe + độ nén cho shader nén hình tạm thời
+    if (this.crushU) {
+      const U = this.crushU;
+      U.uCrush.value.set(this.visCrushF || 0, this.visCrushR || 0);
+      U.uCrushBody.value.compose(this.carGroup.position, this.carGroup.quaternion, this.carGroup.scale);
+      U.uCrushBodyInv.value.copy(U.uCrushBody.value).invert();
+    }
 
     for (const w of this.wheels) {
       const suspExt = w.rest - Math.min(w.comp, w.rest - 0.10);

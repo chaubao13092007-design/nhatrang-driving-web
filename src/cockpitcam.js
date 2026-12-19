@@ -41,6 +41,8 @@ export class CockpitHead {
       fovFromKmh: 45,
       fovToKmh: 110,
       fovTau: 0.6,
+      shakeMax: 0.007, // [MỚI chân thật va chạm] m, rung khung xe tối đa khi va
+      shakeTau: 0.05, // s
     }, opts);
     this.off = new THREE.Vector3(); // độ dịch mắt theo trục thân xe (x phải, y lên, z về sau), mét
     this._vel = new THREE.Vector3();
@@ -54,6 +56,7 @@ export class CockpitHead {
     this._target = new THREE.Vector3();
     this._compQ = new THREE.Quaternion();
     this._euler = new THREE.Euler(0, 0, 0, 'ZXY');
+    this._shake = new THREE.Vector3(); // [MỚI chân thật va chạm] rung ngắn của thân xe khi va
     this.reset();
   }
 
@@ -67,12 +70,24 @@ export class CockpitHead {
     this.nod = 0; // rad, gật đầu theo độ dịch
     this._pitchBase = null;
     this.fovAdd = this.fovAdd || 0;
+    this._shake.set(0, 0, 0);
+    this._shakeT = 1e9;
+    this._shakeA = 0;
   }
 
   /** Gọi sau mỗi car.step (bước cố định). Không gọi khi tạm dừng -> đầu đứng yên. */
   step(dt, car) {
     const P = this.P;
-    if (car.teleportSeq !== this._seq) { this._seq = car.teleportSeq; this.reset(); }
+    if (car.teleportSeq !== this._seq) { this._seq = car.teleportSeq; this.reset(); this._crashSeq = car.crashSeq; }
+    // [MỚI chân thật va chạm] bỏ phần rung của bước trước khỏi lò xo đầu, rung tính lại ở cuối bước
+    this.off.sub(this._shake);
+    if (car.crashSeq !== this._crashSeq) {
+      this._crashSeq = car.crashSeq;
+      const v = car.lastCrash ? car.lastCrash.speed || 0 : 0; // m/s
+      // biên độ rung khung xe ước tính: ~2 mm khi chạm 10 km/h, tối đa 7 mm từ ~45 km/h; tắt dần trong ~0,15 s
+      const a = Math.min(P.shakeMax, v * 0.0006);
+      if (a > this._shakeA * Math.exp(-this._shakeT / P.shakeTau)) { this._shakeA = a; this._shakeT = 0; }
+    }
     const lv = car.body.linvel();
     const r = car.body.rotation();
     this._q.set(r.x, r.y, r.z, r.w);
@@ -117,6 +132,14 @@ export class CockpitHead {
     const hm = Math.hypot(this.off.x, this.off.z);
     if (hm > P.maxHoriz) { this.off.x *= P.maxHoriz / hm; this.off.z *= P.maxHoriz / hm; this._vel.x *= 0.5; this._vel.z *= 0.5; }
     if (Math.abs(this.off.y) > P.maxVert) { this.off.y = Math.sign(this.off.y) * P.maxVert; this._vel.y *= 0.5; }
+    // rung khung xe sau cú va: dao động ~19 Hz đứng, ~13 Hz ngang, tắt dần
+    this._shakeT += dt;
+    const sa = this._shakeA * Math.exp(-this._shakeT / P.shakeTau);
+    if (sa > 1e-5) {
+      const w = 2 * Math.PI * this._shakeT;
+      this._shake.set(sa * 0.6 * Math.sin(13 * w + 1.3), sa * Math.sin(19 * w), sa * 0.4 * Math.sin(16 * w + 0.7));
+    } else this._shake.set(0, 0, 0);
+    this.off.add(this._shake);
 
     // độ nghiêng thân xe so với phương ngang thật
     const right = this._tmp.set(1, 0, 0).applyQuaternion(this._q);
