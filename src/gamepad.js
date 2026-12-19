@@ -647,35 +647,110 @@ export class RobloxGamepadController {
     return this.lookYaw;
   }
 
-  // [SỬA tay cầm] Rung tay cầm:
-  //  - ABS: rung đập ~12 lần/giây (như bàn đạp phanh rung khi ABS làm việc), không phải rung đều
-  //  - đề máy: rung lạch cạch; máy nổ: một cú rung mạnh ngắn
-  //  - vào số: một cái giật nhẹ; máy ì (vòng tua quá thấp): rung nặng
-  //  - tay cầm có rung ở cò (Xbox): cò trái rung khi ABS, cò phải rung khi bánh trước quay trượt
-  //  - [vòng 2] cua sát giới hạn bám: motor nhẹ rung theo độ trượt ngang của lốp trước (thiếu lái) và lốp sau (thừa lái)
+  // [SỬA tay cầm, viết lại vòng rung] Rung tay cầm:
+  //  - ABS: rung đập ~12 lần/giây (như bàn đạp phanh rung khi ABS làm việc); tay cầm có rung cò thì rung mạnh ở cò trái
+  //  - đề máy: rung đều ~9 nhịp/giây; máy nổ: một cú rung mạnh ngắn; tắt máy: rùng nhẹ ngắn
+  //  - vào số (cả số tự động): một cái giật nhẹ; máy ì: rung nặng; vòng tua cao: rè rất nhẹ, chạm giới hạn vòng tua: đập
+  //  - cò phải rung khi bánh trước quay trượt; cua sát giới hạn bám: rung nhẹ từ ~90% giới hạn
+  //  - mặt đường: gờ, ổ gà, vạch rung, đường xấu -> rè nhẹ theo độ giật của bánh; cú dằn mạnh -> một cú "thịch";
+  //    bánh trái thiên motor trái, bánh phải thiên motor phải. Đường phẳng thì im.
+  //  - va chạm: cả hai motor rung mạnh 0,15–0,3 s theo độ mạnh của cú va
+  //  - game tạm dừng (mở bảng hướng dẫn): tắt rung
   updateHaptics(gp, dt, car) {
     const act = gp.vibrationActuator;
-    if (!act || typeof act.playEffect !== 'function') return;
+    if (!act || typeof act.playEffect !== 'function') {
+      // [MỚI rung] trình duyệt / tay cầm không cho rung (vd. Firefox): báo một lần
+      if (!this._noRumbleWarned) {
+        this._noRumbleWarned = true;
+        this.actions.say?.('Tay cầm sẽ không rung trên trình duyệt này. Rung cần Chrome, Edge hoặc Safari.');
+      }
+      return;
+    }
+    const send = (strong, weak, lt, rt, dur) => {
+      try {
+        if (Array.isArray(act.effects) && act.effects.includes('trigger-rumble')) {
+          act.playEffect('trigger-rumble', { duration: dur, strongMagnitude: strong, weakMagnitude: weak, leftTrigger: lt, rightTrigger: rt });
+        } else {
+          act.playEffect('dual-rumble', { duration: dur, strongMagnitude: strong, weakMagnitude: weak });
+        }
+      } catch (_) {
+        // Ignore browser autoplay/focus haptic restrictions
+      }
+    };
+
+    // [MỚI rung] game tạm dừng (vật lý không chạy bước nào): tắt rung một lần rồi im
+    const sc = car.stepCount || 0;
+    if (this._hStep === undefined) this._hStep = sc;
+    if (sc === this._hStep) this._hFrozenT = (this._hFrozenT || 0) + dt; else this._hFrozenT = 0;
+    this._hStep = sc;
+    if (this._hFrozenT > 0.1) {
+      if (!this._hSilenced) {
+        this._hSilenced = true;
+        try { if (typeof act.reset === 'function') act.reset(); else send(0, 0, 0, 0, 20); } catch (_) {}
+      }
+      this._hPrevVel = null;
+      return;
+    }
+    this._hSilenced = false;
 
     // sự kiện (luôn theo dõi, kể cả giữa hai nhịp rung)
-    const gearKey = car.transmission === 'Manual' ? car.gear : car.selector;
+    // [SỬA rung] theo số thật đang vào (số tự động cũng có cái giật nhẹ khi hộp số chuyển số)
+    const gearKey = car.gear;
     if (this._hGear === undefined) this._hGear = gearKey;
-    if (gearKey !== this._hGear) { this._hGear = gearKey; this._hGearT = 0.07; }
+    if (gearKey !== this._hGear) { this._hGear = gearKey; this._hGearT = car.transmission === 'Manual' ? 0.07 : 0.06; }
     if (this._hEngine === undefined) this._hEngine = car.engineOn;
+    if (this._hStall === undefined) this._hStall = car.stallSeq || 0;
+    const stalledNow = (car.stallSeq || 0) !== this._hStall;
     if (car.engineOn && !this._hEngine) this._hCatchT = 0.16;
+    if (!car.engineOn && this._hEngine && !stalledNow) this._hOffT = 0.25; // [MỚI rung] tắt máy: rùng nhẹ
     this._hEngine = car.engineOn;
     // [MỚI tay cầm vòng 4] chết máy: một cú rung mạnh ~0,2 s
-    if (this._hStall === undefined) this._hStall = car.stallSeq || 0;
-    if ((car.stallSeq || 0) !== this._hStall) { this._hStall = car.stallSeq || 0; this._hStallT = 0.2; }
-    this._hStallT = Math.max(0, (this._hStallT || 0) - dt);
-    this._hGrindT = Math.max(0, (this._hGrindT || 0) - dt);
-    this._hGearT = Math.max(0, (this._hGearT || 0) - dt);
-    this._hCatchT = Math.max(0, (this._hCatchT || 0) - dt);
+    if (stalledNow) { this._hStall = car.stallSeq || 0; this._hStallT = 0.2; }
+    for (const k of ['_hStallT', '_hGrindT', '_hGearT', '_hCatchT', '_hOffT', '_hThudT', '_hCrashT']) this[k] = Math.max(0, (this[k] || 0) - dt);
+    this._hCrankT = car.cranking && !car.engineOn ? (this._hCrankT || 0) + dt : 0;
+
+    // [MỚI rung] mặt đường: lấy độ giật mạnh nhất của từng bánh (vật lý ghi lại) và cú chạm cao su chặn
+    const vMS = Math.abs(car.speedMS || 0);
+    let roadL = 0, roadR = 0, hitL = false, hitR = false;
+    for (const w of car.wheels || []) {
+      const pk = w.cgPeak || 0; w.cgPeak = 0;
+      const hit = !!w.bumpHit; w.bumpHit = false;
+      if (w.isLeft) { roadL = Math.max(roadL, pk); hitL = hitL || hit; } else { roadR = Math.max(roadR, pk); hitR = hitR || hit; }
+    }
+    if (vMS > 1) {
+      this._hRoadL = Math.max(this._hRoadL || 0, roadL);
+      this._hRoadR = Math.max(this._hRoadR || 0, roadR);
+      const pkMax = Math.max(roadL, roadR);
+      if (pkMax > 2.5 || hitL || hitR) {
+        const mag = clamp(0.5 + (pkMax - 2.5) * 0.2, 0.5, 0.9);
+        if (this._hThudT <= 0 || mag > (this._hThudMag || 0)) {
+          this._hThudT = clamp(0.08 + (mag - 0.5) * 0.17, 0.08, 0.15);
+          this._hThudMag = mag;
+          this._hThudSide = (hitL || roadL >= roadR) ? (hitR || roadR >= roadL ? 0 : -1) : 1;
+        }
+      }
+    }
+    // [MỚI rung] va chạm: vận tốc thân xe đổi > 1 m/s trong một khung (gờ giảm tốc chỉ ~0,1)
+    const lv = car.body?.linvel?.();
+    const tp = car.teleportSeq || 0;
+    if (lv) {
+      if (this._hPrevVel && this._hTp === tp) {
+        const dv = Math.hypot(lv.x - this._hPrevVel.x, lv.y - this._hPrevVel.y, lv.z - this._hPrevVel.z);
+        if (dv > 1) {
+          const sev = clamp((dv - 1) / 9, 0, 1);
+          const mag = 0.6 + sev * 0.4;
+          if (mag >= (this._hCrashT > 0 ? this._hCrashMag : 0)) { this._hCrashMag = mag; this._hCrashT = 0.15 + sev * 0.15; }
+        }
+      }
+      this._hPrevVel = { x: lv.x, y: lv.y, z: lv.z };
+      this._hTp = tp;
+    }
 
     this._hapticTimer += dt;
     if (this._hapticTimer < 0.04) return;
     this._hapticTimer = Math.min(this._hapticTimer - 0.04, 0.04); // nhịp đều 40 ms -> ABS đập 12,5 lần/giây
     this._absPhase = !this._absPhase;
+    const hasTrig = Array.isArray(act.effects) && act.effects.includes('trigger-rumble');
 
     const lug = car.engineOn && car.rpm < 680 ? clamp((680 - car.rpm) / 260, 0, 1) * 0.45 : 0;
     // [MỚI tay cầm vòng 4] máy ì: số cao, vòng tua dưới ~1300 mà đạp ga trên 40% -> rung nặng, đập chậm
@@ -684,37 +759,59 @@ export class RobloxGamepadController {
       ? clamp((1300 - car.rpm) / 400, 0.3, 1) * (this._absPhase ? 0.5 : 0.3) : 0;
     const stallP = this._hStallT > 0 ? 0.85 : 0;
     const grindP = this._hGrindT > 0 ? 0.3 : 0;
-    const crank = car.cranking && !car.engineOn ? 0.3 + Math.random() * 0.2 : 0;
+    // [SỬA rung] đề máy: nhịp đều ~9 lần/giây như máy đề quay, không còn rung ngẫu nhiên
+    const crankOn = this._hCrankT > 0 && Math.sin(2 * Math.PI * 9 * this._hCrankT) >= 0;
+    const crank = this._hCrankT > 0 ? (crankOn ? 0.45 : 0.12) : 0;
     const catchP = this._hCatchT > 0 ? 0.75 : 0;
-    const absPulse = car.absActive ? (this._absPhase ? 0.7 : 0) : 0;
+    const offP = this._hOffT > 0 ? (this._absPhase ? 0.4 : 0.15) : 0;
+    // [SỬA rung] ABS: tay cầm có rung cò -> cò trái rung mạnh, motor lớn chỉ nhẹ; không có -> như cũ
+    const absOn = car.absActive && this._absPhase;
+    const absPulse = car.absActive ? (absOn ? (hasTrig ? 0.25 : 0.7) : 0) : 0;
     const bite = (car.clutchSlip || 0) * 0.35;
-    const gearP = this._hGearT > 0 ? 0.4 : 0;
+    const gearP = this._hGearT > 0 ? (car.transmission === 'Manual' ? 0.4 : 0.25) : 0;
     const slip = car.tireSlip > 0.45 ? (car.tireSlip - 0.45) * 0.5 : 0;
-    // [MỚI tay cầm vòng 2] cua tới giới hạn bám: lốp trước quá điểm bám (thiếu lái) -> rung nhẹ rè rè tăng dần;
+    // [SỬA rung] cua tới giới hạn bám: lốp trước tới ~90% giới hạn là bắt đầu rè nhẹ (0,15), tăng dần khi quá;
     // đuôi xe trượt (thừa lái) -> rung mạnh hơn, đập theo nhịp để phân biệt được.
-    const under = clamp(((car.frontSlipLat || 0) - 0.85) / 0.45, 0, 1);
+    const fl = car.frontSlipLat || 0;
+    const under = fl >= 0.9 ? 0.15 + clamp((fl - 0.9) / 0.4, 0, 1) * 0.35 : 0;
     const over = clamp(((car.rearSlipLat || 0) - 0.8) / 0.5, 0, 1);
-    const corner = car.absActive ? 0 : under * 0.32 + over * (this._absPhase ? 0.55 : 0.3);
-    // [SỬA tay cầm vòng 3] cò phải chỉ rung khi bánh trước (bánh kéo) quay trượt theo chiều chạy, không rung khi cua trượt ngang
+    const corner = car.absActive ? 0 : under + over * (this._absPhase ? 0.55 : 0.3);
+    // [SỬA tay cầm vòng 3] cò phải chỉ rung khi bánh trước (bánh kéo) quay trượt theo chiều chạy
     const fLong = car.frontSlipLong || 0;
     const spin = car.throttle > 0.2 && car.brakePedal < 0.05 && fLong > 1.5 ? clamp((fLong - 1.5) * 0.25, 0, 0.8) : 0;
+    // [MỚI rung] vòng tua cao: rè rất nhẹ trên ~5000 v/p; chạm giới hạn vòng tua thì đập
+    const redline = car.C?.redlineRPM ?? 6300;
+    let revs = 0;
+    if (car.engineOn && car.rpm > 5000) {
+      revs = car.rpm >= redline - 60 ? (this._absPhase ? 0.15 : 0.03) : 0.04 + clamp((car.rpm - 5000) / (redline - 5000), 0, 1) * 0.1;
+    }
+    // [MỚI rung] mặt đường: rè nhẹ theo độ giật (0,3–2 m/s), bánh trái -> motor trái (lớn), bánh phải -> motor phải (nhỏ)
+    const tex = (v) => clamp((v - 0.3) / 1.7, 0, 1) * 0.35;
+    const tL = tex(this._hRoadL || 0), tR = tex(this._hRoadR || 0);
+    this._hRoadL = 0; this._hRoadR = 0;
+    let roadStrong = tL * 0.8 + tR * 0.3, roadWeak = tR * 0.8 + tL * 0.3;
+    if (this._hThudT > 0) {
+      const m = this._hThudMag || 0.5, side = this._hThudSide || 0;
+      roadStrong = Math.max(roadStrong, m * (side > 0 ? 0.6 : 1));
+      roadWeak = Math.max(roadWeak, m * (side < 0 ? 0.6 : 1));
+    }
+    const crash = this._hCrashT > 0 ? this._hCrashMag || 0.6 : 0;
 
-    const strong = clamp(lug + lugLoad + crank + catchP + absPulse + stallP, 0, 0.9);
-    const weak = clamp(bite + slip + gearP + crank * 0.6 + corner + grindP, 0, 0.8);
-    const hasTrig = Array.isArray(act.effects) && act.effects.includes('trigger-rumble');
-    const lt = hasTrig ? absPulse : 0;
+    const strong = Math.max(clamp(lug + lugLoad + crank + catchP + absPulse + stallP + offP + roadStrong, 0, 0.9), crash);
+    const weak = Math.max(clamp(bite + slip + gearP + crank * 0.6 + corner + grindP + revs + roadWeak, 0, 0.8), crash);
+    const lt = hasTrig ? (absOn ? 0.95 : 0) : 0;
     const rt = hasTrig ? spin : 0;
 
-    if (strong > 0.04 || weak > 0.04 || lt > 0.04 || rt > 0.04) {
-      try {
-        if (hasTrig) {
-          act.playEffect('trigger-rumble', { duration: 50, strongMagnitude: strong, weakMagnitude: weak, leftTrigger: lt, rightTrigger: rt });
-        } else {
-          act.playEffect('dual-rumble', { duration: 50, strongMagnitude: strong, weakMagnitude: weak });
-        }
-      } catch (_) {
-        // Ignore browser autoplay/focus haptic restrictions
-      }
+    // [SỬA rung] mỗi lệnh rung kéo dài 100 ms (đủ phủ khung hình 30 khung/giây, không hở); lệnh sau thay lệnh trước.
+    // Khi vừa hết rung (hoặc nhịp tắt của ABS / giới hạn vòng tua) thì gửi một lệnh rung 0 để dừng ngay.
+    const active = strong > 0.04 || weak > 0.04 || lt > 0.04 || rt > 0.04;
+    if (active) {
+      send(strong, weak, lt, rt, 100);
+      this._hSending = true;
+    } else if (this._hSending) {
+      send(0, 0, 0, 0, 40);
+      this._hSending = false;
     }
   }
+
 }

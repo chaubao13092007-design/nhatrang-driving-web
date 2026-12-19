@@ -582,6 +582,7 @@ export class ViosVehicle {
   }
 
   teleport(x, y, z, yawDeg = 0) {
+    this.teleportSeq = (this.teleportSeq || 0) + 1; // [MỚI rung] tay cầm bỏ qua cú "va chạm" giả khi dịch chuyển xe
     const yawRad = THREE.MathUtils.degToRad(yawDeg);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawRad);
     this.body.resetForces(true);
@@ -824,6 +825,7 @@ export class ViosVehicle {
   //  - ABS từng bánh nhả/đạp ~10 lần mỗi giây, nghỉ dưới ~6 km/h
   //  - lực mặt đường đẩy theo pháp tuyến mặt đường -> xe số N trên đường bằng đứng yên, không tự trôi
   step(dt, controls) {
+    this.stepCount = (this.stepCount || 0) + 1; // [MỚI rung] tay cầm biết game đang chạy hay tạm dừng
     // IMPORTANT: Clear persistent Rapier force/torque accumulators from previous step!
     this.body.resetForces(true);
     this.body.resetTorques(true);
@@ -981,6 +983,7 @@ export class ViosVehicle {
       w.cgLast = cgUse;
       w.cgNow = cgUse;
       w.cgRate = cgRate;
+      w.cgPeak = Math.max(w.cgPeak || 0, Math.abs(cgRate)); // [MỚI rung] mặt đường giật mạnh nhất từ lần tay cầm đọc trước
       // camber: thân xe nghiêng khi cua làm bánh ngoài nghiêng dương -> mất bám (như Roblox)
       const camberDeg = (w.front ? C.staticCamberFront : C.staticCamberRear)
         + (w.front ? C.camberGainFront : C.camberGainRear) * (w.hub - w.staticComp);
@@ -1007,6 +1010,7 @@ export class ViosVehicle {
       let f = comp * w.springK + fDamp + ar;
       const ex = comp - (w.staticComp + (w.front ? C.bumpStopJounce : C.bumpStopJounceRear));
       if (ex > 0) {
+        if (vel > 0.3) w.bumpHit = true; // [MỚI rung] chạm cao su chặn (cú dằn mạnh)
         const bs = C.bumpStopLinear * ex + C.bumpStopK * ex * ex;
         f += (vel < 0 ? bs * C.bumpStopReturn : bs) + digressive(Math.max(0, vel), C.bumpStopDamper, 0.35, 0.35);
       }
