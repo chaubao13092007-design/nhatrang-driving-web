@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261219b';
-import { OpenWorldMap } from './world.js?v=20261219b';
-import { RealMirrorSystem } from './mirrors.js?v=20261219b';
-import { DashCluster } from './cluster.js?v=20261219b';
-import { VehicleAudio } from './audio.js?v=20261219b';
-import { VehicleHUD } from './hud.js?v=20261219b';
-import { RobloxGamepadController } from './gamepad.js?v=20261219b';
+import { ViosVehicle } from './physics.js?v=20261219c';
+import { OpenWorldMap } from './world.js?v=20261219c';
+import { RealMirrorSystem } from './mirrors.js?v=20261219c';
+import { DashCluster } from './cluster.js?v=20261219c';
+import { VehicleAudio } from './audio.js?v=20261219c';
+import { VehicleHUD } from './hud.js?v=20261219c';
+import { RobloxGamepadController } from './gamepad.js?v=20261219c';
 
 const TELEPORTS = {
   nhatrang: { x: -34.5, y: 0.65, z: 36.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú & Tháp Trầm Hương (Nha Trang)' },
