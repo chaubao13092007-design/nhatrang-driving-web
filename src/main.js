@@ -11,6 +11,7 @@ import { VehicleHUD } from './hud.js?v=20261220perf2';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
 import { PostFX } from './postfx.js?v=20261220opt1';
+import { PlayerCharacter } from './character.js?v=20261220char1';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
@@ -78,6 +79,10 @@ async function boot() {
     map.prepareAt(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.z); // [HIỆU NĂNG] nạp va chạm quanh điểm xuất phát trước khi đặt xe
     car.teleport(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
 
+    // [MỚI] Nhân vật 3D đi bộ quanh thành phố (GLB dựng từ Blender, 18 xương + Idle/Walk/Run/Jump)
+    const player = new PlayerCharacter({ RAPIER, world, scene, car, map });
+    await player.load(map.loader).catch((e) => console.warn('Character load error:', e));
+
     // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
     // Mắt người lái trong toạ độ mô hình xe = vị trí camera khoang lái bên dưới (-0.34, 1.19, -0.08) đổi trục.
     const mirrors = new RealMirrorSystem(renderer, scene, car, { eyeModel: new THREE.Vector3(0.34, 1.19, 0.08) });
@@ -126,7 +131,7 @@ async function boot() {
     // Expose debug handle for automated browser verification & quick inspection
     // [SỬA chân thật] Đầu người lái có lò xo-giảm chấn, bù nghiêng chân trời, FOV nới theo tốc độ (cockpitcam.js)
     const head = new CockpitHead();
-    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf };
+    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
@@ -251,8 +256,15 @@ async function boot() {
     let lookPitch = 0;
     let fovOffset = 0;
     let rmbDown = false;
+    let lmbDown = false;
+    let charOrbitDx = 0;
+    let charOrbitDy = 0;
+    let charJumpQueued = false;
+    let gpJumpPrev = false;
+    let gpEnterPrev = false;
     let cockpitTipShown = false;
 
+    const elBtnMode = document.getElementById('btn-mode');
     const elBtnCam = document.getElementById('btn-cam');
     const elBtnTrans = document.getElementById('btn-trans');
     const elBtnAutoClutch = document.getElementById('btn-autoclutch');
@@ -270,7 +282,45 @@ async function boot() {
     };
     updateCamButton();
 
+    const syncModeUi = () => {
+      document.body.classList.toggle('on-foot', player.active);
+      if (elBtnMode) {
+        elBtnMode.textContent = player.active ? '🚗 Lên xe (P)' : '🚶 Đi bộ (P)';
+        elBtnMode.classList.toggle('active', player.active);
+      }
+    };
+    const leaveOnFoot = (force = false) => {
+      const res = player.exitOnFoot({ force });
+      if (!res.ok) {
+        hud.showToast(res.msg, 3600);
+        return false;
+      }
+      kbThr = 0; kbBrk = 0; kbClu = 0;
+      syncModeUi();
+      snapChaseCam();
+      return true;
+    };
+    const toggleOnFoot = () => {
+      if (player.active) {
+        if (leaveOnFoot(false)) hud.showToast('Đã lên xe Toyota Vios');
+      } else {
+        const res = player.enterOnFoot();
+        if (!res.ok) {
+          hud.showToast(res.msg, 3200);
+          return;
+        }
+        syncModeUi();
+        hud.showToast('Đã xuống xe — WASD đi • Shift chạy • Space nhảy • Kéo chuột xoay • P lên xe', 4200);
+      }
+    };
+    syncModeUi();
+
     const toggleCam = () => {
+      if (player.active) {
+        player.firstPerson = !player.firstPerson;
+        hud.showToast(player.firstPerson ? 'Góc nhìn đi bộ: Thứ nhất' : 'Góc nhìn đi bộ: Thứ ba');
+        return;
+      }
       camMode = camMode === 'Cockpit' ? 'Chase' : 'Cockpit';
       mouseYaw = 0;
       mousePitch = 0;
@@ -323,6 +373,7 @@ async function boot() {
       chaseCamPos.copy(car.carGroup.position).add(new THREE.Vector3(0, 2.3, 6.5).applyQuaternion(car.carGroup.quaternion));
     };
     const teleportTo = (tp) => {
+      if (player.active) leaveOnFoot(true);
       map.prepareAt(tp.x, tp.z); // [HIỆU NĂNG] nạp ô đích (va chạm + lưới gần) trước khi đặt xe để xe không rơi
       car.teleport(tp.x, tp.y, tp.z, tp.yaw);
       rememberSafePose(tp.x, tp.y, tp.z, tp.yaw);
@@ -337,6 +388,11 @@ async function boot() {
     };
 
     const resetCarInPlace = () => {
+      if (player.active) {
+        leaveOnFoot(true);
+        hud.showToast('Đã quay về ghế lái Toyota Vios');
+        return;
+      }
       const p = car.carGroup.position;
       const anyGrounded = car.wheels.some((w) => w.grounded);
       const falling = car.body.linvel().y < -3;
@@ -443,6 +499,32 @@ async function boot() {
 
       if (code === 'F3') {
         perf.toggle(); // [HIỆU NĂNG] bảng hiệu năng (Chrome: F3 vốn là "tìm tiếp", đã chặn ở trên)
+      } else if (code === 'KeyP') {
+        toggleOnFoot();
+      } else if (code === 'Slash') {
+        e.preventDefault();
+        elHelpPanel?.classList.toggle('hidden');
+      } else if (code === 'Digit1') {
+        teleportTo(TELEPORTS.nhatrang);
+      } else if (code === 'Digit2') {
+        teleportTo(TELEPORTS.pass);
+      } else if (code === 'Digit3') {
+        teleportTo(TELEPORTS.dalat);
+      } else if (code === 'Digit4') {
+        teleportTo(TELEPORTS.hanoi);
+      } else if (code === 'Digit5') {
+        teleportTo(TELEPORTS.ga);
+      } else if (code === 'Digit6') {
+        teleportTo(TELEPORTS.haquang2);
+      } else if (player.active) {
+        if (code === 'Space') {
+          e.preventDefault();
+          charJumpQueued = true;
+        } else if (code === 'KeyV') {
+          toggleCam();
+        } else if (code === 'KeyR') {
+          resetCarInPlace();
+        }
       } else if (code === 'Space') {
         e.preventDefault();
         parkingBrakePress();
@@ -490,27 +572,12 @@ async function boot() {
       } else if (code === 'KeyN') {
         const forced = document.body.classList.toggle('hud-forced');
         if (camMode === 'Cockpit') hud.showToast(forced ? 'Đã hiện bảng đồng hồ phụ' : 'Đã ẩn bảng đồng hồ phụ (xem đồng hồ trên táp-lô)');
-      } else if (code === 'Slash') {
-        e.preventDefault();
-        elHelpPanel?.classList.toggle('hidden');
-      } else if (code === 'Digit1') {
-        teleportTo(TELEPORTS.nhatrang);
-      } else if (code === 'Digit2') {
-        teleportTo(TELEPORTS.pass);
-      } else if (code === 'Digit3') {
-        teleportTo(TELEPORTS.dalat);
-      } else if (code === 'Digit4') {
-        teleportTo(TELEPORTS.hanoi);
-      } else if (code === 'Digit5') {
-        teleportTo(TELEPORTS.ga);
-      } else if (code === 'Digit6') {
-        teleportTo(TELEPORTS.haquang2);
       }
     });
 
     window.addEventListener('keyup', (e) => {
       keys[e.code] = false;
-      if (e.code === 'Space') parkingBrakeRelease();
+      if (!player.active && e.code === 'Space') parkingBrakeRelease();
     });
 
     // [MỚI] Không rê chuột 4 giây thì thanh nút trên cùng mờ đi cho màn hình gọn như đang lái thật
@@ -524,16 +591,26 @@ async function boot() {
     window.addEventListener('mousedown', wakeUi);
     wakeUi();
 
-    // Mouse Free-Look (Right Mouse Button drag)
+    // Mouse Free-Look (Right-Mouse drag while driving; Left or Right drag while walking)
     renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+    renderer.domElement.addEventListener('mousedown', (e) => {
+      audio.init();
+      if (e.button === 0) lmbDown = true;
+    });
     window.addEventListener('mousedown', (e) => {
       audio.init();
       if (e.button === 2) rmbDown = true;
     });
     window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) lmbDown = false;
       if (e.button === 2) rmbDown = false;
     });
     window.addEventListener('mousemove', (e) => {
+      if (player.active && (lmbDown || rmbDown)) {
+        charOrbitDx += e.movementX * 0.0065;
+        charOrbitDy += e.movementY * 0.20;
+        return;
+      }
       if (!rmbDown) return;
       mouseYaw = THREE.MathUtils.clamp(mouseYaw - e.movementX * 0.28, -110, 110);
       mousePitch = THREE.MathUtils.clamp(mousePitch - e.movementY * 0.22, -35, 35);
@@ -549,6 +626,7 @@ async function boot() {
       });
     });
 
+    if (elBtnMode) elBtnMode.addEventListener('click', toggleOnFoot);
     if (elBtnCam) elBtnCam.addEventListener('click', toggleCam);
     if (elBtnTrans) elBtnTrans.addEventListener('click', toggleTrans);
     if (elBtnAutoClutch) elBtnAutoClutch.addEventListener('click', toggleAutoClutch);
@@ -598,21 +676,51 @@ async function boot() {
       const frameDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // Poll Roblox-identical Gamepad + Keyboard inputs
-      const gp = gamepad.poll(frameDt, car);
-      car.ctl = gp.connected ? 'pad' : 'kb';
-      if (gp.connected && elGpBadge && !elGpBadge.classList.contains('active')) {
-        elGpBadge.textContent = '🎮 Tay cầm: ĐÃ KẾT NỐI';
-        elGpBadge.classList.add('active');
+      // Poll Roblox-identical Gamepad + Keyboard inputs (isolated while on foot)
+      let gp = { connected: false, throttle: 0, brake: 0, brakeRaw: 0, clutch: 0, steer: 0, horn: false, ignitionHeld: false, targetLookYaw: null, flashHeld: false };
+      let charFwd = 0, charRight = 0, charSprint = false, charJump = charJumpQueued;
+      charJumpQueued = false;
+      if (player.active) {
+        charFwd = ((keys['KeyW'] || keys['ArrowUp']) ? 1 : 0) - ((keys['KeyS'] || keys['ArrowDown']) ? 1 : 0);
+        charRight = ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0) - ((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0);
+        charSprint = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+        const keyOrbit = ((keys['Comma'] ? -1 : 0) + (keys['Period'] ? 1 : 0)) * 2.0 * frameDt;
+        charOrbitDx += keyOrbit;
+        const rawPads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const rawGp = Array.from(rawPads).find((p) => p && p.connected);
+        if (rawGp) {
+          const dz = (v) => (Math.abs(v) < 0.12 ? 0 : v);
+          charRight += dz(rawGp.axes[0] || 0);
+          charFwd += -dz(rawGp.axes[1] || 0);
+          charOrbitDx += dz(rawGp.axes[2] || 0) * 2.5 * frameDt;
+          charOrbitDy += dz(rawGp.axes[3] || 0) * 95 * frameDt;
+          if (rawGp.buttons[4]?.pressed || rawGp.buttons[5]?.pressed) charSprint = true;
+          const jumpBtn = !!rawGp.buttons[0]?.pressed;
+          if (jumpBtn && !gpJumpPrev) charJump = true;
+          gpJumpPrev = jumpBtn;
+          const enterBtn = !!rawGp.buttons[1]?.pressed || !!rawGp.buttons[8]?.pressed;
+          if (enterBtn && !gpEnterPrev) toggleOnFoot();
+          gpEnterPrev = enterBtn;
+        } else {
+          gpJumpPrev = false;
+          gpEnterPrev = false;
+        }
+      } else {
+        gp = gamepad.poll(frameDt, car);
+        car.ctl = gp.connected ? 'pad' : 'kb';
+        if (gp.connected && elGpBadge && !elGpBadge.classList.contains('active')) {
+          elGpBadge.textContent = '🎮 Tay cầm: ĐÃ KẾT NỐI';
+          elGpBadge.classList.add('active');
+        }
       }
 
       // [SỬA vòng kiểm tra 1] Giữ W: ga lên hết trong ~0,4 s (nhả ra về 0 trong ~0,2 s).
       // [SỬA vòng kiểm tra 3, 4] Giữ S: phanh tăng 2 nấc: 0,2 s đầu chỉ tới 20% (chạm nhẹ S là rà phanh ~0,3 g), giữ tiếp thì
       // 0,15 s sau là phanh hết cỡ như xe có hỗ trợ phanh gấp (BA). Tay cầm vẫn phanh theo độ bóp cò. Nhả Shift: côn nhả nhanh tới điểm bắt đầu ăn, đi chậm qua đoạn ăn côn
       // rồi nhả hết (~0,9 s) - như người lái nhả côn đều chân, nên vào số 1 không ga xe vẫn bò, không chết máy.
-      const thrKey = (keys['KeyW'] || keys['ArrowUp']) ? 1 : 0;
-      const brkKey = (keys['KeyS'] || keys['ArrowDown']) ? 1 : 0;
-      const cluKey = (keys['ShiftLeft'] || keys['ShiftRight']) ? 1 : 0;
+      const thrKey = !player.active && (keys['KeyW'] || keys['ArrowUp']) ? 1 : 0;
+      const brkKey = !player.active && (keys['KeyS'] || keys['ArrowDown']) ? 1 : 0;
+      const cluKey = !player.active && (keys['ShiftLeft'] || keys['ShiftRight']) ? 1 : 0;
       kbThr = approach(kbThr, thrKey, frameDt / (thrKey > kbThr ? 0.4 : 0.2));
       if (brkKey > kbBrk) kbBrk = Math.min(1, kbBrk + frameDt * (kbBrk < 0.2 ? 0.2 / 0.2 : 0.8 / 0.15));
       else kbBrk = approach(kbBrk, brkKey, frameDt / 0.15);
@@ -624,7 +732,7 @@ async function boot() {
         const rate = kbClu > biteEnd ? 3.2 : kbClu > slowUntil ? 0.4 : 3.0;
         kbClu = Math.max(0, kbClu - rate * frameDt);
       }
-      const thr = Math.max(kbThr, gp.throttle);
+      const thr = player.active ? 0 : Math.max(kbThr, gp.throttle);
       // [MỚI vòng kiểm tra 5] Hỗ trợ phanh gấp (BA) cho tay cầm: bóp cò từ gần 0 lên quá 70% trong ≤0,15 s thì xe hiểu là
       // phanh gấp và phanh hết cỡ, tới khi nhả cò xuống dưới 30%. Bóp từ từ như phanh thường thì không bao giờ kích hoạt.
       // [SỬA tay cầm] Đo theo vị trí cò thật (trước khi uốn cong): bóp từ gần 0 lên ≥90% trong ≤0,08 s mới là phanh gấp.
@@ -635,12 +743,12 @@ async function boot() {
         padBAPeak = Math.max(padBAPeak, gp.brakeRaw);
         if (gp.brakeRaw < 0.8 * padBAPeak) padBA = false;
       }
-      const brk = Math.max(kbBrk, padBA ? 1 : gp.brake);
-      const clu = Math.max(kbClu, gp.clutch);
-      const kbSteer = ((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0) - ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0);
+      const brk = player.active ? 0 : Math.max(kbBrk, padBA ? 1 : gp.brake);
+      const clu = player.active ? 0 : Math.max(kbClu, gp.clutch);
+      const kbSteer = !player.active ? (((keys['KeyA'] || keys['ArrowLeft']) ? 1 : 0) - ((keys['KeyD'] || keys['ArrowRight']) ? 1 : 0)) : 0;
       const strCmd = Math.abs(gp.steer) > Math.abs(kbSteer) ? gp.steer : kbSteer;
-      const horn = !!keys['KeyG'] || gp.horn;
-      const ignitionHeld = !!keys['KeyI'] || gp.ignitionHeld;
+      const horn = !player.active && (!!keys['KeyG'] || gp.horn);
+      const ignitionHeld = !player.active && (!!keys['KeyI'] || gp.ignitionHeld);
 
       // Head look: Right-stick mirror detents (38/56 deg) + Rear Look (-172 deg) + Keyboard , / . + Right-Mouse drag
       if (!rmbDown) {
@@ -705,7 +813,19 @@ async function boot() {
       const carPos = car.carGroup.position;
       const carQuat = car.carGroup.quaternion;
 
-      if (camMode === 'Cockpit') {
+      if (player.active) {
+        player.step(frameDt, {
+          fwd: charFwd,
+          right: charRight,
+          sprint: charSprint,
+          jump: charJump,
+          orbitYawDelta: charOrbitDx,
+          orbitPitchDelta: charOrbitDy,
+          paused,
+        }, camera);
+        charOrbitDx = 0;
+        charOrbitDy = 0;
+      } else if (camMode === 'Cockpit') {
         const eyeLocal = new THREE.Vector3(-0.34, 1.19 - car.comHeightOffset, -0.08).add(head.off);
         const eyeWorld = eyeLocal.applyMatrix4(car.carGroup.matrixWorld);
         camera.position.copy(eyeWorld);
@@ -731,23 +851,24 @@ async function boot() {
       }
 
       // [SỬA chân thật] FOV = mặc định + phím [ ] + phần nới theo tốc độ (chỉ trong khoang lái)
-      const fovWant = (camMode === 'Cockpit' ? 60 + head.fovAdd : 62) + fovOffset;
+      const fovWant = player.active ? 60 : ((camMode === 'Cockpit' ? 60 + head.fovAdd : 62) + fovOffset);
       if (Math.abs(camera.fov - fovWant) > 0.01) { camera.fov = fovWant; camera.updateProjectionMatrix(); }
 
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(carQuat);
       const yawRad = Math.atan2(fwd.x, -fwd.z);
 
-      map.update(now / 1000, carPos, camera); // [SỬA chân thật] camera: vùng bóng lệch về phía đang nhìn
-      dash.update(frameDt);
+      const focusPos = player.active ? player.pos : carPos;
+      map.update(now / 1000, focusPos, camera); // [SỬA chân thật] camera: vùng bóng lệch về phía đang nhìn
+      if (!player.active) dash.update(frameDt);
       const tDraw0 = performance.now();
-      mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
+      if (!player.active) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
       postfx.updateSunGlare(map.sunDir, map.sunColor);
       postfx.render(frameDt);
       perf.frame(frameDt, physMs, nSteps, performance.now() - tDraw0);
       gfx.update(frameDt, paused);
 
-      audio.update(car, camMode === 'Cockpit'); // [SỬA chân thật] trong khoang lái nghe khác ngoài xe
-      hud.update(car, carPos, yawRad, steerMode);
+      audio.update(car, !player.active && camMode === 'Cockpit'); // [SỬA chân thật] trong khoang lái nghe khác ngoài xe
+      hud.update(car, focusPos, player.active ? -player.yaw : yawRad, steerMode);
     }
 
     requestAnimationFrame(animate);
