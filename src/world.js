@@ -15,7 +15,7 @@ import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20
 import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
 import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220audit1';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220th3';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220th4';
 import { buildNhaTrangStreetLife } from './street_life.js?v=20261220audit1';
 import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220audit1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
@@ -203,7 +203,7 @@ export class OpenWorldMap {
     if (this.skyLayers) this.skyLayers.applyPreset(mode, this.sunDir, this.sunColor);
 
     this.towerFloodlights.forEach((l) => {
-      l.intensity = isNight ? 28 : 0;
+      l.intensity = isNight ? 15 : 0;
     });
     this._isNight = isNight;
     if (this.city) this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
@@ -397,7 +397,7 @@ export class OpenWorldMap {
     onProgress(50, 'Đang dựng Tháp Trầm Hương...');
     const thLm = this.city.landmarks.tram_huong || { x: 0, z: 0 };
     const thX = thLm.x, thZ = thLm.z;
-    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb?v=20261220th2');
+    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb?v=20261220th4');
     const thRoot = thGltf.scene;
     thRoot.scale.setScalar(1.0);
     thRoot.position.set(thX, H_PLAZA, thZ);
@@ -418,19 +418,31 @@ export class OpenWorldMap {
       thZ,
       yPlaza: H_PLAZA,
     });
-    // Va chạm khớp bệ ngôi sao r ~ 12,6 m & thân Tháp Trầm Hương r ~ 7,8 m
+    // Va chạm chặt lõi thân tháp r = 7,4 m + 5 khối sóng cánh (giữ thông thoáng 5 lối cửa kính khi đi bộ!)
     this.world.createCollider(
-      this.RAPIER.ColliderDesc.cylinder(0.42, 12.6).setTranslation(thX, H_PLAZA + 0.36, thZ).setFriction(0.9)
+      this.RAPIER.ColliderDesc.cylinder(11.5, 7.4).setTranslation(thX, H_PLAZA + 11.5, thZ).setFriction(0.9)
     );
-    this.world.createCollider(
-      this.RAPIER.ColliderDesc.cylinder(11.5, 7.8).setTranslation(thX, H_PLAZA + 11.5, thZ).setFriction(0.9)
-    );
+    const wingOffRad = (26.0 * Math.PI) / 180.0;
+    for (let i = 0; i < 5; i++) {
+      const a = wingOffRad + (i / 5) * Math.PI * 2;
+      const wx = thX + Math.cos(a) * 9.4;
+      const wz = thZ + Math.sin(a) * 9.4;
+      const rb = this.world.createRigidBody(
+        this.RAPIER.RigidBodyDesc.fixed()
+          .setTranslation(wx, H_PLAZA + 1.6, wz)
+          .setRotation({ x: 0, y: Math.sin(-a * 0.5), z: 0, w: Math.cos(-a * 0.5) })
+      );
+      this.world.createCollider(
+        this.RAPIER.ColliderDesc.cuboid(2.4, 1.8, 2.3).setFriction(0.9),
+        rb
+      );
+    }
 
-    // 4 đèn pha kiến trúc chiếu tháp ban đêm
-    for (let a = 0; a < 4; a++) {
-      const ang = (a / 4) * Math.PI * 2 + Math.PI / 4;
-      const spot = new THREE.PointLight(0xffd28a, 0, 52, 1.4);
-      spot.position.set(thX + Math.cos(ang) * 11.5, 2.6, thZ + Math.sin(ang) * 11.5);
+    // 5 đèn pha kiến trúc đối xứng 5 cánh sen chiếu ấm dịu ban đêm
+    for (let i = 0; i < 5; i++) {
+      const ang = wingOffRad + (i / 5) * Math.PI * 2;
+      const spot = new THREE.PointLight(0xffd28a, 0, 38, 1.5);
+      spot.position.set(thX + Math.cos(ang) * 10.8, 1.6, thZ + Math.sin(ang) * 10.8);
       ntGroup.add(spot);
       this.towerFloodlights.push(spot);
     }
