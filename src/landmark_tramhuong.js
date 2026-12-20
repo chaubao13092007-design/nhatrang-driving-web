@@ -646,10 +646,11 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          totalEmissiveRadiance += vec3(1.0, 0.72, 0.28) * _litMask * _var * uThEmit * uThNight;`
+          // Thực tế ban đêm (YouTube night walk & Alamy 2024): bên trong kính hắt XANH DƯƠNG SÂU!
+          totalEmissiveRadiance += vec3(0.10, 0.44, 1.0) * _litMask * _var * uThEmit * uThNight;`
         );
     };
-    m.customProgramCacheKey = () => isPhysical ? 'ntTramHuongGlassPhysV4' : 'ntTramHuongGlassStdV4';
+    m.customProgramCacheKey = () => isPhysical ? 'ntTramHuongGlassPhysV5' : 'ntTramHuongGlassStdV5';
     return m;
   };
 
@@ -668,21 +669,25 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          float _up = uThNight * (0.028 + uGradStr * exp(-max(0.0, vThWPos.y - 0.5) * 0.115));
-          totalEmissiveRadiance += vec3(1.0, 0.78, 0.44) * _up;`
+          // Thực tế ban đêm: đèn hắt mặt ngoài màu TRẮNG LẠNH tinh khôi trên cánh sen & sóng đá!
+          float _up = uThNight * (0.04 + uGradStr * exp(-max(0.0, vThWPos.y - 0.5) * 0.11));
+          totalEmissiveRadiance += vec3(0.86, 0.93, 1.0) * _up;`
         );
     };
     m.customProgramCacheKey = () => cacheKey;
     return m;
   };
 
-  const matTowerWhite = makeGradientTowerStucco(0xf7f5f0, 0.46, 0.15, 'ntThStuccoWhiteV4');
-  const matTowerWave = makeGradientTowerStucco(0xf0e9da, 0.56, 0.18, 'ntThStuccoWaveV4');
+  const matTowerWhite = makeGradientTowerStucco(0xf7f5f0, 0.46, 0.18, 'ntThStuccoWhiteV5');
+  const matTowerWave = makeGradientTowerStucco(0xf0e9da, 0.56, 0.22, 'ntThStuccoWaveV5');
+  const matTowerSpandrel = trackMat(new THREE.MeshStandardMaterial({
+    color: 0xdad9d3, roughness: 0.56, metalness: 0.04,
+  }));
   const matTowerGold = trackMat(new THREE.MeshStandardMaterial({
-    color: 0xe3be74, roughness: 0.34, metalness: 0.42, emissive: 0xffc86b, emissiveIntensity: 0.0,
+    color: 0xe3be74, roughness: 0.34, metalness: 0.42, emissive: 0xffd28a, emissiveIntensity: 0.0,
   }));
   const matTowerMullion = trackMat(new THREE.MeshStandardMaterial({
-    color: 0x263546, roughness: 0.28, metalness: 0.66,
+    color: 0x1f2d3d, roughness: 0.28, metalness: 0.68,
   }));
   const matTowerPlinth = trackMat(new THREE.MeshStandardMaterial({
     color: 0xd0d5da, roughness: 0.72, metalness: 0.04,
@@ -690,8 +695,8 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   const matTowerSwallow = trackMat(new THREE.MeshStandardMaterial({
     color: 0xe8cf94, roughness: 0.38, metalness: 0.28, emissive: 0xffe4a8, emissiveIntensity: 0.0,
   }));
-  const matGlassCore = makeCobaltGlassMat(true, 0.34);
-  const matBudWin = makeCobaltGlassMat(false, 0.85);
+  const matGlassCore = makeCobaltGlassMat(true, 0.52);
+  const matBudWin = makeCobaltGlassMat(false, 1.15);
 
   // Gom unique oldMat vào Set trước khi dispose() để tránh double-dispose!
   if (thRoot) {
@@ -702,6 +707,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
       let next = oldMat;
       if (o.name.includes('GlassCore')) next = matGlassCore;
       else if (o.name.includes('BudWindows')) next = matBudWin;
+      else if (o.name.includes('Spandrels')) next = matTowerSpandrel;
       else if (o.name.includes('PetalGoldTrim')) next = matTowerGold;
       else if (o.name.includes('Petals') || o.name.includes('BudFrames') || o.name.includes('RoofParapet')) next = matTowerWhite;
       else if (o.name.includes('Waves')) next = matTowerWave;
@@ -962,6 +968,54 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   }
   const [westColX, westColZ] = toTh(-21.0, wMidZ);
   addFixedBox(westColX, yPlaza + 1.4, westColZ, 1.15, 1.4, (wCount * wStep) * 0.5, thYaw);
+
+  // Bức tường bia tên "THÁP TRẦM HƯƠNG" gắn huy hiệu tròn vàng quay thẳng ra đường Trần Phú (theo ảnh du khách chụp gần!)
+  const thMonTex = trackTex(makeCanvasTex(1024, 340, (ctx, w, h) => {
+    ctx.fillStyle = '#ecebe6';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#9aa1a8';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    // Huy hiệu tròn biểu tượng búp sen Tháp Trầm Hương bên trái
+    const ecx = 165, ecy = h * 0.5;
+    ctx.fillStyle = '#0d4a84';
+    ctx.beginPath(); ctx.arc(ecx, ecy, 88, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#d4a644';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.fillStyle = '#f8f6f0';
+    ctx.beginPath();
+    ctx.moveTo(ecx, ecy - 58);
+    ctx.quadraticCurveTo(ecx + 32, ecy - 4, ecx + 22, ecy + 44);
+    ctx.lineTo(ecx - 22, ecy + 44);
+    ctx.quadraticCurveTo(ecx - 32, ecy - 4, ecx, ecy - 58);
+    ctx.closePath();
+    ctx.fill();
+    // Chữ nổi vàng kim "THÁP TRẦM HƯƠNG"
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#9e721e';
+    ctx.font = '900 72px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('THÁP TRẦM HƯƠNG', 284, h * 0.44);
+    ctx.fillStyle = '#475569';
+    ctx.font = '700 32px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('TRAM HUONG TOWER • NHA TRANG', 286, h * 0.69);
+  }));
+  const thMonMat = trackMat(new THREE.MeshStandardMaterial({
+    map: thMonTex, roughness: 0.42, metalness: 0.14,
+    emissive: 0xffffff, emissiveMap: thMonTex, emissiveIntensity: 0.0,
+  }));
+  const [tmX, tmZ] = toTh(-21.8, 18.8);
+  const tmMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(5.6, 1.85, 0.42),
+    [matLightStone, matLightStone, matLightStone, matLightStone, thMonMat, thMonMat],
+  );
+  tmMesh.position.set(tmX, yPlaza + 0.96, tmZ);
+  tmMesh.rotation.y = thYaw - Math.PI * 0.5;
+  tmMesh.castShadow = true;
+  tmMesh.receiveShadow = true;
+  group.add(tmMesh);
+  addFixedBox(tmX, yPlaza + 0.95, tmZ, 0.35, 1.0, 2.9, thYaw);
 
   // Sàn gỗ tếch ghép ván thật chính giữa hai cổng vòm trắng
   const [dkX, dkZ] = toTh(0, 29.5);
@@ -1225,6 +1279,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
       matTowerSwallow.emissiveIntensity = 0.10 * k;
       matLampHead.emissiveIntensity = 2.0 * k;
       matLetter3D.emissiveIntensity = 0.03 + 0.36 * k;
+      thMonMat.emissiveIntensity = 0.34 * k;
       ledMat.emissiveIntensity = 0.18 + 0.85 * k;
       flagMat.emissiveIntensity = 0.24 * k;
       plazaNightGroup.visible = !!isNight;

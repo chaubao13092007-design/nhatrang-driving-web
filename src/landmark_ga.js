@@ -143,12 +143,12 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
     addBatched(parentObj, new THREE.BoxGeometry(w, h, d), x, y, z, mat, cast);
   };
 
-  // Vật liệu kiến trúc Pháp thuộc Ga Nha Trang
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xe7c162, roughness: 0.85 });
-  const dadoMat = new THREE.MeshStandardMaterial({ color: 0xc29b4a, roughness: 0.90 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf4ede0, roughness: 0.72 });
+  // Vật liệu kiến trúc Pháp thuộc Ga Nha Trang (theo ảnh thực tế du khách chụp: kem nhạt, chân tường đỏ gạch nung, cửa chớp xanh ngọc)
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xeee3c4, roughness: 0.85 });
+  const dadoMat = new THREE.MeshStandardMaterial({ color: 0xb25c42, roughness: 0.90 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf6f1e6, roughness: 0.72 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x993d27, roughness: 0.82, flatShading: true });
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0x244c42, roughness: 0.70 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x558470, roughness: 0.70 });
   const winMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.25, metalness: 0.35, emissive: 0xffc970, emissiveIntensity: 0 });
   const platMat = new THREE.MeshStandardMaterial({ color: 0xbcb8ae, roughness: 0.92 });
   const yellowLineMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.75 });
@@ -179,6 +179,61 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   });
   const clockTex = makeClockTex();
   const clockMat = new THREE.MeshStandardMaterial({ map: clockTex, roughness: 0.35, emissive: 0xfff3c4, emissiveMap: clockTex, emissiveIntensity: 0 });
+  const welcomeTex = makeSignTex({
+    text: 'KÍNH CHÀO QUÝ KHÁCH',
+    w: 768, h: 128,
+    bg: '#1e3a5f', border: '#e8c468', fg: '#f8df8c', fontPx: 54, radius: 8,
+  });
+  const welcomeMat = new THREE.MeshStandardMaterial({
+    map: welcomeTex, roughness: 0.4,
+    emissive: 0xf8df8c, emissiveMap: welcomeTex, emissiveIntensity: 0,
+  });
+  const monumentTex = makeSignTex({
+    text: 'GA NHA TRANG',
+    sub: 'KÍNH CHÀO QUÝ KHÁCH',
+    w: 1024, h: 320,
+    bg: '#374151', border: '#eab308', fg: '#fde047', subFg: '#fef08a', fontPx: 104, radius: 10,
+  });
+  const monumentSignMat = new THREE.MeshStandardMaterial({
+    map: monumentTex, roughness: 0.48, metalness: 0.18,
+    emissive: 0xfef08a, emissiveMap: monumentTex, emissiveIntensity: 0,
+  });
+  const graniteMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.68, metalness: 0.12 });
+  const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x2e6b35, roughness: 0.92 });
+  const fanlightTex = (() => {
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 128;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = '#f6f1e6';
+    ctx.beginPath();
+    ctx.arc(128, 128, 124, Math.PI, 0);
+    ctx.lineTo(128, 128);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#2c3e50';
+    ctx.beginPath();
+    ctx.arc(128, 128, 108, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#f6f1e6';
+    ctx.lineWidth = 8;
+    for (let i = 0; i <= 6; i++) {
+      const a = Math.PI + (i / 6) * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(128, 128);
+      ctx.lineTo(128 + Math.cos(a) * 116, 128 + Math.sin(a) * 116);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(128, 128, 48, Math.PI, 0);
+    ctx.stroke();
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const fanlightMat = new THREE.MeshStandardMaterial({ map: fanlightTex, roughness: 0.42, metalness: 0.12 });
 
   // --- 1. Thân nhà ga chính (dài ~106 m, sâu ~14 m) ---
   // Hai cánh trái/phải 1 tầng cao (8.4 m) + khối sảnh trung tâm 2 tầng uy nghi (12.6 m)
@@ -234,6 +289,13 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
       addBoxBatched(root, 2.5, 3.8, 0.32, px, 2.6, fz, Math.abs(i) <= 1 ? winMat : doorMat, false);
     }
   }
+  // Ô cửa vòm nan quạt trắng trên 3 cửa chính sảnh đón (-Z) + bảng "KÍNH CHÀO QUÝ KHÁCH"
+  for (let i = -1; i <= 1; i++) {
+    const px = i * 4.9;
+    addBatched(root, new THREE.CylinderGeometry(1.42, 1.42, 0.22, 18, 1, false, 0, Math.PI), px, 4.5, -7.96, trimMat, false, Math.PI / 2, Math.PI / 2, 0);
+    addBatched(root, new THREE.CircleGeometry(1.25, 18, 0, Math.PI), px, 4.5, -8.14, fanlightMat, false, 0, Math.PI, 0);
+  }
+  addBatched(root, new THREE.PlaneGeometry(5.6, 0.92), 0, 5.26, -8.18, welcomeMat, false, 0, Math.PI, 0);
 
   // Trán mái + Bảng hiệu chữ lớn "GA NHA TRANG" (mặt trước Thái Nguyên -Z và mặt sau sân ga +Z)
   addBoxBatched(root, 22.0, 3.2, 0.85, 0, 13.7, -7.8, wallMat);
@@ -248,13 +310,24 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   // Biển nhỏ "GA NHA TRANG" gắn trên mặt sau (hướng về sân ga/tàu)
   addBatched(root, new THREE.PlaneGeometry(14.0, 3.0), 0, 13.4, 8.05, mainSignMat, false);
 
-  // Biển tên cổng ngoài sát Thái Nguyên (đặt lệch gọn bên hông sân để không chắn chính diện cửa sảnh)
-  const pylonSign = { position: new THREE.Vector3(-14.5, 0, -15.5) };
-  addBoxBatched(pylonSign, 0.35, 3.8, 0.35, -3.2, 1.9, 0, trimMat);
-  addBoxBatched(pylonSign, 0.35, 3.8, 0.35, 3.2, 1.9, 0, trimMat);
-  addBoxBatched(pylonSign, 7.2, 1.7, 0.28, 0, 3.4, 0, trimMat);
-  addBatched(pylonSign, new THREE.PlaneGeometry(7.2, 1.7), 0, 3.4, -0.16, mainSignMat, false, 0, Math.PI, 0);
-  addBatched(pylonSign, new THREE.PlaneGeometry(7.2, 1.7), 0, 3.4, 0.16, mainSignMat, false);
+  // Biển đài đá hoa cương hình thang "GA NHA TRANG / KÍNH CHÀO QUÝ KHÁCH" trước cổng (bồn cây xanh bao quanh chân)
+  const mon = { position: new THREE.Vector3(-14.5, 0, -15.5) };
+  const trapShape = new THREE.Shape();
+  trapShape.moveTo(-3.6, 0);
+  trapShape.lineTo(3.6, 0);
+  trapShape.lineTo(2.95, 2.55);
+  trapShape.lineTo(-2.95, 2.55);
+  trapShape.closePath();
+  const trapGeo = new THREE.ExtrudeGeometry(trapShape, { depth: 0.62, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 1 });
+  trapGeo.translate(0, 0.55, -0.31);
+  addBatched(mon, trapGeo, 0, 0, 0, graniteMat, true);
+  addBoxBatched(mon, 7.6, 0.58, 1.05, 0, 0.29, 0, graniteMat, false);
+  // Bồn cây xanh cắt tỉa thấp bao quanh chân đài biển
+  addBoxBatched(mon, 8.6, 0.42, 2.1, 0, 0.21, 0, dadoMat, false);
+  addBoxBatched(mon, 8.1, 0.36, 1.65, 0, 0.54, 0, hedgeMat, true);
+  // Hai mặt biển chữ vàng "GA NHA TRANG / KÍNH CHÀO QUÝ KHÁCH"
+  addBatched(mon, new THREE.PlaneGeometry(5.6, 1.75), 0, 1.82, -0.38, monumentSignMat, false, 0, Math.PI, 0);
+  addBatched(mon, new THREE.PlaneGeometry(5.6, 1.75), 0, 1.82, 0.38, monumentSignMat, false);
 
   // --- 2. Sân ga có mái che + biển "NHA TRANG" (+Z cục bộ) ---
   addBoxBatched(root, 114, 0.42, 13.2, 0, 0.21, 14.9, platMat, false);
@@ -335,7 +408,7 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   };
   addLocalBoxCol(0, 6.0, 0, 108, 12.0, 14.5);      // thân nhà ga
   addLocalBoxCol(4, 2.0, 23.35, 82, 4.0, 3.0);     // đoàn tàu ĐSVN
-  addLocalBoxCol(-1, 2.0, -15.5, 7.2, 4.0, 0.5);   // biển cổng ngoài Thái Nguyên
+  addLocalBoxCol(-14.5, 1.6, -15.5, 8.6, 3.2, 2.1); // biển đài đá cổng ngoài Thái Nguyên
 
   return {
     root,
@@ -344,6 +417,8 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
       mainSignMat.emissiveIntensity = isNight ? 0.36 : 0;
       platSignMat.emissiveIntensity = isNight ? 0.25 : 0;
       clockMat.emissiveIntensity = isNight ? 0.35 : 0;
+      welcomeMat.emissiveIntensity = isNight ? 0.45 : 0;
+      monumentSignMat.emissiveIntensity = isNight ? 0.38 : 0;
       locoLampMat.emissiveIntensity = isNight ? 2.2 : 0;
       coachWinMat.emissiveIntensity = isNight ? 0.75 : 0;
     },

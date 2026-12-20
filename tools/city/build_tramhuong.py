@@ -339,8 +339,8 @@ def petal_outer_profile(t: float) -> tuple[float, float, float, float]:
     r = r_base + r_belly
     # Wider swelling shoulders framing Gothic pointed arches over the cobalt glass bays
     arch_swell = 1.0 + 0.24 * math.sin(math.pi * (t ** 0.85))
-    half_ang = math.radians(22.5 * ((1.0 - t) ** 0.62) * arch_swell + 1.8 * math.sin(math.pi * t) * (1.0 - t))
-    half_ang = max(math.radians(0.25), min(math.radians(31.5), half_ang))
+    half_ang = math.radians(22.5 * ((1.0 - t) ** 0.54) * arch_swell + 1.8 * math.sin(math.pi * t) * (1.0 - t))
+    half_ang = max(math.radians(0.85), min(math.radians(31.5), half_ang))
     thick = 0.78 * ((1.0 - t) ** 0.80) + 0.055
     return z, r, half_ang, thick
 
@@ -447,10 +447,11 @@ def build_petals_and_trim(col, mat_petal, mat_gold):
     return obj_petals, obj_gold
 
 
-def build_glass_core_and_mullions(col, mat_glass, mat_mullion, mat_deck):
-    """Recessed 5-bay deep sapphire-navy glazed curtain wall + slim dark mullions + hidden parapet."""
+def build_glass_core_and_mullions(col, mat_glass, mat_mullion, mat_deck, mat_spandrel):
+    """Recessed 5-bay deep sapphire-navy glazed curtain wall + pale concrete spandrels + slim dark mullions."""
     bm_gl = bmesh.new()
     bm_mu = bmesh.new()
+    bm_sp = bmesh.new()
     bm_dk = bmesh.new()
 
     n_seg = 50
@@ -464,12 +465,12 @@ def build_glass_core_and_mullions(col, mat_glass, mat_mullion, mat_deck):
             f.smooth = True
     bm_gl.faces.new(rings[-1]).smooth = False
 
-    # 4 slim dark-slate architectural horizontal floor rings (clean cyclic closure, zero arch apex poke!)
+    # 4 pale warm-grey concrete horizontal floor slab spandrels (matches Wikimedia Commons close-up!)
     floor_zs = [3.85, 7.25, 10.65, 14.05]
     for fz in floor_zs:
-        r = core_glass_radius(fz) + 0.045
+        r = core_glass_radius(fz) + 0.055
         pts = [polar_bl(r, 2.0 * math.pi * s / n_seg, fz) for s in range(n_seg)]
-        add_tube_along(bm_mu, pts, [0.070] * len(pts), [0.080] * len(pts), segs=5, cap_ends=False, closed=True)
+        add_tube_along(bm_sp, pts, [0.085] * len(pts), [0.14] * len(pts), segs=6, cap_ends=False, closed=True)
 
     # Hidden inner drum roof cap recessed completely behind the Gothic arch spandrels
     ret = bmesh.ops.create_cone(
@@ -507,10 +508,18 @@ def build_glass_core_and_mullions(col, mat_glass, mat_mullion, mat_deck):
             )
             bmesh.ops.create_cube(bm_mu, size=1.0, matrix=m_j)
 
+    # Thin vertical metallic lightning spire/rod at lotus bud apex (z = 29.55 -> 31.75 m, per Wikimedia close-up!)
+    bmesh.ops.create_cone(
+        bm_mu, cap_ends=True, cap_tris=False, segments=8,
+        radius1=0.045, radius2=0.015, depth=2.20,
+        matrix=Matrix.Translation((0.0, 0.0, 30.65)),
+    )
+
     obj_gl = finalize_obj("TT_GlassCore", bm_gl, mat_glass, col, edge_split_deg=55.0, uv_cyl_height=18.2, ang_tiles=5.0)
+    obj_sp = finalize_obj("TT_Spandrels", bm_sp, mat_spandrel, col, edge_split_deg=42.0, uv_cyl_height=18.2)
     obj_mu = finalize_obj("TT_Mullions", bm_mu, mat_mullion, col, edge_split_deg=38.0, uv_cyl_height=18.2)
     obj_dk = finalize_obj("TT_RoofParapet", bm_dk, mat_deck, col, edge_split_deg=38.0, uv_cyl_height=6.0)
-    return obj_gl, obj_mu, obj_dk
+    return obj_gl, obj_sp, obj_mu, obj_dk
 
 
 def build_base_waves(col, mat_wave):
@@ -658,14 +667,15 @@ def build_tram_huong():
     m_gold = make_mat("TT_GoldTrimMat", "#e2be76", roughness=0.38, metallic=0.36)
     m_wave = make_mat("TT_WaveMat", "#f2ecdf", roughness=0.56)
     m_glass = make_mat("TT_GlassMat", "#062b5c", roughness=0.06, metallic=0.45, alpha=0.96)
-    m_mullion = make_mat("TT_MullionMat", "#263546", roughness=0.28, metallic=0.66)
+    m_mullion = make_mat("TT_MullionMat", "#1f2d3d", roughness=0.28, metallic=0.68)
+    m_spandrel = make_mat("TT_SpandrelMat", "#dcdbd5", roughness=0.56)
     m_bud_win = make_mat("TT_BudWinMat", "#0a3b72", roughness=0.08, metallic=0.38)
     m_swallow = make_mat("TT_SwallowMat", "#e8cf94", roughness=0.38, metallic=0.28)
 
     objs = [
         build_plinth(col, m_plinth),
         *build_petals_and_trim(col, m_petal, m_gold),
-        *build_glass_core_and_mullions(col, m_glass, m_mullion, m_petal),
+        *build_glass_core_and_mullions(col, m_glass, m_mullion, m_petal, m_spandrel),
         build_base_waves(col, m_wave),
         *build_lotus_bud_crown(col, m_petal, m_bud_win),
         build_swallows(col, m_swallow),
@@ -723,9 +733,7 @@ def render_previews(preview_dir: str):
         cam_obj.rotation_euler = (Vector(target) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
 
     for fname, pos, target in (
-        ("th_v6_front.png", (0.0, -44.0, 13.0), (0.0, 0.0, 13.0)),
-        ("th_v6_aerial.png", (18.0, -36.0, 34.0), (0.0, 0.0, 12.0)),
-        ("th_v6_base.png", (14.0, -18.0, 5.2), (0.0, 0.0, 2.8)),
+        ("th_v7_front.png", (0.0, -44.0, 14.0), (0.0, 0.0, 14.0)),
     ):
         look_at(pos, target)
         scene.render.filepath = os.path.join(preview_dir, fname)
