@@ -9,16 +9,16 @@
 
 export const GFX_PRESETS = {
   Thap: {
-    label: 'Thấp', drawRadius: 600, propRadius: 300, parkTrees: false,
-    mirrorFar: 150, mirrorBudget: 2, mirrorScale: 0.7, mirrorSamples: 0, shadowSize: 1024, shadowRadius: 1.5, pixelRatioMax: 1, realGlass: false,
+    label: 'Thấp', drawRadius: 550, propRadius: 260, parkTrees: false,
+    mirrorFar: 130, mirrorBudget: 1, mirrorScale: 0.65, mirrorSamples: 0, shadowSize: 1024, shadowRadius: 1.5, pixelRatioMax: 1, realGlass: false,
   },
   Vua: {
-    label: 'Vừa', drawRadius: 1000, propRadius: 500, parkTrees: true,
-    mirrorFar: 220, mirrorBudget: 2, mirrorScale: 1, mirrorSamples: 4, shadowSize: 2048, shadowRadius: 1.5, pixelRatioMax: 1.5, realGlass: false,
+    label: 'Vừa', drawRadius: 750, propRadius: 380, parkTrees: true,
+    mirrorFar: 190, mirrorBudget: 2, mirrorScale: 0.85, mirrorSamples: 0, shadowSize: 1536, shadowRadius: 1.5, pixelRatioMax: 1.25, realGlass: false,
   },
   Cao: {
-    label: 'Cao', drawRadius: 1600, propRadius: 800, parkTrees: true,
-    mirrorFar: 400, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 4, shadowSize: 2048, shadowRadius: 2.2, pixelRatioMax: 2, realGlass: true,
+    label: 'Cao', drawRadius: 1300, propRadius: 650, parkTrees: true,
+    mirrorFar: 320, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 2, shadowSize: 2048, shadowRadius: 2.2, pixelRatioMax: 1.75, realGlass: true,
   },
 };
 const ORDER = ['Thap', 'Vua', 'Cao'];

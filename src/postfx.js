@@ -94,9 +94,10 @@ export class PostFX {
     const h = window.innerHeight;
     const pr = renderer.getPixelRatio();
 
+    // Tối ưu GPU: tắt MSAA 4× trên HalfFloat HDR render target (rất nặng băng thông trên laptop/iGPU)
     const rt = new THREE.WebGLRenderTarget(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)), {
       type: THREE.HalfFloatType,
-      samples: 4,
+      samples: 0,
     });
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(pr);
@@ -149,7 +150,11 @@ export class PostFX {
       gtaoSetSize(Math.max(1, Math.floor(sw * 0.6)), Math.max(1, Math.floor(sh * 0.6)));
     this.composer.addPass(this.gtao);
 
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.30, 0.58, 0.94);
+    // Bloom nửa độ phân giải: ánh sáng mềm tương đương nhưng nhẹ ~4× chi phí fill-rate
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))), 0.30, 0.58, 0.94);
+    const bloomSetSize = this.bloom.setSize.bind(this.bloom);
+    this.bloom.setSize = (sw, sh) =>
+      bloomSetSize(Math.max(1, Math.floor(sw * 0.5)), Math.max(1, Math.floor(sh * 0.5)));
     this.composer.addPass(this.bloom);
 
     this.grading = new ShaderPass(GradingShader);

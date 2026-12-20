@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261220steer2';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220west';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220west';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220opt1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220opt1';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf';
-import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220merge2';
+import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220opt1';
 import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261219aud';
 import { VehicleHUD } from './hud.js?v=20261220city';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
-import { PostFX } from './postfx.js?v=20261220merge2';
+import { PostFX } from './postfx.js?v=20261220opt1';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.

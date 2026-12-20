@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [MỚI mốc công trình] Ga Nha Trang (1936, 17 Thái Nguyên — OSM way 232457135).
 // Dựng theo kiến trúc Pháp thuộc đặc trưng: tường vàng kem, viền/cột trắng ngà, mái ngói đỏ nâu,
@@ -120,6 +121,28 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   root.rotation.y = yaw;
   parent.add(root);
 
+  // Gom các khối tĩnh theo vật liệu khi build xong (~160 draw call → ~16 draw call)
+  const batchMap = new Map();
+  const addBatched = (parentObj, geo, x, y, z, mat, cast = true, rx = 0, ry = 0, rz = 0) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g !== geo) geo.dispose();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(x + (parentObj === root ? 0 : parentObj.position.x), y + (parentObj === root ? 0 : parentObj.position.y), z + (parentObj === root ? 0 : parentObj.position.z)),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+      new THREE.Vector3(1, 1, 1),
+    );
+    g.applyMatrix4(m);
+    let b = batchMap.get(mat);
+    if (!b) batchMap.set(mat, (b = { geos: [], cast: false }));
+    b.geos.push(g);
+    if (cast) b.cast = true;
+  };
+  const addBoxBatched = (parentObj, w, h, d, x, y, z, mat, cast = true) => {
+    addBatched(parentObj, new THREE.BoxGeometry(w, h, d), x, y, z, mat, cast);
+  };
+
   // Vật liệu kiến trúc Pháp thuộc Ga Nha Trang
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xe7c162, roughness: 0.85 });
   const dadoMat = new THREE.MeshStandardMaterial({ color: 0xc29b4a, roughness: 0.90 });
@@ -158,136 +181,95 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
 
   // --- 1. Thân nhà ga chính (dài ~106 m, sâu ~14 m) ---
   // Hai cánh trái/phải 1 tầng cao (8.4 m) + khối sảnh trung tâm 2 tầng uy nghi (12.6 m)
-  addBox(root, 108, 0.35, 16.5, 0, 0.175, 0, dadoMat, false); // bậc nền
+  addBoxBatched(root, 108, 0.35, 16.5, 0, 0.175, 0, dadoMat, false); // bậc nền
   // Cánh đông & cánh tây
   for (const sx of [-1, 1]) {
     const wx = sx * 33;
-    addBox(root, 40, 7.6, 13.6, wx, 4.15, 0, wallMat);
-    addBox(root, 40.3, 1.35, 13.9, wx, 1.02, 0, dadoMat, false);
-    addBox(root, 40.9, 0.42, 14.5, wx, 8.05, 0, trimMat); // phào mái trắng
-    const r = new THREE.Mesh(hippedRoof(42.2, 16.0, 3.2, 0.72), roofMat);
-    r.position.set(wx, 8.2, 0);
-    r.castShadow = true; r.receiveShadow = true;
-    root.add(r);
+    addBoxBatched(root, 40, 7.6, 13.6, wx, 4.15, 0, wallMat);
+    addBoxBatched(root, 40.3, 1.35, 13.9, wx, 1.02, 0, dadoMat, false);
+    addBoxBatched(root, 40.9, 0.42, 14.5, wx, 8.05, 0, trimMat); // phào mái trắng
+    addBatched(root, hippedRoof(42.2, 16.0, 3.2, 0.72), wx, 8.2, 0, roofMat, true);
     // Đỉnh hồi phụ ở 2 đầu cánh (đầu hồi hơi nhô lên kiểu Pháp)
     const ex = sx * 49.5;
-    addBox(root, 9.2, 9.0, 15.2, ex, 4.85, 0, wallMat);
-    addBox(root, 9.8, 0.45, 15.8, ex, 9.45, 0, trimMat);
-    const re = new THREE.Mesh(hippedRoof(10.8, 16.8, 2.8, 0.35), roofMat);
-    re.position.set(ex, 9.65, 0);
-    re.castShadow = true; r.receiveShadow = true;
-    root.add(re);
+    addBoxBatched(root, 9.2, 9.0, 15.2, ex, 4.85, 0, wallMat);
+    addBoxBatched(root, 9.8, 0.45, 15.8, ex, 9.45, 0, trimMat);
+    addBatched(root, hippedRoof(10.8, 16.8, 2.8, 0.35), ex, 9.65, 0, roofMat, true);
 
     // Hàng cửa vòm + cột trụ giả (pilaster) trên CẢ mặt tiền (-Z) và mặt sân ga (+Z)
     for (const faceZ of [-6.86, 6.86]) {
       for (let i = -3; i <= 3; i++) {
         const px = wx + i * 5.1;
-        addBox(root, 0.55, 7.4, 0.32, px + 2.55, 4.1, faceZ, trimMat, false);
-        // khung cửa trắng + kính/cửa chớp xanh
-        addBox(root, 2.6, 3.6, 0.24, px, 4.0, faceZ, trimMat, false);
-        addBox(root, 2.0, 3.0, 0.30, px, 3.9, faceZ, i % 2 === 0 ? winMat : doorMat, false);
-        // mái hiên nhỏ che nắng trên cửa
-        addBox(root, 3.0, 0.22, 0.75, px, 5.95, faceZ + Math.sign(faceZ) * 0.25, trimMat, false);
+        addBoxBatched(root, 0.55, 7.4, 0.32, px + 2.55, 4.1, faceZ, trimMat, false);
+        addBoxBatched(root, 2.6, 3.6, 0.24, px, 4.0, faceZ, trimMat, false);
+        addBoxBatched(root, 2.0, 3.0, 0.30, px, 3.9, faceZ, i % 2 === 0 ? winMat : doorMat, false);
+        addBoxBatched(root, 3.0, 0.22, 0.75, px, 5.95, faceZ + Math.sign(faceZ) * 0.25, trimMat, false);
       }
     }
   }
 
   // Khối trung tâm 2 tầng (rộng 28 m, sâu 16 m, cao 12.2 m)
-  addBox(root, 28, 11.8, 15.8, 0, 6.25, 0, wallMat);
-  addBox(root, 28.4, 1.5, 16.2, 0, 1.1, 0, dadoMat, false);
-  addBox(root, 28.8, 0.45, 16.6, 0, 6.9, 0, trimMat); // gờ phân tầng
-  addBox(root, 29.2, 0.55, 17.0, 0, 12.25, 0, trimMat); // phào mái lớn
-  const mainRoof = new THREE.Mesh(hippedRoof(31.2, 18.8, 4.6, 0.52), roofMat);
-  mainRoof.position.set(0, 12.5, 0);
-  mainRoof.castShadow = true; mainRoof.receiveShadow = true;
-  root.add(mainRoof);
+  addBoxBatched(root, 28, 11.8, 15.8, 0, 6.25, 0, wallMat);
+  addBoxBatched(root, 28.4, 1.5, 16.2, 0, 1.1, 0, dadoMat, false);
+  addBoxBatched(root, 28.8, 0.45, 16.6, 0, 6.9, 0, trimMat); // gờ phân tầng
+  addBoxBatched(root, 29.2, 0.55, 17.0, 0, 12.25, 0, trimMat); // phào mái lớn
+  addBatched(root, hippedRoof(31.2, 18.8, 4.6, 0.52), 0, 12.5, 0, roofMat, true);
 
   // Sảnh đón có mái hiên phía đường Thái Nguyên (-Z) với 5 cột vòm trắng
-  addBox(root, 24.5, 0.45, 4.6, 0, 5.65, -9.8, trimMat);
-  addBox(root, 25.0, 0.25, 5.0, 0, 5.95, -9.8, roofMat);
-  addBox(root, 24.5, 0.28, 4.8, 0, 0.14, -9.8, platMat, false);
+  addBoxBatched(root, 24.5, 0.45, 4.6, 0, 5.65, -9.8, trimMat);
+  addBoxBatched(root, 25.0, 0.25, 5.0, 0, 5.95, -9.8, roofMat);
+  addBoxBatched(root, 24.5, 0.28, 4.8, 0, 0.14, -9.8, platMat, false);
   for (let i = -2; i <= 2; i++) {
-    addBox(root, 0.72, 5.5, 0.72, i * 5.6, 2.85, -11.75, trimMat);
-    addBox(root, 1.0, 0.55, 1.0, i * 5.6, 0.55, -11.75, dadoMat, false);
+    addBoxBatched(root, 0.72, 5.5, 0.72, i * 5.6, 2.85, -11.75, trimMat);
+    addBoxBatched(root, 1.0, 0.55, 1.0, i * 5.6, 0.55, -11.75, dadoMat, false);
   }
   // Cửa vòm tầng 2 khối trung tâm (mặt trước & sau)
   for (const fz of [-7.95, 7.95]) {
     for (let i = -2; i <= 2; i++) {
       const px = i * 4.9;
-      addBox(root, 2.9, 3.8, 0.24, px, 9.5, fz, trimMat, false);
-      addBox(root, 2.3, 3.2, 0.30, px, 9.45, fz, winMat, false);
-      addBox(root, 0.6, 5.0, 0.34, px + 2.45, 9.5, fz, trimMat, false);
-      // tầng trệt: cửa ra vào rộng
-      addBox(root, 3.2, 4.2, 0.26, px, 2.8, fz, trimMat, false);
-      addBox(root, 2.5, 3.8, 0.32, px, 2.6, fz, Math.abs(i) <= 1 ? winMat : doorMat, false);
+      addBoxBatched(root, 2.9, 3.8, 0.24, px, 9.5, fz, trimMat, false);
+      addBoxBatched(root, 2.3, 3.2, 0.30, px, 9.45, fz, winMat, false);
+      addBoxBatched(root, 0.6, 5.0, 0.34, px + 2.45, 9.5, fz, trimMat, false);
+      addBoxBatched(root, 3.2, 4.2, 0.26, px, 2.8, fz, trimMat, false);
+      addBoxBatched(root, 2.5, 3.8, 0.32, px, 2.6, fz, Math.abs(i) <= 1 ? winMat : doorMat, false);
     }
   }
 
   // Trán mái + Bảng hiệu chữ lớn "GA NHA TRANG" (mặt trước Thái Nguyên -Z và mặt sau sân ga +Z)
-  addBox(root, 22.0, 3.2, 0.85, 0, 13.7, -7.8, wallMat);
-  addBox(root, 22.6, 0.42, 1.15, 0, 15.45, -7.8, trimMat);
-  const signFront = new THREE.Mesh(new THREE.PlaneGeometry(18.6, 4.0), mainSignMat);
-  signFront.position.set(0, 13.55, -8.32);
-  signFront.rotation.y = Math.PI; // nhìn ra -Z (phía Thái Nguyên)
-  root.add(signFront);
+  addBoxBatched(root, 22.0, 3.2, 0.85, 0, 13.7, -7.8, wallMat);
+  addBoxBatched(root, 22.6, 0.42, 1.15, 0, 15.45, -7.8, trimMat);
+  addBatched(root, new THREE.PlaneGeometry(18.6, 4.0), 0, 13.55, -8.32, mainSignMat, false, 0, Math.PI, 0);
 
   // Đồng hồ cổ điển phía trên bảng hiệu mặt trước
-  const clockDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.28, 20), trimMat);
-  clockDisc.rotation.x = Math.PI / 2;
-  clockDisc.position.set(0, 16.55, -7.85);
-  root.add(clockDisc);
-  const clockFace = new THREE.Mesh(new THREE.CircleGeometry(1.02, 20), clockMat);
-  clockFace.position.set(0, 16.55, -8.02);
-  clockFace.rotation.y = Math.PI;
-  root.add(clockFace);
+  addBatched(root, new THREE.CylinderGeometry(1.15, 1.15, 0.28, 16), 0, 16.55, -7.85, trimMat, false, Math.PI / 2, 0, 0);
+  addBatched(root, new THREE.CircleGeometry(1.02, 16), 0, 16.55, -8.02, clockMat, false, 0, Math.PI, 0);
 
   // Biển nhỏ "GA NHA TRANG" gắn trên mặt sau (hướng về sân ga/tàu)
-  const signBack = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 3.0), mainSignMat);
-  signBack.position.set(0, 13.4, 8.05);
-  root.add(signBack);
+  addBatched(root, new THREE.PlaneGeometry(14.0, 3.0), 0, 13.4, 8.05, mainSignMat, false);
 
   // Biển tên cổng ngoài sát Thái Nguyên (nhìn ngang đường Thái Nguyên cũng đọc rõ!)
-  const pylonSign = new THREE.Group();
-  pylonSign.position.set(-18, 0, -16.5);
-  addBox(pylonSign, 0.35, 3.8, 0.35, -3.2, 1.9, 0, trimMat);
-  addBox(pylonSign, 0.35, 3.8, 0.35, 3.2, 1.9, 0, trimMat);
-  const pylonBoard = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.7, 0.28), mainSignMat);
-  pylonBoard.position.set(0, 3.4, 0);
-  // chỉ gắn texture lên 2 mặt trước/sau của bảng cổng
-  const pF = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.7), mainSignMat);
-  pF.position.set(0, 3.4, -0.16); pF.rotation.y = Math.PI;
-  const pB = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.7), mainSignMat);
-  pB.position.set(0, 3.4, 0.16);
-  pylonBoard.material = trimMat;
-  pylonSign.add(pylonBoard, pF, pB);
-  root.add(pylonSign);
+  const pylonSign = { position: new THREE.Vector3(-18, 0, -16.5) };
+  addBoxBatched(pylonSign, 0.35, 3.8, 0.35, -3.2, 1.9, 0, trimMat);
+  addBoxBatched(pylonSign, 0.35, 3.8, 0.35, 3.2, 1.9, 0, trimMat);
+  addBoxBatched(pylonSign, 7.2, 1.7, 0.28, 0, 3.4, 0, trimMat);
+  addBatched(pylonSign, new THREE.PlaneGeometry(7.2, 1.7), 0, 3.4, -0.16, mainSignMat, false, 0, Math.PI, 0);
+  addBatched(pylonSign, new THREE.PlaneGeometry(7.2, 1.7), 0, 3.4, 0.16, mainSignMat, false);
 
   // --- 2. Sân ga có mái che + biển "NHA TRANG" (+Z cục bộ) ---
-  addBox(root, 114, 0.42, 13.2, 0, 0.21, 14.9, platMat, false); // mặt sân ga (tới z = 21.5 m, cách tim ray 23.35 m -> 1.85 m)
-  addBox(root, 114, 0.04, 0.45, 0, 0.43, 21.1, yellowLineMat, false); // vạch an toàn vàng
-  // Mái che sân ga dài 96 m
-  addBox(root, 96, 0.22, 9.6, 0, 5.1, 15.8, canopyMat);
+  addBoxBatched(root, 114, 0.42, 13.2, 0, 0.21, 14.9, platMat, false);
+  addBoxBatched(root, 114, 0.04, 0.45, 0, 0.43, 21.1, yellowLineMat, false);
+  addBoxBatched(root, 96, 0.22, 9.6, 0, 5.1, 15.8, canopyMat);
   for (let x = -44; x <= 44; x += 11) {
     for (const zc of [12.0, 19.6]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 4.9, 6), ironMat);
-      col.position.set(x, 2.65, zc);
-      col.castShadow = true;
-      root.add(col);
+      addBatched(root, new THREE.CylinderGeometry(0.14, 0.17, 4.9, 6), x, 2.65, zc, ironMat, false);
     }
   }
   for (const bx of [-28, 0, 28]) {
-    const sf = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.38), platSignMat);
-    sf.position.set(bx, 4.35, 20.52);
-    const sb = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.38), platSignMat);
-    sb.position.set(bx, 4.35, 20.42); sb.rotation.y = Math.PI;
-    root.add(sf, sb);
+    addBatched(root, new THREE.PlaneGeometry(4.4, 1.38), bx, 4.35, 20.52, platSignMat, false);
+    addBatched(root, new THREE.PlaneGeometry(4.4, 1.38), bx, 4.35, 20.42, platSignMat, false, 0, Math.PI, 0);
   }
 
   // --- 3. Đoàn tàu ĐSVN đỗ trên ray số 1 (tim ray z = +23.35 m cục bộ, khổ 1000 mm) ---
-  const train = new THREE.Group();
-  train.name = 'DSVN_Train';
-  train.position.set(4, 0.02 - yGround, 23.35);
-  root.add(train);
+  const train = { position: new THREE.Vector3(4, 0.02 - yGround, 23.35) };
   const locoRed = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.25 });
   const locoBlue = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.42, metalness: 0.25 });
   const coachWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45, metalness: 0.18 });
@@ -298,39 +280,43 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
 
   // Đầu máy D19E ("Đổi Mới"): dài 15.2 m, rộng 2.8 m, cao 3.8 m
   const lx = -34;
-  addBox(train, 15.2, 1.55, 2.82, lx, 1.65, 0, locoRed);
-  addBox(train, 15.0, 1.45, 2.76, lx, 3.05, 0, locoBlue);
-  addBox(train, 15.26, 0.22, 2.86, lx, 2.38, 0, stripeGold, false);
-  addBox(train, 14.6, 0.35, 2.4, lx, 3.92, 0, bogieMat, false);
-  addBox(train, 14.6, 0.72, 2.2, lx, 0.62, 0, bogieMat);
-  // Kính chắn gió đầu máy & đèn pha trước
+  addBoxBatched(train, 15.2, 1.55, 2.82, lx, 1.65, 0, locoRed);
+  addBoxBatched(train, 15.0, 1.45, 2.76, lx, 3.05, 0, locoBlue);
+  addBoxBatched(train, 15.26, 0.22, 2.86, lx, 2.38, 0, stripeGold, false);
+  addBoxBatched(train, 14.6, 0.35, 2.4, lx, 3.92, 0, bogieMat, false);
+  addBoxBatched(train, 14.6, 0.72, 2.2, lx, 0.62, 0, bogieMat);
   for (const dir of [-1, 1]) {
-    addBox(train, 0.14, 0.72, 2.1, lx + dir * 7.56, 3.0, 0, coachWinMat, false);
-    const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.14, 10), locoLampMat);
-    hl.rotation.z = Math.PI / 2;
-    hl.position.set(lx + dir * 7.64, 1.85, 0);
-    train.add(hl);
+    addBoxBatched(train, 0.14, 0.72, 2.1, lx + dir * 7.56, 3.0, 0, coachWinMat, false);
+    addBatched(train, new THREE.CylinderGeometry(0.18, 0.18, 0.14, 8), lx + dir * 7.64, 1.85, 0, locoLampMat, false, 0, 0, Math.PI / 2);
   }
   // 3 toa khách SE (mỗi toa 19.6 m, cách nhau 0.8 m)
   for (let c = 0; c < 3; c++) {
     const tx = -15.5 + c * 20.6;
-    addBox(train, 19.6, 0.95, 2.8, tx, 1.35, 0, locoBlue);
-    addBox(train, 19.6, 1.35, 2.8, tx, 2.48, 0, coachWhite);
-    addBox(train, 19.64, 0.20, 2.84, tx, 1.85, 0, locoRed, false);
-    addBox(train, 19.4, 0.42, 2.72, tx, 3.36, 0, canopyMat);
-    addBox(train, 18.0, 0.65, 2.1, tx, 0.56, 0, bogieMat);
-    // Dải cửa sổ hai bên toa
+    addBoxBatched(train, 19.6, 0.95, 2.8, tx, 1.35, 0, locoBlue);
+    addBoxBatched(train, 19.6, 1.35, 2.8, tx, 2.48, 0, coachWhite);
+    addBoxBatched(train, 19.64, 0.20, 2.84, tx, 1.85, 0, locoRed, false);
+    addBoxBatched(train, 19.4, 0.42, 2.72, tx, 3.36, 0, canopyMat);
+    addBoxBatched(train, 18.0, 0.65, 2.1, tx, 0.56, 0, bogieMat);
     for (let w = -3; w <= 3; w++) {
-      addBox(train, 1.55, 0.72, 2.85, tx + w * 2.45, 2.52, 0, coachWinMat, false);
+      addBoxBatched(train, 1.55, 0.72, 2.85, tx + w * 2.45, 2.52, 0, coachWinMat, false);
     }
   }
 
   // Hai cột cờ trước sân ga
   for (const fx of [-15, 15]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 10.5, 6), railFlagPoleMat);
-    pole.position.set(fx, 5.25, -14.2);
-    pole.castShadow = true;
-    root.add(pole);
+    addBatched(root, new THREE.CylinderGeometry(0.06, 0.1, 10.5, 6), fx, 5.25, -14.2, railFlagPoleMat, false);
+  }
+
+  // Gộp toàn bộ thành ~16 lệnh vẽ thay vì ~160
+  for (const [mat, b] of batchMap) {
+    const merged = mergeGeometries(b.geos, false);
+    b.geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = b.cast;
+    mesh.receiveShadow = true;
+    root.add(mesh);
   }
 
   // Va chạm (khối nhà ga chính + đoàn tàu) — giữ trống sân đón trước để xe chạy thẳng vào sảnh thả khách

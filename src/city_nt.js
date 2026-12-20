@@ -50,6 +50,139 @@ function makeRoadMaterial(asphaltMat) {
   return m;
 }
 
+// Vật liệu nhà phố & cao ốc: gắn shader mặt tiền tự động (0 draw call thêm, 0 tam giác thêm, 0 texture VRAM).
+// Tầng trệt có cửa cuốn/bảng hiệu cửa hàng; nhà thấp/trung tầng có cửa sổ + gờ sàn + ban công;
+// cao ốc ven biển (>= 19,5 m) có ban công ngang + dải kính xanh phản chiếu; ban đêm cửa sổ sáng đèn ngẫu nhiên.
+function makeBuildingMaterial() {
+  const uniforms = { uNight: { value: 0.0 } };
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true });
+  m.name = 'NT_Building';
+  m.userData.facadeUniforms = uniforms;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = uniforms.uNight;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBldWPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvBldWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uNight;
+        varying vec3 vBldWPos;
+        float ntHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        vec2 ntFacade(out vec3 winEmit, out float isGlass) {
+          winEmit = vec3(0.0);
+          isGlass = 0.0;
+          vec3 cr = cross(dFdx(vBldWPos), dFdy(vBldWPos));
+          if (dot(cr, cr) < 1e-8) return vec2(1.0, 0.0);
+          vec3 wN = normalize(cr);
+          float dist = length(cameraPosition - vBldWPos);
+          float fade = 1.0 - smoothstep(260.0, 680.0, dist);
+          if (abs(wN.y) > 0.65) {
+            if (vBldWPos.y > 2.5 && fade > 0.01) {
+              float n = ntHash(floor(vBldWPos.xz * 0.25)) * 0.14 - 0.07;
+              return vec2(1.0 + n * fade, 0.0);
+            }
+            return vec2(1.0, 0.0);
+          }
+          if (fade <= 0.01 || vBldWPos.y < 0.22) return vec2(1.0, 0.0);
+          float h = vBldWPos.y - 0.15;
+          float u = mix(vBldWPos.x, vBldWPos.z, step(0.5, abs(wN.x)));
+          float vPerp = mix(vBldWPos.z, vBldWPos.x, step(0.5, abs(wN.x)));
+          float houseId = ntHash(vec2(floor(u * 0.18), floor(vPerp * 0.08)));
+          float ao = mix(0.76, 1.0, smoothstep(0.0, 2.3, h));
+          float shade = ao;
+          float tintMode = 0.0;
+          if (h < 3.95) {
+            // Tầng trệt: cửa cuốn / cửa kính quán & băng bảng hiệu cửa hàng
+            float bay = fract(u / 4.2);
+            float inDoor = step(0.16, bay) * step(bay, 0.84) * step(h, 2.85);
+            if (inDoor > 0.5) {
+              float shutter = 0.90 + 0.10 * sin(h * 28.0);
+              shade *= 0.28 * shutter;
+              isGlass = 0.35;
+              float shopLit = step(0.60, ntHash(vec2(floor(u / 4.2), floor(vPerp * 0.12) + 7.1)));
+              winEmit = mix(vec3(1.0, 0.72, 0.38), vec3(0.86, 0.92, 1.0), houseId) * shopLit * 0.65;
+            } else if (h > 2.95 && h < 3.78 && bay > 0.06 && bay < 0.94) {
+              tintMode = 1.0 + floor(houseId * 4.99);
+              float signLit = step(0.52, ntHash(vec2(floor(u / 4.2) + 3.0, floor(vPerp * 0.12))));
+              winEmit = vec3(0.95, 0.88, 0.75) * signLit * 0.18;
+            } else {
+              shade *= 0.88;
+            }
+          } else {
+            float fl = floor((h - 3.95) / 3.3);
+            float fy = fract((h - 3.95) / 3.3);
+            float hi = smoothstep(15.0, 22.0, h);
+            float bayW = mix(3.4, 4.0, hi);
+            float bx = fract(u / bayW);
+            float bIdx = floor(u / bayW);
+            float seed = ntHash(vec2(bIdx + houseId * 17.0, fl * 1.37 + floor(vPerp * 0.07)));
+            // Gờ sàn ngang / ban công
+            float ledge = step(fy, 0.12);
+            float under = smoothstep(0.12, 0.22, fy);
+            if (ledge > 0.5) {
+              shade *= mix(0.80, 1.08, hi);
+            } else {
+              shade *= mix(0.86, 1.0, under);
+            }
+            // Cửa sổ nhà phố vs dải kính + ban công cao ốc ven biển
+            float wx0 = mix(0.24, 0.09, hi);
+            float wx1 = mix(0.76, 0.91, hi);
+            float wy0 = mix(0.30, 0.18, hi);
+            float wy1 = mix(0.82, 0.86, hi);
+            float inWin = step(wx0, bx) * step(bx, wx1) * step(wy0, fy) * step(fy, wy1);
+            float mullion = step(0.47, bx) * step(bx, 0.53);
+            if (inWin > 0.5 && mullion < 0.5) {
+              isGlass = 1.0;
+              tintMode = hi > 0.5 ? 7.0 : 6.0;
+              float litP = mix(0.76, 0.68, hi);
+              float isLit = step(litP, seed);
+              winEmit = mix(vec3(1.0, 0.76, 0.42), vec3(0.78, 0.88, 1.0), fract(seed * 13.7)) * isLit * mix(0.55, 0.72, hi);
+            } else if (inWin > 0.5 && mullion > 0.5) {
+              shade *= 0.68;
+            }
+            // Lan can ban công kính tối cho cao ốc
+            if (hi > 0.5 && fy > 0.12 && fy < 0.34) {
+              shade *= 0.62;
+              isGlass = max(isGlass, 0.5);
+            }
+          }
+          return vec2(mix(1.0, shade, fade), tintMode * step(0.01, fade));
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 _ntEmit;
+        float _ntGlass;
+        vec2 _ntF = ntFacade(_ntEmit, _ntGlass);
+        diffuseColor.rgb *= _ntF.x;
+        if (_ntF.y >= 0.5) {
+          if (_ntF.y < 1.5) diffuseColor.rgb = vec3(0.24, 0.04, 0.03);
+          else if (_ntF.y < 2.5) diffuseColor.rgb = vec3(0.03, 0.12, 0.34);
+          else if (_ntF.y < 3.5) diffuseColor.rgb = vec3(0.03, 0.22, 0.18);
+          else if (_ntF.y < 4.5) diffuseColor.rgb = vec3(0.42, 0.24, 0.04);
+          else if (_ntF.y < 5.5) diffuseColor.rgb = vec3(0.48, 0.44, 0.34);
+          else if (_ntF.y < 6.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.06, 0.09), 0.86);
+          else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.12, 0.19), 0.88);
+        }`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.16, _ntGlass);`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += _ntEmit * uNight;`
+      );
+  };
+  m.customProgramCacheKey = () => 'ntBldFacade1';
+  return m;
+}
+
 // [HIỆU NĂNG] Cây, dừa, đèn, đèn tín hiệu được chia theo ô 500 m (mỗi ô vài InstancedMesh) thay vì một khối cho cả thành
 // phố: máy chỉ vẽ ô gần xe và trong khung nhìn; lượt vẽ bóng chỉ còn 1–4 ô quanh xe. Hình dạng/màu giữ y như cũ.
 // Bộ hình + vật liệu dùng chung cho mọi ô.
@@ -133,9 +266,10 @@ function makeStreetSignAtlas(signs) {
   }
   if (!names.length) return null;
   const big = names.length > 64;
+  // Giảm VRAM atlas biển tên đường (384 nhãn: 2560×2496 ≈ ~34 MB cả mipmap thay vì 3840×3744 ≈ ~77 MB)
   const COLS = big ? 10 : 4;
-  const SLOT_W = big ? 384 : 512;
-  const SLOT_H = big ? 96 : 128;
+  const SLOT_W = big ? 256 : 512;
+  const SLOT_H = big ? 64 : 128;
   const ROWS = Math.max(1, Math.ceil(names.length / COLS));
   const W = COLS * SLOT_W, H = ROWS * SLOT_H;
   const strokeW = Math.max(3, Math.round(SLOT_H * 0.047));
@@ -187,7 +321,7 @@ function makeStreetSignAtlas(signs) {
   });
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   const mat = new THREE.MeshStandardMaterial({
     map: tex,
@@ -204,7 +338,8 @@ function makeStreetSignAtlas(signs) {
 function buildStreetSigns(kit, uvMap, parent, list) {
   if (!list.length || !kit.signPlateMat) return;
   const poles = new THREE.InstancedMesh(kit.signPole, kit.steel, list.length);
-  poles.castShadow = true;
+  poles.castShadow = false; // cột mảnh Ø5 cm: tắt shadow pass để giảm tải GPU
+  poles.layers.set(LAYER_MAIN_ONLY); // không cần vẽ biển nhỏ trong gương chiếu hậu
   const d = new THREE.Object3D();
   const pos = [], nor = [], uv = [], idx = [];
   const pushQuad = (px, py, pz, cy, sy, p0, p1, p2, p3, nx, ny, nz, uvs) => {
@@ -253,7 +388,8 @@ function buildStreetSigns(kit, uvMap, parent, list) {
   geo.computeBoundingSphere();
   const plates = new THREE.Mesh(geo, kit.signPlateMat);
   plates.name = 'NT_StreetSigns';
-  plates.castShadow = true;
+  plates.castShadow = false;
+  plates.layers.set(LAYER_MAIN_ONLY);
   parent.add(poles, plates);
 }
 
@@ -318,7 +454,7 @@ function buildLamps(kit, parent, list) {
   const n = list.length;
   const poles = new THREE.InstancedMesh(kit.lampPoleArm, kit.steel, n);
   const heads = new THREE.InstancedMesh(kit.lampHead, kit.lampHeadMat, n);
-  poles.castShadow = true;
+  poles.castShadow = false; // tắt đổ bóng cột đèn mảnh để nhẹ shadow pass
   const d = new THREE.Object3D();
   list.forEach(([x, z, yaw, y], i) => {
     d.position.set(x, y !== undefined ? y : 0.15, z);
@@ -360,7 +496,8 @@ function buildBusStops(kit, parent, list) {
   const n = list.length;
   const frames = new THREE.InstancedMesh(kit.bsFrame, kit.steel, n);
   const roofs = new THREE.InstancedMesh(kit.bsRoof, kit.bsRoofMat, n);
-  frames.castShadow = roofs.castShadow = true;
+  frames.castShadow = false;
+  roofs.castShadow = true;
   const d = new THREE.Object3D();
   list.forEach(([x, z, yaw], i) => {
     d.position.set(x, 0.15, z);
@@ -446,7 +583,11 @@ function mergeInto(mesh, arrays) {
   const col = new Uint8Array(n0 * 4 + arrays.col.length);
   const idx = new Uint32Array((i0 ? i0.count : 0) + arrays.idx.length);
   if (p0) {
-    for (let i = 0; i < n0; i++) { pos[i * 3] = p0.getX(i); pos[i * 3 + 1] = p0.getY(i); pos[i * 3 + 2] = p0.getZ(i); }
+    if (p0.array instanceof Float32Array && p0.itemSize === 3) {
+      pos.set(p0.array, 0);
+    } else {
+      for (let i = 0; i < n0; i++) { pos[i * 3] = p0.getX(i); pos[i * 3 + 1] = p0.getY(i); pos[i * 3 + 2] = p0.getZ(i); }
+    }
     if (c0 && c0.array instanceof Uint8Array && c0.itemSize === 4) col.set(c0.array, 0);
     else for (let i = 0; i < n0; i++) col.set([200, 190, 175, 255], i * 4);
     idx.set(i0.array, 0);
@@ -624,11 +765,10 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
   const mats = {
     NT_Road: makeRoadMaterial(asphaltMat),
     NT_Ground: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }),
-    NT_Building: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true }),
+    NT_Building: makeBuildingMaterial(),
   };
   mats.NT_Road.name = 'NT_Road';
   mats.NT_Ground.name = 'NT_Ground';
-  mats.NT_Building.name = 'NT_Building';
 
   const stats = { tiles: 0, tris: 0, colliders: 0, genHouses: 0, osmBuildings: data.stats.osm_buildings };
   const T = data.tile_size;
@@ -953,6 +1093,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
     setNight(isNight) {
       kit.lampHeadMat.emissiveIntensity = isNight ? 2.2 : 0;
       if (kit.signPlateMat) kit.signPlateMat.emissiveIntensity = isNight ? 0.18 : 0;
+      if (mats.NT_Building.userData.facadeUniforms) mats.NT_Building.userData.facadeUniforms.uNight.value = isNight ? 1.0 : 0.0;
     },
     // [HIỆU NĂNG] gọi mỗi khung hình: ẩn/hiện ô theo camera, nạp/gỡ va chạm theo xe
     update(camPos, carPos) {

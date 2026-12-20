@@ -12,8 +12,8 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220west';
-import { buildGaNhaTrang } from './landmark_ga.js?v=20261220west';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220opt1';
+import { buildGaNhaTrang } from './landmark_ga.js?v=20261220opt1';
 import { SkyLayers } from './sky_clouds.js?v=20261220merge2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
