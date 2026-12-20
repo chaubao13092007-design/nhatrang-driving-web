@@ -50,105 +50,125 @@ function makeRoadMaterial(asphaltMat) {
   return m;
 }
 
-// Vật liệu nhà phố & cao ốc: gắn shader mặt tiền tự động (0 draw call thêm, 0 tam giác thêm, 0 texture VRAM).
-// Tầng trệt có cửa cuốn/bảng hiệu cửa hàng; nhà thấp/trung tầng có cửa sổ + gờ sàn + ban công;
-// cao ốc ven biển (>= 19,5 m) có ban công ngang + dải kính xanh phản chiếu; ban đêm cửa sổ sáng đèn ngẫu nhiên.
-function makeBuildingMaterial() {
-  const uniforms = { uNight: { value: 0.0 } };
+// Vật liệu nhà phố & cao ốc:
+// - Tầng trệt (0..4,1 m): ghép atlas 16 mặt tiền shop Việt Nam chụp thẳng (assets/textures/NT_Shops_Color.jpg, 380 KB)
+//   gồm 4 nhóm: phố biển (cà phê, hải sản, siêu thị mini, spa), phố thường (phở/bún cá, nhà thuốc, điện thoại, tiệm bánh),
+//   shophouse hiện đại (trà sữa, thời trang, văn phòng, nha khoa), nhà dân/cửa cuốn/tạp hóa.
+// - Tầng trên (>= 4,1 m): shader nhẹ cửa sổ + gờ sàn + ban công kính cao ốc ven biển.
+// 0 draw call thêm, 0 tam giác thêm, không cần rebuild 148 file GLB.
+function makeBuildingMaterial(shopTex = null) {
+  const uniforms = {
+    uNight: { value: 0.0 },
+    uShopTex: { value: shopTex },
+    uHasShopTex: { value: shopTex ? 1.0 : 0.0 },
+  };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true });
   m.name = 'NT_Building';
   m.userData.facadeUniforms = uniforms;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = uniforms.uNight;
+    sh.uniforms.uShopTex = uniforms.uShopTex;
+    sh.uniforms.uHasShopTex = uniforms.uHasShopTex;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBldWPos;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvBldWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBldWPos;\nvarying vec3 vBldRPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 _bw = modelMatrix * vec4(transformed, 1.0);\nvBldWPos = _bw.xyz;\nvBldRPos = _bw.xyz - cameraPosition;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform float uNight;
+        uniform sampler2D uShopTex;
+        uniform float uHasShopTex;
         varying vec3 vBldWPos;
-        float ntHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        vec2 ntFacade(out vec3 winEmit, out float isGlass) {
+        varying vec3 vBldRPos;
+        // Hash không dùng sin() để không mất độ chính xác ở toạ độ lớn (vd. Hà Quang 2 x = -2540 m)
+        float ntHash(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+        vec4 ntFacade(out vec3 winEmit, out float isGlass, out float useShopTex) {
           winEmit = vec3(0.0);
           isGlass = 0.0;
-          vec3 cr = cross(dFdx(vBldWPos), dFdy(vBldWPos));
-          if (dot(cr, cr) < 1e-8) return vec2(1.0, 0.0);
+          useShopTex = 0.0;
+          // Tính pháp tuyến bằng toạ độ tương đối camera (giữ trọn 24-bit FP32, không nhiễu ở xa gốc)
+          vec3 cr = cross(dFdx(vBldRPos), dFdy(vBldRPos));
+          if (dot(cr, cr) < 1e-10) return vec4(1.0, 1.0, 1.0, 0.0);
           vec3 wN = normalize(cr);
-          float dist = length(cameraPosition - vBldWPos);
-          float fade = 1.0 - smoothstep(260.0, 680.0, dist);
+          float dist = length(vBldRPos);
+          float fade = 1.0 - smoothstep(260.0, 620.0, dist);
           if (abs(wN.y) > 0.65) {
             if (vBldWPos.y > 2.5 && fade > 0.01) {
               float n = ntHash(floor(vBldWPos.xz * 0.25)) * 0.14 - 0.07;
-              return vec2(1.0 + n * fade, 0.0);
+              return vec4(vec3(1.0 + n * fade), 0.0);
             }
-            return vec2(1.0, 0.0);
+            return vec4(1.0, 1.0, 1.0, 0.0);
           }
-          if (fade <= 0.01 || vBldWPos.y < 0.22) return vec2(1.0, 0.0);
+          if (fade <= 0.01 || vBldWPos.y < 0.18) return vec4(1.0, 1.0, 1.0, 0.0);
           float h = vBldWPos.y - 0.15;
-          float u = mix(vBldWPos.x, vBldWPos.z, step(0.5, abs(wN.x)));
-          float vPerp = mix(vBldWPos.z, vBldWPos.x, step(0.5, abs(wN.x)));
-          float houseId = ntHash(vec2(floor(u * 0.18), floor(vPerp * 0.08)));
-          float ao = mix(0.76, 1.0, smoothstep(0.0, 2.3, h));
+          // Chỉ dùng sign(wN.x / wN.z) ±1 thay vì nhân float wN với toạ độ 2540 m → hết sạch nhiễu tĩnh!
+          // Vẫn giữ đúng chiều trái→phải khi nhìn từ ngoài vào tường (chữ Việt không bao giờ ngược).
+          bool xDom = abs(wN.x) > abs(wN.z);
+          float u = xDom ? (-vBldWPos.z * sign(wN.x)) : (vBldWPos.x * sign(wN.z));
+          float vPerp = xDom ? vBldWPos.x : vBldWPos.z;
+          float vSnap = floor(vPerp * 0.5 + 0.5) * 2.0; // làm tròn 2 m để mặt tường phẳng đồng nhất
+          float houseId = ntHash(vec2(floor(u * 0.16), floor(vSnap * 0.08)));
+          float ao = mix(0.80, 1.0, smoothstep(0.0, 1.8, h));
+          if (h < 4.10 && uHasShopTex > 0.5) {
+            // Chọn 1 trong 4 dải (0 phố biển, 1 phố thường, 2 shophouse mới, 3 nhà dân/cửa cuốn/tạp hóa)
+            float blkU = floor(u / 10.8);
+            float blkId = ntHash(vec2(blkU, floor(vSnap * 0.07) + (xDom ? 19.0 : 3.0)));
+            float qIdx = blkId < 0.26 ? 0.0 : (blkId < 0.52 ? 1.0 : (blkId < 0.78 ? 2.0 : 3.0));
+            float qCol = mod(qIdx, 2.0);
+            float qRow = floor(qIdx * 0.5);
+            float qOff = floor(ntHash(vec2(blkU + 7.1, floor(vSnap * 0.07))) * 4.0) * 0.25;
+            float lu = fract(u / 10.8 + qOff);
+            float lv = clamp(h / 4.10, 0.0, 1.0);
+            vec2 sUv = vec2(
+              qCol * 0.5 + mix(0.004, 0.496, lu),
+              (1.0 - qRow) * 0.5 + mix(0.006, 0.494, lv)
+            );
+            vec3 sc = texture2D(uShopTex, sUv).rgb * ao;
+            float lum = dot(sc, vec3(0.2126, 0.7152, 0.0722));
+            // Ban đêm: bảng hiệu và cửa hàng sáng ấm; dải nhà dân cửa cuốn đóng giữ tối tự nhiên
+            float openShop = qIdx < 2.5 ? 1.0 : 0.18;
+            float signBand = smoothstep(2.55, 2.85, h);
+            float glow = smoothstep(0.16, 0.62, lum) * mix(0.45, 0.90, signBand) * openShop;
+            winEmit = sc * glow * fade;
+            isGlass = (h < 2.55 && qIdx < 2.5) ? 0.35 * fade : 0.0;
+            useShopTex = fade;
+            return vec4(sc, 0.0);
+          }
+          // Tầng trên (nhà ở & cao ốc ven biển): giữ shader nhẹ, sạch, không lặp ảnh
           float shade = ao;
           float tintMode = 0.0;
-          if (h < 3.95) {
-            // Tầng trệt: cửa cuốn / cửa kính quán & băng bảng hiệu cửa hàng
-            float bay = fract(u / 4.2);
-            float inDoor = step(0.16, bay) * step(bay, 0.84) * step(h, 2.85);
-            if (inDoor > 0.5) {
-              float shutter = 0.90 + 0.10 * sin(h * 28.0);
-              shade *= 0.28 * shutter;
-              isGlass = 0.35;
-              float shopLit = step(0.60, ntHash(vec2(floor(u / 4.2), floor(vPerp * 0.12) + 7.1)));
-              winEmit = mix(vec3(1.0, 0.72, 0.38), vec3(0.86, 0.92, 1.0), houseId) * shopLit * 0.65;
-            } else if (h > 2.95 && h < 3.78 && bay > 0.06 && bay < 0.94) {
-              tintMode = 1.0 + floor(houseId * 4.99);
-              float signLit = step(0.52, ntHash(vec2(floor(u / 4.2) + 3.0, floor(vPerp * 0.12))));
-              winEmit = vec3(0.95, 0.88, 0.75) * signLit * 0.18;
-            } else {
-              shade *= 0.88;
-            }
-          } else {
-            float fl = floor((h - 3.95) / 3.3);
-            float fy = fract((h - 3.95) / 3.3);
-            float hi = smoothstep(15.0, 22.0, h);
-            float bayW = mix(3.4, 4.0, hi);
-            float bx = fract(u / bayW);
-            float bIdx = floor(u / bayW);
-            float seed = ntHash(vec2(bIdx + houseId * 17.0, fl * 1.37 + floor(vPerp * 0.07)));
-            // Gờ sàn ngang / ban công
-            float ledge = step(fy, 0.12);
-            float under = smoothstep(0.12, 0.22, fy);
-            if (ledge > 0.5) {
-              shade *= mix(0.80, 1.08, hi);
-            } else {
-              shade *= mix(0.86, 1.0, under);
-            }
-            // Cửa sổ nhà phố vs dải kính + ban công cao ốc ven biển
-            float wx0 = mix(0.24, 0.09, hi);
-            float wx1 = mix(0.76, 0.91, hi);
-            float wy0 = mix(0.30, 0.18, hi);
-            float wy1 = mix(0.82, 0.86, hi);
-            float inWin = step(wx0, bx) * step(bx, wx1) * step(wy0, fy) * step(fy, wy1);
-            float mullion = step(0.47, bx) * step(bx, 0.53);
-            if (inWin > 0.5 && mullion < 0.5) {
-              isGlass = 1.0;
-              tintMode = hi > 0.5 ? 7.0 : 6.0;
-              float litP = mix(0.76, 0.68, hi);
-              float isLit = step(litP, seed);
-              winEmit = mix(vec3(1.0, 0.76, 0.42), vec3(0.78, 0.88, 1.0), fract(seed * 13.7)) * isLit * mix(0.55, 0.72, hi);
-            } else if (inWin > 0.5 && mullion > 0.5) {
-              shade *= 0.68;
-            }
-            // Lan can ban công kính tối cho cao ốc
-            if (hi > 0.5 && fy > 0.12 && fy < 0.34) {
-              shade *= 0.62;
-              isGlass = max(isGlass, 0.5);
-            }
+          float fl = floor((h - 4.10) / 3.3);
+          float fy = fract((h - 4.10) / 3.3);
+          float hi = smoothstep(15.0, 22.0, h);
+          float bayW = mix(3.4, 4.0, hi);
+          float bx = fract(u / bayW);
+          float bIdx = floor(u / bayW);
+          float seed = ntHash(vec2(bIdx + houseId * 17.0, fl * 1.37 + floor(vSnap * 0.07)));
+          float ledge = step(fy, 0.12);
+          float under = smoothstep(0.12, 0.22, fy);
+          shade *= ledge > 0.5 ? mix(0.82, 1.08, hi) : mix(0.87, 1.0, under);
+          float wx0 = mix(0.24, 0.09, hi), wx1 = mix(0.76, 0.91, hi);
+          float wy0 = mix(0.30, 0.18, hi), wy1 = mix(0.82, 0.86, hi);
+          float inWin = step(wx0, bx) * step(bx, wx1) * step(wy0, fy) * step(fy, wy1);
+          float mullion = step(0.47, bx) * step(bx, 0.53);
+          if (inWin > 0.5 && mullion < 0.5) {
+            isGlass = 1.0;
+            tintMode = hi > 0.5 ? 7.0 : 6.0;
+            float isLit = step(mix(0.76, 0.68, hi), seed);
+            winEmit = mix(vec3(1.0, 0.76, 0.42), vec3(0.78, 0.88, 1.0), fract(seed * 13.7)) * isLit * mix(0.55, 0.72, hi);
+          } else if (inWin > 0.5 && mullion > 0.5) {
+            shade *= 0.68;
           }
-          return vec2(mix(1.0, shade, fade), tintMode * step(0.01, fade));
+          if (hi > 0.5 && fy > 0.12 && fy < 0.34) {
+            shade *= 0.62;
+            isGlass = max(isGlass, 0.5);
+          }
+          return vec4(vec3(mix(1.0, shade, fade)), tintMode * step(0.01, fade));
         }`
       )
       .replace(
@@ -156,22 +176,22 @@ function makeBuildingMaterial() {
         `#include <color_fragment>
         vec3 _ntEmit;
         float _ntGlass;
-        vec2 _ntF = ntFacade(_ntEmit, _ntGlass);
-        diffuseColor.rgb *= _ntF.x;
-        if (_ntF.y >= 0.5) {
-          if (_ntF.y < 1.5) diffuseColor.rgb = vec3(0.24, 0.04, 0.03);
-          else if (_ntF.y < 2.5) diffuseColor.rgb = vec3(0.03, 0.12, 0.34);
-          else if (_ntF.y < 3.5) diffuseColor.rgb = vec3(0.03, 0.22, 0.18);
-          else if (_ntF.y < 4.5) diffuseColor.rgb = vec3(0.42, 0.24, 0.04);
-          else if (_ntF.y < 5.5) diffuseColor.rgb = vec3(0.48, 0.44, 0.34);
-          else if (_ntF.y < 6.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.06, 0.09), 0.86);
-          else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.12, 0.19), 0.88);
+        float _ntUseShop;
+        vec4 _ntF = ntFacade(_ntEmit, _ntGlass, _ntUseShop);
+        if (_ntUseShop > 0.001) {
+          diffuseColor.rgb = mix(diffuseColor.rgb, _ntF.rgb, _ntUseShop);
+        } else {
+          diffuseColor.rgb *= _ntF.r;
+          if (_ntF.a >= 5.5) {
+            if (_ntF.a < 6.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.06, 0.09), 0.86);
+            else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.12, 0.19), 0.88);
+          }
         }`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.16, _ntGlass);`
+        roughnessFactor = mix(roughnessFactor, 0.18, _ntGlass);`
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -179,7 +199,7 @@ function makeBuildingMaterial() {
         totalEmissiveRadiance += _ntEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntBldFacade1';
+  m.customProgramCacheKey = () => 'ntBldFacade3';
   return m;
 }
 
@@ -764,10 +784,16 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
   group.name = 'NT_City_OSM';
   parent.add(group);
 
+  const shopTex = new THREE.TextureLoader().load('./assets/textures/NT_Shops_Color.jpg?v=20261220shops');
+  shopTex.colorSpace = THREE.SRGBColorSpace;
+  shopTex.wrapS = shopTex.wrapT = THREE.ClampToEdgeWrapping;
+  shopTex.anisotropy = 4;
+  shopTex.minFilter = THREE.LinearMipmapLinearFilter;
+
   const mats = {
     NT_Road: makeRoadMaterial(asphaltMat),
     NT_Ground: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }),
-    NT_Building: makeBuildingMaterial(),
+    NT_Building: makeBuildingMaterial(shopTex),
   };
   mats.NT_Road.name = 'NT_Road';
   mats.NT_Ground.name = 'NT_Ground';

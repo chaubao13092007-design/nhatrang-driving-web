@@ -246,8 +246,8 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   // Biển nhỏ "GA NHA TRANG" gắn trên mặt sau (hướng về sân ga/tàu)
   addBatched(root, new THREE.PlaneGeometry(14.0, 3.0), 0, 13.4, 8.05, mainSignMat, false);
 
-  // Biển tên cổng ngoài sát Thái Nguyên (nhìn ngang đường Thái Nguyên cũng đọc rõ!)
-  const pylonSign = { position: new THREE.Vector3(-18, 0, -16.5) };
+  // Biển tên cổng ngoài sát Thái Nguyên (đặt gọn trước sảnh tránh cột đèn & cây)
+  const pylonSign = { position: new THREE.Vector3(-1, 0, -15.5) };
   addBoxBatched(pylonSign, 0.35, 3.8, 0.35, -3.2, 1.9, 0, trimMat);
   addBoxBatched(pylonSign, 0.35, 3.8, 0.35, 3.2, 1.9, 0, trimMat);
   addBoxBatched(pylonSign, 7.2, 1.7, 0.28, 0, 3.4, 0, trimMat);
@@ -333,7 +333,7 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   };
   addLocalBoxCol(0, 6.0, 0, 108, 12.0, 14.5);      // thân nhà ga
   addLocalBoxCol(4, 2.0, 23.35, 82, 4.0, 3.0);     // đoàn tàu ĐSVN
-  addLocalBoxCol(-18, 2.0, -16.5, 7.2, 4.0, 0.5);  // biển cổng ngoài Thái Nguyên
+  addLocalBoxCol(-1, 2.0, -15.5, 7.2, 4.0, 0.5);   // biển cổng ngoài Thái Nguyên
 
   return {
     root,
