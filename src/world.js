@@ -12,7 +12,7 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220perf';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220fix2';
 import { SkyLayers } from './sky_clouds.js?v=20261220merge2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -432,7 +432,13 @@ export class OpenWorldMap {
       step.receiveShadow = true;
       ntGroup.add(step);
     }
-    addBoxCollider(this.RAPIER, this.world, thX, 5.0, thZ, 17, 10, 17);
+    // Va chạm khớp đúng bệ bát giác r = 13,8 m (trước là hộp 17×17 m hẹp hơn bệ ~5 m mỗi bên → xe xuyên bậc đá)
+    this.world.createCollider(
+      this.RAPIER.ColliderDesc.cylinder(0.62, 13.8).setTranslation(thX, H_PLAZA + 0.48, thZ).setFriction(0.9)
+    );
+    this.world.createCollider(
+      this.RAPIER.ColliderDesc.cylinder(12.0, 8.5).setTranslation(thX, H_PLAZA + 12.0, thZ).setFriction(0.9)
+    );
 
     // 4 đèn pha kiến trúc chiếu tháp ban đêm
     for (let a = 0; a < 4; a++) {

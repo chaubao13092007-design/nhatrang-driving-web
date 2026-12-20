@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261220mat';
 import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220merge2';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220perf';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220fix2';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf';
 import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220merge2';
 import { DashCluster } from './cluster.js?v=20261219k';
@@ -16,7 +16,7 @@ import { PostFX } from './postfx.js?v=20261220merge2';
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
 // 3 bản đồ còn lại đã dời nguyên khối OFS (xem world.js) nên cộng thêm độ dời đó.
 const TELEPORTS = {
-  nhatrang: { x: -38.6, y: 0.65, z: 70.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú, trước Tháp Trầm Hương (Nha Trang)' },
+  nhatrang: { x: -29.12, y: 0.65, z: 69.8, yaw: 6.2, label: 'Đã dịch chuyển về Đường Trần Phú, trước Tháp Trầm Hương (Nha Trang)' },
   pass:     { x: -206.0 + OFS.x, y: 2.35, z: -150.0 + OFS.z, yaw: 58, label: 'Đã dịch chuyển tới Đèo Khánh Lê QL.27C (cua tay áo)' },
   dalat:    { x: -838.0 + OFS.x, y: 46.8, z: -124.0 + OFS.z, yaw: 68, label: 'Đã dịch chuyển lên Đường Trần Quốc Toản & Quảng trường Lâm Viên (Đà Lạt)' },
   hanoi:    { x: -53.26 + OFS.x, y: 0.72, z: -840.0 + OFS.z, yaw: 0, label: 'Đã dịch chuyển ra Cổng Thủ đô Hà Nội (Hồ Hoàn Kiếm & Ba Đình)' },

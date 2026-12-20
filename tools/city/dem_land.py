@@ -45,7 +45,8 @@ def main():
     col = np.clip(((lon - 109.0) * 3600).astype(int), 0, 3599)
     row = np.clip(((13.0 - lat) * 3600).astype(int), 0, 3599)
     h = a[row, col]
-    h[(lon < 109.0) | (lat < 12.0)] = 50.0  # ngoài ô DEM (phía tây/nam xa): coi là đất
+    h[lon < 109.0] = 50.0  # ngoài ô DEM phía tây: đất liền
+    h[(lat < 12.0) & (lon < 109.215)] = 50.0  # phía nam xa: chỉ giữ phần đất liền phía tây bán đảo, không biến biển Đông thành đất!
     land = h > 0.5
     import matplotlib
     matplotlib.use('Agg')
