@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 
 // Hệ thống giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe máy có người lái) & người đi bộ dạo Quảng trường 2/4
 // - Toàn bộ bám 100% tim đường OSM thật (Trần Phú bắc/nam qua Cầu Trần Phú + các trục đường chính nội đô).
@@ -20,12 +20,12 @@ function h01(n) {
   return s - Math.floor(s);
 }
 
-// Độ cao mặt đường Cầu Trần Phú (khớp với nt_city.json)
+// Độ cao mặt đường Cầu Trần Phú (khớp chính xác 100% với bridgeY trong landmarks_nt.js: 0.64 m hai đầu → 6.0 m giữa nhịp!)
 function tranPhuY(z) {
-  if (z > -2135 || z < -2540) return 0.0;
-  const t = (-2135 - z) / 405;
-  if (t < 0.35) return (t / 0.35) * 6.0;
-  if (t > 0.65) return ((1 - t) / 0.35) * 6.0;
+  if (z > -2141 || z < -2529) return 0.0;
+  const t = (-2141 - z) / 388;
+  if (t < 0.35) return 0.64 + (t / 0.35) * 5.36;
+  if (t > 0.65) return 0.64 + ((1 - t) / 0.35) * 5.36;
   return 6.0;
 }
 
@@ -323,13 +323,15 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
   const peds = [];
   const shirtColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x10b981, 0xf8fafc, 0xec4899, 0x06b6d4, 0x8b5cf6];
   for (let i = 0; i < 34; i++) {
-    const laneX = -15 + (i % 6) * 5.8;
-    const z0 = -90 + h01(i * 4.7) * 155;
+    // Giữ người đi bộ hoàn toàn ngoài bệ Đài Cột Cờ (lx=7.5±6.5, lz=42±6.5) & tránh sân khấu cuối Nam
+    const lanes = [-14.5, -9.2, -4.0, 0.2, 16.2];
+    const laneX = lanes[i % lanes.length];
+    const z0 = -90 + h01(i * 4.7) * 140;
     peds.push({
       lx: laneX,
       lz: z0,
       minZ: -92,
-      maxZ: 68,
+      maxZ: laneX > 1 ? 30 : 62,
       yBase: yPlaza,
       dir: i % 2 === 0 ? 1 : -1,
       speed: 1.0 + h01(i * 8.3) * 0.45,
@@ -430,17 +432,26 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
   function stepVehicles(list, dt, playerPos) {
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
-      // Giảm tốc/dừng lại nếu ngay phía trước có xe Vios của người chơi (tránh xuyên nhau!)
       let targetSpd = v.speed;
+      // 1) Giảm tốc/dừng lại nếu ngay phía trước có xe Vios của người chơi
       if (playerPos) {
         const px = playerPos.x - v.x, pz = playerPos.z - v.z;
         const d2 = px * px + pz * pz;
-        if (d2 < 225) { // trong 15 m
+        if (d2 < 225) {
           const fwd = px * v.dx + pz * v.dz;
           const lat = Math.abs(-px * v.dz + pz * v.dx);
           if (fwd > -1.0 && fwd < 13.5 && lat < 3.2) {
             targetSpd = 0;
           }
+        }
+      }
+      // 2) Giữ khoảng cách giữa xe AI với xe AI cùng tuyến (hết dồn chồng ghost!)
+      for (let j = 0; j < list.length; j++) {
+        if (j === i || list[j].path !== v.path) continue;
+        let ds = list[j].s - v.s;
+        if (ds < 0) ds += v.path.total;
+        if (ds > 0 && ds < 11.5) {
+          targetSpd = Math.min(targetSpd, ds < 6.5 ? 0 : list[j].curSpeed * 0.85);
         }
       }
       v.curSpeed += (targetSpd - v.curSpeed) * Math.min(1, dt * 4.5);
@@ -455,7 +466,8 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
       const c = cars[i];
       dummy.position.set(c.x, c.y, c.z);
       dummy.rotation.set(0, c.yaw, 0);
-      dummy.scale.set(c.sx, c.sy, c.sz);
+      // Không kéo giãn trục Y lên bánh xe của imCarDark (hết lỗi bánh elip!)
+      dummy.scale.setScalar(1);
       dummy.updateMatrix();
       imCarBody.setMatrixAt(i, dummy.matrix);
       imCarDark.setMatrixAt(i, dummy.matrix);

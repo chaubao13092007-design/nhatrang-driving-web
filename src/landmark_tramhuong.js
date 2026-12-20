@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 
 // Khu vực Tháp Trầm Hương & Quảng trường 2/4 Nha Trang — Dựng chuẩn 1:1 theo 3 video flycam TikTok thực tế:
 // - Sân Tháp Trầm Hương: nền đá xám đậm (slate grey) hình đa giác vát góc vươn ra biển, 5 lối đi hình nan quạt
@@ -178,33 +178,6 @@ function makeRealSquare24Tex() {
   });
 }
 
-// Tranh tường sóng biển xanh dương trên mặt bờ kè biển phía Đông Tháp Trầm Hương
-function makeSeawallMuralTex() {
-  return makeCanvasTex(512, 128, (ctx, w, h) => {
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0ea5e9');
-    bg.addColorStop(0.55, '#0284c7');
-    bg.addColorStop(1, '#0369a1');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    // Sóng trắng & xanh nhạt cách điệu dọc bờ kè
-    for (let k = 0; k < 3; k++) {
-      ctx.strokeStyle = k === 0 ? '#e0f2fe' : (k === 1 ? '#7dd3fc' : '#bae6fd');
-      ctx.lineWidth = 7 - k * 1.5;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 8) {
-        const y = h * (0.34 + k * 0.22) + Math.sin(x * 0.045 + k * 1.4) * 14;
-        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    // Viền nắp bê tông trắng phía trên
-    ctx.fillStyle = '#f1f5f9';
-    ctx.fillRect(0, 0, w, 14);
-  }, 4, 1);
-}
-
 // Bảng chữ nổi trắng "WELCOME TO NHA TRANG" đặt trên dải cỏ trước sàn gỗ nâu (chuẩn ảnh @dinhlove79!)
 function makeWelcomeNhaTrangTex() {
   return makeCanvasTex(1024, 192, (ctx, w, h) => {
@@ -307,6 +280,7 @@ function makeBatcher() {
       s.set(sx, sy, sz);
       m.compose(p, q, s);
       g.applyMatrix4(m);
+      geo.dispose(); // giải phóng ngay geometry nguồn để không rò GPU memory!
       let b = map.get(mat);
       if (!b) { b = { geos: [], castShadow: false }; map.set(mat, b); }
       if (castShadow) b.castShadow = true;
@@ -341,50 +315,57 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   group.name = 'NT_TramHuong_And_Square24';
   parent.add(group);
 
-  // 1) Vật liệu Tháp Trầm Hương chuẩn sau trùng tu: kính xanh coban có chia khung tầng ngang + phản chiếu trời + lõi ấm ban đêm
+  // 1) Shader kính xanh coban theo toạ độ thế giới (KHÔNG cần UV vì TT_GlassCore/TT_BudWindows trong GLB không có TEXCOORD_0!)
   const glassCoreMats = [];
   const budWinMats = [];
   const petalMats = [];
-  const towerGlassTex = makeCanvasTex(256, 512, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0.0, '#125a94');
-    g.addColorStop(0.5, '#0b3f6d');
-    g.addColorStop(1.0, '#082d52');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    // Khung đố kính ngang 6 tầng & dọc mảnh giống hệt vách kính thật Tháp Trầm Hương
-    ctx.fillStyle = '#d4dde6';
-    for (let y = 0; y < h; y += 64) ctx.fillRect(0, y, w, 6);
-    ctx.fillStyle = 'rgba(180, 210, 235, 0.45)';
-    for (let x = 0; x < w; x += 32) ctx.fillRect(x, 0, 2, h);
-  }, 3, 2);
+  const thNightU = { value: 0.0 };
+  const makeCobaltGlassMat = (isPhysical, emitScale) => {
+    const cls = isPhysical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+    const opts = isPhysical
+      ? { color: 0x0b4b82, metalness: 0.34, roughness: 0.08, reflectivity: 0.98, transparent: true, opacity: 0.92, side: THREE.DoubleSide }
+      : { color: 0x0d5894, metalness: 0.32, roughness: 0.12, side: THREE.DoubleSide };
+    const m = new cls(opts);
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uThNight = thNightU;
+      sh.uniforms.uThEmit = { value: emitScale };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vThWPos;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvThWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uThNight;\nuniform float uThEmit;\nvarying vec3 vThWPos;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          // Khung đố kính ngang 6 tầng & dọc theo toạ độ thế giới (không phụ thuộc UV!)
+          float _h = max(0.0, vThWPos.y - 1.5);
+          float _fy = fract(_h / 3.85);
+          float _ang = atan(vThWPos.z, vThWPos.x);
+          float _fa = fract((_ang + 3.14159265) / 0.31415926);
+          float _mull = max(step(_fy, 0.075), step(0.955, _fy));
+          _mull = max(_mull, step(_fa, 0.055));
+          float _grad = clamp(_h / 26.0, 0.0, 1.0);
+          vec3 _cobalt = mix(vec3(0.03, 0.18, 0.38), vec3(0.07, 0.36, 0.64), _grad);
+          diffuseColor.rgb = mix(_cobalt, vec3(0.84, 0.88, 0.92), _mull * 0.88);
+          float _thLit = (1.0 - _mull) * (0.65 + 0.35 * sin(_h * 0.8 + _ang * 5.0));`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance += vec3(1.0, 0.72, 0.28) * _thLit * uThEmit * uThNight;`
+        );
+    };
+    m.customProgramCacheKey = () => isPhysical ? 'ntTramHuongGlassPhys1' : 'ntTramHuongGlassStd1';
+    return m;
+  };
   if (thRoot) {
     thRoot.traverse((o) => {
       if (!o.isMesh || !o.visible) return;
       if (o.name === 'TT_GlassCore') {
-        o.material = new THREE.MeshPhysicalMaterial({
-          color: 0xffffff,
-          map: towerGlassTex,
-          metalness: 0.28,
-          roughness: 0.08,
-          reflectivity: 0.98,
-          transparent: true,
-          opacity: 0.90,
-          emissive: 0xffb347,
-          emissiveIntensity: 0.0,
-          side: THREE.DoubleSide,
-        });
+        o.material = makeCobaltGlassMat(true, 0.78);
         glassCoreMats.push(o.material);
       } else if (o.name === 'TT_BudWindows') {
-        o.material = new THREE.MeshStandardMaterial({
-          color: 0xffffff,
-          map: towerGlassTex,
-          roughness: 0.12,
-          metalness: 0.30,
-          emissive: 0xffcf6b,
-          emissiveIntensity: 0.0,
-          side: THREE.DoubleSide,
-        });
+        o.material = makeCobaltGlassMat(false, 1.15);
         budWinMats.push(o.material);
       } else if (o.name.includes('Petal') || o.name.includes('BudFrames')) {
         o.material = new THREE.MeshStandardMaterial({
@@ -815,15 +796,15 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   }
 
   const built = B.build(group, 'NT_Square24_Merged');
-  built.grp.layers.set(LAYER_MAIN_ONLY);
+  // Đệ quy LAYER_MAIN_ONLY xuống từng Mesh lá để gương chiếu hậu bỏ qua toàn bộ sân quảng trường
+  built.grp.traverse((o) => { if (o.isMesh) o.layers.set(LAYER_MAIN_ONLY); });
 
   return {
     group,
     draws: built.draws + 6,
     setNight(isNight) {
       const k = isNight ? 1 : 0;
-      for (const m of glassCoreMats) m.emissiveIntensity = 0.04 + 0.72 * k;
-      for (const m of budWinMats) m.emissiveIntensity = 0.06 + 1.25 * k;
+      thNightU.value = k;
       for (const m of petalMats) m.emissiveIntensity = 0.14 * k;
       matLampHead.emissiveIntensity = 2.0 * k;
       welcomeMat.emissiveIntensity = 0.06 + 0.85 * k;
@@ -841,6 +822,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
         pos.setZ(i, wave);
       }
       pos.needsUpdate = true;
+      flagGeo.computeVertexNormals();
     },
   };
 }

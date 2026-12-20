@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261220perf2';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220real1';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220audit1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
 import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220opt1';
 import { DashCluster } from './cluster.js?v=20261219k';
@@ -858,7 +858,7 @@ async function boot() {
       const yawRad = Math.atan2(fwd.x, -fwd.z);
 
       const focusPos = player.active ? player.pos : carPos;
-      map.update(now / 1000, focusPos, camera); // [SỬA chân thật] camera: vùng bóng lệch về phía đang nhìn
+      map.update(now / 1000, focusPos, camera, paused); // [SỬA chân thật] paused dừng cả xe AI, cờ, nước, mây!
       if (!player.active) dash.update(frameDt);
       const tDraw0 = performance.now();
       if (!player.active) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính

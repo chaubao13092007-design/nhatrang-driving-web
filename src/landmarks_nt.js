@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 
 // Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
 const SIGN_STYLES = {
@@ -125,6 +125,7 @@ function makeBatcher() {
       sTmp.set(sx, sy, sz);
       mTmp.compose(pTmp, qTmp, sTmp);
       g.applyMatrix4(mTmp);
+      geo.dispose(); // giải phóng ngay geometry nguồn
       let b = buckets.get(mat);
       if (!b) {
         b = { geos: [], castShadow: false };
@@ -627,9 +628,10 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       const eOff = Math.abs(ex) > 0.5 ? w * 0.49 + 0.45 : d * 0.48 + 0.45;
       const sideT = (s) => (Math.abs(ex) > 0.5 ? [ex * eOff, ez * eOff + s * d * 0.22] : [ex * eOff + s * w * 0.22, ez * eOff]);
       addSign('lm_vc', ex * eOff, y0 + 17.5, ez * eOff, ery, 18, 3.4, false);
-      addSign('lm_lotte_cin', ...sideT(1).slice(0, 1), y0 + 11.2, sideT(1)[1], ery, 9.2, 2.2, false);
-      addSign('lm_winmart', ...sideT(1).slice(0, 1), y0 + 8.4, sideT(1)[1], ery, 8.2, 2.0, false);
-      addSign('lm_phuclong', ...sideT(-1).slice(0, 1), y0 + 3.8, sideT(-1)[1], ery, 8.0, 2.0, false);
+      const sP = sideT(1), sM = sideT(-1);
+      addSign('lm_lotte_cin', sP[0], y0 + 11.2, sP[1], ery, 9.2, 2.2, false);
+      addSign('lm_winmart', sP[0], y0 + 8.4, sP[1], ery, 8.2, 2.0, false);
+      addSign('lm_phuclong', sM[0], y0 + 3.8, sM[1], ery, 8.0, 2.0, false);
       // Biển phụ mặt hông phía Bắc để dễ nhận diện khi lái từ bắc xuống
       addSign('lm_vc', w * 0.50 + 0.4, y0 + 17.5, 0, Math.PI * 0.5, 16, 3.2, false);
       const tw = w * 0.78, td = d * 0.72;
@@ -728,56 +730,63 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   (data.landmarks || []).forEach(addLM);
 
   // Cụm công trình biểu tượng bên Tây đường Trần Phú đối diện trực tiếp Tháp Trầm Hương (chuẩn 3 video flycam TikTok!):
-  // A) Trung tâm Hội nghị Tỉnh Khánh Hòa (46 Trần Phú): công trình cổ điển tường kem vàng + mái vòm bán cầu TRẮNG nổi bật!
+  // A) Trung tâm Hội nghị Tỉnh Khánh Hòa (46 Trần Phú): dời gọn vào trong khuôn viên (-106, 52), thêm collider thật
   {
-    const hx = -98, hz = 52, hyaw = 0.12;
+    const hx = -106, hz = 52, hyaw = 0.12;
     const ch = Math.cos(hyaw), sh = Math.sin(hyaw);
     const toH = (lx, lz) => [hx + lx * ch + lz * sh, hz - lx * sh + lz * ch];
     const hBox = (mat, w, h, d, lx, ly, lz) => { const [wx, wz] = toH(lx, lz); B.addBox(mat, w, h, d, wx, ly, wz, hyaw, true); };
-    hBox(matColonialWall, 34, 11.5, 26, 0, 5.9, 0);
-    hBox(matWhite, 35.4, 1.3, 27.4, 0, 12.1, 0);
-    hBox(matTerracotta, 35.8, 0.7, 27.8, 0, 12.9, 0);
-    // Hàng cột mặt tiền hướng Đông ra Trần Phú + mái vòm bán cầu trắng đặc trưng 46 Trần Phú
+    hBox(matColonialWall, 32, 11.5, 24, 0, 5.9, 0);
+    hBox(matWhite, 33.4, 1.3, 25.4, 0, 12.1, 0);
+    hBox(matTerracotta, 33.8, 0.7, 25.8, 0, 12.9, 0);
     for (let i = -3; i <= 3; i++) {
-      hBox(matWhite, 0.9, 10.5, 0.9, 17.6, 5.4, i * 3.6);
-      hBox(matGlassBlue, 0.35, 3.4, 2.2, 17.05, 8.2, i * 3.6);
-      hBox(matGlassBlue, 0.35, 3.6, 2.2, 17.05, 3.4, i * 3.6);
+      hBox(matWhite, 0.9, 10.5, 0.9, 16.5, 5.4, i * 3.3);
+      hBox(matGlassBlue, 0.35, 3.4, 2.1, 16.05, 8.2, i * 3.3);
+      hBox(matGlassBlue, 0.35, 3.6, 2.1, 16.05, 3.4, i * 3.3);
     }
-    B.add(matWhite, new THREE.CylinderGeometry(10.8, 11.4, 2.4, 24), hx, 14.2, hz, 0, 0, 0, 1, 1, 1, true);
-    B.add(matWhite, new THREE.SphereGeometry(10.6, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), hx, 15.2, hz, 0, 0, 0, 1, 0.82, 1, true);
+    B.add(matWhite, new THREE.CylinderGeometry(10.2, 10.8, 2.4, 24), hx, 14.2, hz, 0, 0, 0, 1, 1, 1, true);
+    B.add(matWhite, new THREE.SphereGeometry(10.0, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), hx, 15.2, hz, 0, 0, 0, 1, 0.82, 1, true);
     B.add(matGoldTrim, new THREE.CylinderGeometry(0.4, 1.2, 2.0, 10), hx, 24.4, hz, 0, 0, 0, 1, 1, 1, false);
+    addLocalBoxCollider(RAPIER, world, hx, 6.0, hz, 32.5, 12.0, 24.5, hyaw);
   }
-  // B) Công sở Pháp cổ 3 tầng mái ngói đỏ đất nung góc Lê Thánh Tôn – Trần Phú (thấy rõ trong clip @dinhlove79 & @nhadatkhanhhoa!)
+  // B) Công sở Pháp cổ 3 tầng mái ngói đỏ đất nung góc Lê Thánh Tôn – Trần Phú (thêm collider thật!)
   {
-    const cx = -96, cz = -38, cyaw = 0.08;
+    const cx = -98, cz = -40, cyaw = 0.08;
     const cc = Math.cos(cyaw), sc = Math.sin(cyaw);
     const toC = (lx, lz) => [cx + lx * cc + lz * sc, cz - lx * sc + lz * cc];
     const cBox = (mat, w, h, d, lx, ly, lz) => { const [wx, wz] = toC(lx, lz); B.addBox(mat, w, h, d, wx, ly, wz, cyaw, true); };
-    cBox(matColonialWall, 28, 11.2, 19, 0, 5.75, 0);
-    cBox(matWhite, 28.8, 0.9, 19.8, 0, 11.5, 0);
-    // Mái ngói dốc đỏ đất nung (hipped terracotta tile roof)
-    const hip1 = new THREE.ConeGeometry(16.8, 4.8, 4);
+    cBox(matColonialWall, 26, 11.2, 18, 0, 5.75, 0);
+    cBox(matWhite, 26.8, 0.9, 18.8, 0, 11.5, 0);
+    const hip1 = new THREE.ConeGeometry(15.6, 4.6, 4);
     hip1.rotateY(Math.PI * 0.25);
-    B.add(matTerracotta, hip1, cx, 14.2, cz, 0, cyaw, 0, 1.24, 1.0, 0.88, true);
-    // Hàng cửa sổ cổ điển đối xứng
+    B.add(matTerracotta, hip1, cx, 14.1, cz, 0, cyaw, 0, 1.24, 1.0, 0.88, true);
     for (let i = -3; i <= 3; i++) {
-      cBox(matGlassBlue, 1.8, 2.8, 19.3, i * 3.6, 8.2, 0);
-      cBox(matGlassBlue, 1.8, 3.0, 19.3, i * 3.6, 3.6, 0);
+      cBox(matGlassBlue, 1.8, 2.8, 18.3, i * 3.4, 8.2, 0);
+      cBox(matGlassBlue, 1.8, 3.0, 18.3, i * 3.4, 3.6, 0);
     }
+    addLocalBoxCollider(RAPIER, world, cx, 6.0, cz, 26.5, 12.0, 18.5, cyaw);
   }
-  // C) Khối công sở tân cổ điển 7 tầng mái ngói đỏ phía Tây Bắc Tháp Trầm Hương (góc dưới trái clip @nhadatkhanhhoa!)
+  // C) Khối công sở tân cổ điển 7 tầng mái ngói đỏ phía Tây Bắc Tháp Trầm Hương (tường kem lộ rõ, trụ góc trắng + collider thật!)
   {
     const nx = -150, nz = -42, nyaw = 0.06;
-    B.addBox(matColonialWall, 34, 24.5, 22, nx, 12.4, nz, nyaw, true);
-    B.addBox(matWhite, 35.2, 1.1, 23.2, nx, 25.0, nz, nyaw, false);
-    const hip2 = new THREE.ConeGeometry(20.5, 5.5, 4);
+    B.addBox(matColonialWall, 32, 24.5, 20, nx, 12.4, nz, nyaw, true);
+    B.addBox(matWhite, 33.4, 1.1, 21.4, nx, 25.0, nz, nyaw, false);
+    const hip2 = new THREE.ConeGeometry(19.2, 5.2, 4);
     hip2.rotateY(Math.PI * 0.25);
-    B.add(matTerracotta, hip2, nx, 28.2, nz, 0, nyaw, 0, 1.22, 1.0, 0.84, true);
-    // Lưới cửa sổ đều đặn mặt đứng
-    B.addBox(matGlassBlue, 34.3, 20.5, 22.3, nx, 12.8, nz, nyaw, false);
-    for (let fy = 4.5; fy <= 22.5; fy += 3.5) {
-      B.addBox(matColonialWall, 34.7, 0.95, 22.7, nx, fy, nz, nyaw, false);
+    B.add(matTerracotta, hip2, nx, 28.0, nz, 0, nyaw, 0, 1.22, 1.0, 0.84, true);
+    // Cửa sổ kính & gờ tường ngang không nuốt thân công trình
+    B.addBox(matGlassBlue, 32.25, 20.0, 20.25, nx, 12.8, nz, nyaw, false);
+    for (let fy = 4.2; fy <= 22.8; fy += 3.6) {
+      B.addBox(matColonialWall, 32.65, 1.15, 20.65, nx, fy, nz, nyaw, false);
     }
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const rx = nx + sx * 15.8 * Math.cos(nyaw) + sz * 9.8 * Math.sin(nyaw);
+        const rz = nz - sx * 15.8 * Math.sin(nyaw) + sz * 9.8 * Math.cos(nyaw);
+        B.addBox(matColonialWall, 2.2, 24.5, 2.2, rx, 12.4, rz, nyaw, false);
+      }
+    }
+    addLocalBoxCollider(RAPIER, world, nx, 12.5, nz, 32.5, 25.0, 20.5, nyaw);
   }
 
   // Chi tiết đặc trưng từ video TikTok Nha Trang thật:
@@ -873,11 +882,6 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
         if (s % 2 === 0) brDotPos.push(ax, ay, az);
       }
     }
-    // Vệt ánh sáng vàng ấm phản chiếu dưới mặt sông Cái ngay cạnh nhịp cầu
-    const refCv = document.createElement('canvas');
-    if (i === 0) {
-      // Tạo texture chung một lần bên dưới
-    }
   }
   const brLineGeo = new THREE.BufferGeometry();
   brLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(brLinePos, 3));
@@ -908,7 +912,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     for (const side of [-1, 1]) {
       const rm = new THREE.Mesh(new THREE.PlaneGeometry(18, 28), brRefMat);
       rm.rotation.x = -Math.PI * 0.5;
-      rm.position.set(rx + brNx * side * 14, 0.08, rz + brNz * side * 14);
+      rm.position.set(rx + brNx * side * 14, -0.68, rz + brNz * side * 14);
       bridgeNightGroup.add(rm);
     }
   }
@@ -950,7 +954,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     farNightGroup.add(pyl);
   }
   const vpSign = makeSignMeshBuilder(matFarWhite, 'NT_Vinpearl_HillSign');
-  vpSign.addPlate(4700, 245, 2320, -1.08, 620, 110, atlas.uvMap.get('lm_vinpearl_hill'), true);
+  vpSign.addPlate(4700, 195, 2320, -1.08, 340, 58, atlas.uvMap.get('lm_vinpearl_hill'), true);
   vpSign.build(farNightGroup);
   farNightGroup.visible = false;
   group.add(farNightGroup);

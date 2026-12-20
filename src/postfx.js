@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // Cinematic colour grading + subtle directional sun atmospheric glare (linear HDR space, before ACES)
@@ -133,15 +134,21 @@ export class PostFX {
       samples: 16,
     });
 
-    // Skip sky domes, cloud layers, stars, glow sprites, and transparent water in the GTAO normal/depth pass
+    // Cache danh sách vật cần ẩn khỏi lượt GTAO (không gọi scene.traverse mỗi khung hình!)
+    let gtaoHidden = null;
+    let gtaoLastCount = -1;
     const origOverride = this.gtao.overrideVisibility.bind(this.gtao);
     this.gtao.overrideVisibility = () => {
       origOverride();
-      this.scene.traverse((obj) => {
-        if (obj.isSky || obj.userData?.ignoreGTAO || obj.isSprite) {
-          obj.visible = false;
-        }
-      });
+      const curCount = this.scene.children.length;
+      if (!gtaoHidden || curCount !== gtaoLastCount) {
+        gtaoHidden = [];
+        this.scene.traverse((obj) => {
+          if (obj.isSky || obj.userData?.ignoreGTAO || obj.isSprite) gtaoHidden.push(obj);
+        });
+        gtaoLastCount = curCount;
+      }
+      for (let i = 0; i < gtaoHidden.length; i++) gtaoHidden[i].visible = false;
     };
 
     // Run AO at 60% resolution for smooth high FPS (bilateral Poisson denoise upsamples cleanly)
@@ -160,6 +167,9 @@ export class PostFX {
     this.grading = new ShaderPass(GradingShader);
     this.grading.uniforms.uAspect.value = w / Math.max(1, h);
     this.composer.addPass(this.grading);
+
+    this.smaa = new SMAAPass(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)));
+    this.composer.addPass(this.smaa);
 
     this.output = new OutputPass();
     this.composer.addPass(this.output);
@@ -193,6 +203,7 @@ export class PostFX {
 
   setQuality(q) {
     this.quality = q;
+    this.smaa.enabled = q !== 'low';
     this.gtao.enabled = q === 'ultra';
     this.bloom.enabled = q !== 'low';
     this.grading.enabled = q !== 'low';

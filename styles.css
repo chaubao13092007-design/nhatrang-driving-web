@@ -260,8 +260,10 @@ kbd {
 /* Bottom Instrument Cluster */
 #bottom-cluster {
   position: fixed;
-  bottom: 12px;
+  bottom: 8px;
   left: 50%;
+  transform: translateX(-50%) scale(0.86);
+  transform-origin: bottom center;
   transform: translateX(-50%);
   z-index: 20;
   display: flex;
@@ -428,6 +430,7 @@ kbd {
   border-radius: 5px;
   font-size: 10px;
   font-weight: 700;
+  white-space: nowrap;
   background: rgba(30, 41, 59, 0.7);
   color: #475569;
 }

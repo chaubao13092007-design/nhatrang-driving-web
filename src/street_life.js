@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 
 // Đời sống đường phố Nha Trang (tối ưu 60 FPS: toàn bộ dùng InstancedMesh + 1 LineSegments duy nhất):
 // 1. Xe máy đỗ vỉa hè (Honda Wave/Vision/SH) xếp hàng trước các cửa hàng, quán ăn, khách sạn thật từ OSM.
@@ -200,34 +200,36 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
           const t = d / len;
           const cx = ax + dx * t, cz = az + dz * t;
           const onRiver = cz < -2050 && cz > -2580 && cx > -1100;
-          if (!onRiver) {
+          if (!onRiver && d > 9 && d < len - 9) {
+            // Tách rõ làn xe máy (7.2 m), bàn ghế cà phê (9.5 m) & phá đối xứng 2 bên trái/phải tự nhiên hơn!
             for (const side of [-1, 1]) {
-              const sLat = side * 7.8; // mép vỉa hè ngoài làn xe
-              const sx = cx + rx * sLat, sz = cz + rz * sLat;
-              const r = h01(fbSeed * 3 + side);
-              if (motoPlacements.length < 900 && r < 0.72) {
-                const cnt = r < 0.35 ? 3 : 2;
+              const r = h01(fbSeed * 3.7 + side * 1.9);
+              const asymShift = (h01(fbSeed * 5.3 + side) - 0.5) * 6.5;
+              const bx = cx + (dx / len) * asymShift;
+              const bz = cz + (dz / len) * asymShift;
+              if (motoPlacements.length < 900 && r < 0.62) {
+                const cnt = r < 0.28 ? 3 : 2;
                 for (let k = 0; k < cnt; k++) {
                   motoPlacements.push({
-                    x: sx + (dx / len) * (k * 1.15),
-                    z: sz + (dz / len) * (k * 1.15),
-                    yaw: yaw + side * 1.1 + (h01(fbSeed * 7 + k) - 0.5) * 0.25,
+                    x: bx + rx * (side * 7.2) + (dx / len) * (k * 1.25),
+                    z: bz + rz * (side * 7.2) + (dz / len) * (k * 1.25),
+                    yaw: yaw + side * 1.08 + (h01(fbSeed * 7 + k) - 0.5) * 0.28,
                     seed: fbSeed * 11 + k,
                   });
                 }
               }
-              if (cafePlacements.length < 340 && r > 0.32 && r < 0.75) {
+              if (cafePlacements.length < 340 && r >= 0.42 && r < 0.86) {
                 cafePlacements.push({
-                  x: cx + rx * (side * 9.0),
-                  z: cz + rz * (side * 9.0),
-                  yaw: yaw + (side > 0 ? Math.PI : 0),
+                  x: bx + rx * (side * 9.5),
+                  z: bz + rz * (side * 9.5),
+                  yaw: yaw + (side > 0 ? Math.PI : 0) + (h01(fbSeed * 2.1 + side) - 0.5) * 0.2,
                   isRed: h01(fbSeed * 13 + side) > 0.48,
                 });
               }
-              if (awningPlacements.length < 280 && r > 0.45) {
+              if (awningPlacements.length < 280 && r > 0.58) {
                 awningPlacements.push({
-                  x: cx + rx * (side * 9.6),
-                  z: cz + rz * (side * 9.6),
+                  x: bx + rx * (side * 9.8),
+                  z: bz + rz * (side * 9.8),
                   yaw: yaw + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5),
                   seed: fbSeed * 17 + side,
                 });
@@ -309,11 +311,16 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     }
   }
 
-  // Dựng InstancedMesh Mái hiên bạt di động đặc trưng phố phường Việt Nam (1 draw call!)
+  // Dựng InstancedMesh Mái hiên bạt di động CÓ 2 CỘT CHỐNG XUỐNG VỈA HÈ (hết cảnh bạt bay lơ lửng!)
   if (awningPlacements.length) {
-    const awGeo = new THREE.BoxGeometry(4.4, 0.08, 1.85);
-    awGeo.rotateX(0.32);
-    awGeo.translate(0, 2.85, 0.65);
+    const awTop = new THREE.BoxGeometry(4.4, 0.08, 1.85);
+    awTop.rotateX(0.28);
+    awTop.translate(0, 2.85, 0.65);
+    const awPostL = new THREE.CylinderGeometry(0.032, 0.035, 2.68, 5);
+    awPostL.translate(-2.05, 1.34, 1.48);
+    const awPostR = new THREE.CylinderGeometry(0.032, 0.035, 2.68, 5);
+    awPostR.translate(2.05, 1.34, 1.48);
+    const awGeo = mergeGeometries([toNI(awTop), toNI(awPostL), toNI(awPostR)], false);
     const awMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
     const awPalette = [0x0369a1, 0xb91c1c, 0x15803d, 0xd97706, 0x1e40af, 0x0f766e];
     const mAw = new THREE.InstancedMesh(awGeo, awMat, awningPlacements.length);

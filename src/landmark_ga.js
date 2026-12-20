@@ -177,7 +177,8 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
     map: platSignTex, roughness: 0.38, metalness: 0.08,
     emissive: 0xffffff, emissiveMap: platSignTex, emissiveIntensity: 0,
   });
-  const clockMat = new THREE.MeshStandardMaterial({ map: makeClockTex(), roughness: 0.35, emissive: 0xfff3c4, emissiveMap: makeClockTex(), emissiveIntensity: 0 });
+  const clockTex = makeClockTex();
+  const clockMat = new THREE.MeshStandardMaterial({ map: clockTex, roughness: 0.35, emissive: 0xfff3c4, emissiveMap: clockTex, emissiveIntensity: 0 });
 
   // --- 1. Thân nhà ga chính (dài ~106 m, sâu ~14 m) ---
   // Hai cánh trái/phải 1 tầng cao (8.4 m) + khối sảnh trung tâm 2 tầng uy nghi (12.6 m)
@@ -237,7 +238,8 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   // Trán mái + Bảng hiệu chữ lớn "GA NHA TRANG" (mặt trước Thái Nguyên -Z và mặt sau sân ga +Z)
   addBoxBatched(root, 22.0, 3.2, 0.85, 0, 13.7, -7.8, wallMat);
   addBoxBatched(root, 22.6, 0.42, 1.15, 0, 15.45, -7.8, trimMat);
-  addBatched(root, new THREE.PlaneGeometry(18.6, 4.0), 0, 13.55, -8.32, mainSignMat, false, 0, Math.PI, 0);
+  // Đẩy biển chính ra trước gờ phào (-8.58 < -8.50) và nâng lên y=14.0 để không bị phào cắt chữ "1936"!
+  addBatched(root, new THREE.PlaneGeometry(18.6, 3.6), 0, 14.25, -8.58, mainSignMat, false, 0, Math.PI, 0);
 
   // Đồng hồ cổ điển phía trên bảng hiệu mặt trước
   addBatched(root, new THREE.CylinderGeometry(1.15, 1.15, 0.28, 16), 0, 16.55, -7.85, trimMat, false, Math.PI / 2, 0, 0);
@@ -246,8 +248,8 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   // Biển nhỏ "GA NHA TRANG" gắn trên mặt sau (hướng về sân ga/tàu)
   addBatched(root, new THREE.PlaneGeometry(14.0, 3.0), 0, 13.4, 8.05, mainSignMat, false);
 
-  // Biển tên cổng ngoài sát Thái Nguyên (đặt gọn trước sảnh tránh cột đèn & cây)
-  const pylonSign = { position: new THREE.Vector3(-1, 0, -15.5) };
+  // Biển tên cổng ngoài sát Thái Nguyên (đặt lệch gọn bên hông sân để không chắn chính diện cửa sảnh)
+  const pylonSign = { position: new THREE.Vector3(-14.5, 0, -15.5) };
   addBoxBatched(pylonSign, 0.35, 3.8, 0.35, -3.2, 1.9, 0, trimMat);
   addBoxBatched(pylonSign, 0.35, 3.8, 0.35, 3.2, 1.9, 0, trimMat);
   addBoxBatched(pylonSign, 7.2, 1.7, 0.28, 0, 3.4, 0, trimMat);

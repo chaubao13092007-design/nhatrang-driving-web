@@ -79,8 +79,6 @@ export class SkyLayers {
           float horizon = smoothstep(0.0, 0.16, d.y);
           float a = density * uOpacity * horizon;
           gl_FragColor = vec4(col, a);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
         }
       `,
       transparent: true,
@@ -130,14 +128,14 @@ export class SkyLayers {
           vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           p.z = p.w * 0.99999; // pin to far plane so stars stay visible inside mirrors (far 150-400 m) too!
           gl_Position = p;
-          gl_PointSize = 2.2 * uPixelRatio;
+          gl_PointSize = 1.45 * uPixelRatio;
         }
       `,
       fragmentShader: /* glsl */ `
         varying vec3 vColor;
         void main() {
           float d = length(gl_PointCoord - 0.5);
-          float a = smoothstep(0.5, 0.14, d) * 0.95;
+          float a = smoothstep(0.5, 0.14, d) * 0.52;
           if (a <= 0.01) discard;
           gl_FragColor = vec4(vColor, a);
         }
@@ -152,6 +150,39 @@ export class SkyLayers {
     this.stars.visible = false;
     this.stars.userData.ignoreGTAO = true;
     scene.add(this.stars);
+
+    // Vòm trời đêm xanh hải quân sâu thẳm (thay thế bầu trời Preetham nâu tím bùn khi mặt trời lặn dưới chân trời)
+    const nightGeo = new THREE.SphereGeometry(2800, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    this.nightMat = new THREE.ShaderMaterial({
+      uniforms: {},
+      vertexShader: /* glsl */ `
+        varying vec3 vD;
+        void main() {
+          vD = normalize(position);
+          vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          p.z = p.w * 0.999995;
+          gl_Position = p;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vD;
+        void main() {
+          float h = clamp(vD.y, 0.0, 1.0);
+          vec3 hor = vec3(0.032, 0.056, 0.115); // chân trời xanh thẫm pha ánh đèn đô thị biển
+          vec3 zen = vec3(0.006, 0.014, 0.038); // đỉnh trời đêm xanh navy sâu
+          gl_FragColor = vec4(mix(hor, zen, pow(h, 0.58)), 1.0);
+        }
+      `,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    });
+    this.nightDome = new THREE.Mesh(nightGeo, this.nightMat);
+    this.nightDome.frustumCulled = false;
+    this.nightDome.renderOrder = -12;
+    this.nightDome.visible = false;
+    this.nightDome.userData.ignoreGTAO = true;
+    scene.add(this.nightDome);
   }
 
   setPixelRatio(pr) {
@@ -185,11 +216,13 @@ export class SkyLayers {
       u.uOpacity.value = 0.82;
     }
     this.stars.visible = mode === 'night';
+    if (this.nightDome) this.nightDome.visible = mode === 'night';
   }
 
   update(timeSec, camPos) {
     this.cloudMat.uniforms.uTime.value = timeSec;
     this.clouds.position.set(camPos.x, 0, camPos.z);
     this.stars.position.set(camPos.x, 0, camPos.z);
+    if (this.nightDome) this.nightDome.position.set(camPos.x, 0, camPos.z);
   }
 }

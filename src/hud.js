@@ -218,8 +218,15 @@ export class VehicleHUD {
       } else {
         region = 'NÚT NỐI ĐÈO KHÁNH LÊ / QL.1A';
       }
-      this.elRegionTitle.textContent = region;
-      this.elRegionSub.innerHTML = `Độ cao: <b>+${Math.max(0, carPos.y - 0.5).toFixed(1)} m</b> • Tọa độ: (${Math.round(carPos.x)}, ${Math.round(carPos.z)}) • <b>${this.currentFps}</b> FPS`;
+      if (this._lastRegion !== region) {
+        this._lastRegion = region;
+        this.elRegionTitle.textContent = region;
+      }
+      const subText = `Độ cao: +${Math.max(0, carPos.y - 0.5).toFixed(1)} m • Tọa độ: (${Math.round(carPos.x)}, ${Math.round(carPos.z)}) • ${this.currentFps} FPS`;
+      if (this._lastRegionSub !== subText) {
+        this._lastRegionSub = subText;
+        this.elRegionSub.textContent = subText;
+      }
     }
   }
 }

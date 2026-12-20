@@ -260,9 +260,10 @@ export function createWaterShaderMaterial(opts = {}) {
         float h0 = wFbm(wp * 0.14, uTime);
         float hx = wFbm((wp + vec2(eps, 0.0)) * 0.14, uTime);
         float hz = wFbm((wp + vec2(0.0, eps)) * 0.14, uTime);
-        float detail = (wNoise(wp * 0.55 + vec2(-uTime * 0.6, uTime * 0.35)) - 0.5) * 0.10;
+        float detailX = (wNoise(wp * 0.55 + vec2(-uTime * 0.6, uTime * 0.35)) - 0.5) * 0.10;
+        float detailZ = (wNoise(wp * 0.51 + vec2(uTime * 0.42, -uTime * 0.53)) - 0.5) * 0.10;
         float nScale = mix(0.09, 0.34, rippleFade);
-        vec3 N = normalize(vec3((h0 - hx) * nScale + detail * rippleFade, 1.0, (h0 - hz) * nScale));
+        vec3 N = normalize(vec3((h0 - hx) * nScale + detailX * rippleFade, 1.0, (h0 - hz) * nScale + detailZ * rippleFade));
 
         // Khoảng cách từ bờ cát Nha Trang (cong nhẹ theo cung vịnh Trần Phú!)
         float shoreDist = 180.0;

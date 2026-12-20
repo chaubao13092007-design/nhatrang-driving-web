@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
-import { createWaterShaderMaterial } from './textures.js?v=20261220real1';
+import { createWaterShaderMaterial } from './textures.js?v=20261220audit1';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
@@ -216,11 +216,12 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
           if (dot(cr, cr) < 1e-10) return vec4(1.0, 1.0, 1.0, 0.0);
           vec3 wN = normalize(cr);
           float dist = length(vBldRPos);
-          float fade = 1.0 - smoothstep(135.0, 290.0, dist);
+          // Kéo dài tầm hiển thị cửa sổ cao ốc tới 860 m (tránh khối hộp trơn bệt ở trung cảnh!)
+          float fade = 1.0 - smoothstep(380.0, 860.0, dist);
           if (abs(wN.y) > 0.65) {
             if (vBldWPos.y > 2.5) {
-              // Mái tôn nhà phố Nha Trang thật (từ flycam đường 2/4): xanh dương, đỏ gạch, xanh ngọc, xám sáng
-              float rId = ntHash(floor(vBldWPos.xz * 0.095));
+              // Mái tôn nhà phố Nha Trang theo cụm khối lớn hơn (~32 m, hạn chế cắt ô caro 10.5 m trên 1 mái lớn!)
+              float rId = ntHash(floor(vBldWPos.xz * 0.032));
               vec3 rCol = rId < 0.22 ? vec3(0.18, 0.36, 0.56)
                 : (rId < 0.40 ? vec3(0.56, 0.24, 0.20)
                 : (rId < 0.52 ? vec3(0.20, 0.44, 0.42)
@@ -426,20 +427,26 @@ function paintWhiteBase(geo, hBase = 1.45, barkHex = 0x6f5038) {
 }
 
 function makePropKit() {
-  // Dừa biển thân cong tự nhiên (quét vôi trắng nhẹ 1,1 m sát gốc) + tàu lá dừa cong rũ 4 đốt mảnh mềm (0 draw call thêm!)
+  // Lưới thân dừa: chỉ tô trắng đoạn gốc riêng (đốt 0 cao 1.15 m) → hết vệt chuyển mờ trắng–nâu nhòe trên gốc dừa!
   const pSegs = [];
   let px = 0, py = 0;
-  for (let i = 0; i < 5; i++) {
-    const r0 = 0.21 - i * 0.024, r1 = 0.18 - i * 0.024;
-    const h = 1.62;
+  for (let i = 0; i < 6; i++) {
+    const r0 = 0.21 - i * 0.020, r1 = 0.185 - i * 0.020;
+    const h = i === 0 ? 1.15 : 1.38;
     const sg = new THREE.CylinderGeometry(r1, r0, h, 8).toNonIndexed();
-    sg.rotateZ(-0.045 * (i + 1));
+    sg.rotateZ(-0.04 * (i + 1));
     sg.translate(px, py + h * 0.5, 0);
-    px += Math.sin(0.045 * (i + 1)) * h;
-    py += Math.cos(0.045 * (i + 1)) * h - 0.05;
+    // Tô màu từng đốt dứt khoát (đốt 0 trắng vôi, đốt 1..5 nâu vỏ dừa)
+    const pCnt = sg.attributes.position.count;
+    const cols = new Float32Array(pCnt * 3);
+    const c = new THREE.Color(i === 0 ? 0xeef1f3 : 0x6b4e38);
+    for (let k = 0; k < pCnt; k++) { cols[k * 3] = c.r; cols[k * 3 + 1] = c.g; cols[k * 3 + 2] = c.b; }
+    sg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    px += Math.sin(0.04 * (i + 1)) * h;
+    py += Math.cos(0.04 * (i + 1)) * h - 0.04;
     pSegs.push(sg);
   }
-  const palmTrunk = paintWhiteBase(mergeGeometries(pSegs, false), 1.15, 0x6b4e38);
+  const palmTrunk = mergeGeometries(pSegs, false);
   pSegs.forEach((g) => g.dispose());
   // Tàu lá dừa cong vòm 4 đốt mảnh & xòe lá hình chữ V tự nhiên (không còn cứng như chân nhện!)
   const pfParts = [];
@@ -749,8 +756,8 @@ function buildPalms(kit, parent, list) {
     d.scale.setScalar(s);
     d.updateMatrix();
     trunks.setMatrixAt(li, d.matrix);
-    // Khớp đỉnh thân dừa cong (5 đốt: x≈1.09, y≈7.74)
-    top.set(1.09, 7.74, 0).applyMatrix4(d.matrix);
+    // Khớp đỉnh thân dừa cong (6 đốt: x≈1.09, y≈7.78)
+    top.set(1.09, 7.78, 0).applyMatrix4(d.matrix);
     for (let j = 0; j < 12; j++) {
       f.position.copy(top);
       const tier = j % 3;
@@ -1254,11 +1261,11 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
     t.gen = null;
   };
 
-  // Lưới xa của từng ô (dựng sẵn lúc mở game: rẻ, cần ngay cho đường chân trời)
+  // Lưới xa của từng ô (dùng NT_Ground thay NT_Building để cầu ở xa >750 m KHÔNG bị sơn thành mái tôn xanh/đỏ!)
   for (const t of tiles.values()) {
     const geo = farTileGeometry(t, T, { road: t.road?.geometry, ground: t.ground?.geometry, osm: t.bld?.geometry }, data.heights.ground);
     if (!geo.index.count) { geo.dispose(); continue; }
-    const far = new THREE.Mesh(geo, mats.NT_Building);
+    const far = new THREE.Mesh(geo, mats.NT_Ground);
     far.name = 'NT_Far_' + t.file;
     far.castShadow = false;
     far.receiveShadow = false;

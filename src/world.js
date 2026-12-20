@@ -11,13 +11,13 @@ import {
   buildDaLatCity,
   buildHaNoiCity,
 } from './world_cities.js';
-import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220real1';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
+import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220audit1';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220real1';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220real1';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261220real1';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220real1';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220audit1';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220audit1';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261220audit1';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220audit1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -51,14 +51,14 @@ function addSkyGain(sky) {
 // [SỬA chân thật] Thông số ánh sáng theo giờ. skyGain: độ sáng trời; hemi/fill: ánh sáng nền phụ; exposure: phơi sáng;
 // fog: mật độ sương FogExp2; groundRad: độ sáng mặt đất trong ảnh phản chiếu (thay nửa dưới trời Preetham vốn sáng như trời).
 const TIME_PRESETS = {
-  dawn: { elev: 12, azim: 82, sun: 3.1, sunCol: 0xffdcaa, ambSky: 0xdbeafe, ambGround: 0x6b6258, fogCol: 0xd3dbe2,
-    skyGain: 0.28, hemi: 0.38, fill: 0.04, exposure: 1.12, fog: 0.00032, groundRad: [0.1, 0.09, 0.075] },
-  noon: { elev: 52, azim: 118, sun: 4.5, sunCol: 0xfff5de, ambSky: 0xd9effe, ambGround: 0x70695d, fogCol: 0xb4cde6,
-    skyGain: 0.16, hemi: 0.34, fill: 0.03, exposure: 1.0, fog: 0.00028, groundRad: [0.30, 0.29, 0.26] },
-  sunset: { elev: 6, azim: 265, sun: 2.8, sunCol: 0xff9e5e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xdcae92,
-    skyGain: 0.32, hemi: 0.42, fill: 0.04, exposure: 1.4, fog: 0.00032, groundRad: [0.1, 0.075, 0.055] },
-  night: { elev: -12, azim: 260, sun: 0.18, sunCol: 0x7da7e0, ambSky: 0x1e293b, ambGround: 0x1a1c22, fogCol: 0x0b1324,
-    skyGain: 1.0, hemi: 0.3, fill: 0.05, exposure: 1.05, fog: 0.00075, groundRad: [0.004, 0.0045, 0.006],
+  dawn: { elev: 14, azim: 85, sun: 3.4, sunCol: 0xffe2b5, ambSky: 0xd0e8fb, ambGround: 0x6b6258, fogCol: 0xcbe0ef,
+    skyGain: 0.24, hemi: 0.36, fill: 0.04, exposure: 1.08, fog: 0.00024, groundRad: [0.12, 0.10, 0.08] },
+  noon: { elev: 52, azim: 112, sun: 4.8, sunCol: 0xfff7e2, ambSky: 0xcae6ff, ambGround: 0x736b5e, fogCol: 0xafd0ee,
+    skyGain: 0.18, hemi: 0.32, fill: 0.03, exposure: 0.98, fog: 0.00018, groundRad: [0.30, 0.29, 0.26] },
+  sunset: { elev: 7, azim: 265, sun: 3.0, sunCol: 0xffa05e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xd8a88c,
+    skyGain: 0.30, hemi: 0.40, fill: 0.04, exposure: 1.32, fog: 0.00026, groundRad: [0.10, 0.075, 0.055] },
+  night: { elev: -12, azim: 260, sun: 0.22, sunCol: 0x7da7e0, ambSky: 0x182538, ambGround: 0x141820, fogCol: 0x071022,
+    skyGain: 0.0, hemi: 0.26, fill: 0.04, exposure: 1.06, fog: 0.00062, groundRad: [0.004, 0.005, 0.008],
     moonElev: 40, moonAzim: 215 },
 };
 
@@ -170,10 +170,10 @@ export class OpenWorldMap {
 
   setTimePreset(mode) {
     const u = this.sky.material.uniforms;
-    u['turbidity'].value = 6.5;
-    u['rayleigh'].value = mode === 'sunset' ? 3.4 : 2.1;
-    u['mieCoefficient'].value = 0.005;
-    u['mieDirectionalG'].value = 0.82;
+    u['turbidity'].value = mode === 'noon' ? 3.2 : (mode === 'dawn' ? 3.8 : 5.5);
+    u['rayleigh'].value = mode === 'sunset' ? 3.2 : 1.85;
+    u['mieCoefficient'].value = mode === 'noon' ? 0.003 : 0.0045;
+    u['mieDirectionalG'].value = 0.80;
 
     const P = TIME_PRESETS[mode] || TIME_PRESETS.dawn;
     const isNight = mode === 'night';
@@ -368,6 +368,7 @@ export class OpenWorldMap {
       };
       o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
     });
+    for (const oldMat of cache.keys()) oldMat.dispose();
     if (count) console.log(`[Bản đồ] Đã đổi ${count} vật liệu phẳng sang vật liệu nhận ánh sáng`);
   }
 
@@ -410,33 +411,7 @@ export class OpenWorldMap {
       if (o.geometry.attributes.color) o.geometry.deleteAttribute('color');
       o.castShadow = true;
       o.receiveShadow = true;
-      if (o.name === 'TT_GlassCore' || o.name === 'TT_BudWindows') {
-        o.material = new THREE.MeshPhysicalMaterial({
-          color: 0x0c598a,
-          metalness: 0.15,
-          roughness: 0.08,
-          reflectivity: 0.95,
-          transparent: true,
-          opacity: 0.78,
-          side: THREE.DoubleSide,
-        });
-      } else if (o.name.includes('Petal') || o.name.includes('BudFrames')) {
-        o.material = new THREE.MeshStandardMaterial({
-          color: 0xf1ece2, // [SỬA chân thật] sơn trắng thật phản xạ ~85 % (trước 0xfbf7ee ≈ 95 %, gần như trắng tuyệt đối)
-          roughness: 0.58,
-          metalness: 0.02,
-          side: THREE.DoubleSide,
-          // [SỬA chân thật] cánh tháp mỏng 2 mặt: đổ bóng cả 2 mặt gây vằn vòng tròn (shadow acne) trên cánh → chỉ mặt trước
-          shadowSide: THREE.FrontSide,
-        });
-      } else if (o.name.includes('Wave')) {
-        o.material = new THREE.MeshStandardMaterial({
-          color: 0xf6ebd4,
-          roughness: 0.62,
-        });
-      } else if (o.name === 'TT_Swallows') {
-        o.material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
-      }
+      // Vật liệu kính xanh coban world-space & cánh sen được buildTramHuongSquare gán trực tiếp (không tạo thừa 24 material!)
     });
     ntGroup.add(thRoot);
 
@@ -837,41 +812,50 @@ export class OpenWorldMap {
     }
   }
 
-  update(timeSec, carPos, camera = null) {
-    this.waterMaterials.forEach((wm) => {
-      wm.uniforms.uTime.value = timeSec;
-    });
-    if (this.skyLayers) {
-      this.skyLayers.update(timeSec, camera ? camera.position : carPos);
+  update(timeSec, carPos, camera = null, paused = false) {
+    if (!paused) {
+      this.waterMaterials.forEach((wm) => {
+        wm.uniforms.uTime.value = timeSec;
+      });
+      if (this.skyLayers) {
+        this.skyLayers.update(timeSec, camera ? camera.position : carPos);
+      }
+    } else if (this.skyLayers && camera) {
+      this.skyLayers.clouds.position.set(camera.position.x, 0, camera.position.z);
+      this.skyLayers.stars.position.set(camera.position.x, 0, camera.position.z);
+      if (this.skyLayers.nightDome) this.skyLayers.nightDome.position.set(camera.position.x, 0, camera.position.z);
     }
 
-    // [SỬA chân thật] Vùng bóng bám theo xe, tâm lệch về phía camera đang nhìn (để phủ đoạn đường phía trước),
-    // rồi làm tròn theo đúng kích thước 1 điểm ảnh bản đồ bóng trên mặt phẳng vuông góc tia nắng → bóng không rung/lấp lánh.
+    // Tự mở rộng vùng bóng đổ khi góc nhìn bay cao (flycam) để toàn bộ tháp, cây, quảng trường vẫn có bóng nắng rõ nét!
+    const camH = camera ? Math.max(0, camera.position.y - carPos.y) : 0;
+    const dynHalf = camH > 14 ? Math.min(130, SHADOW_HALF + (camH - 14) * 2.2) : SHADOW_HALF;
+    const sc = this.sun.shadow.camera;
+    if (Math.abs(sc.right - dynHalf) > 2.5) {
+      sc.left = -dynHalf; sc.right = dynHalf; sc.top = dynHalf; sc.bottom = -dynHalf;
+      sc.updateProjectionMatrix();
+    }
     const c = this._shadowCenter.copy(carPos);
     if (camera) {
       camera.getWorldDirection(this._camFwd);
       this._camFwd.y = 0;
-      if (this._camFwd.lengthSq() > 1e-6) c.addScaledVector(this._camFwd.normalize(), SHADOW_AHEAD);
+      if (this._camFwd.lengthSq() > 1e-6) c.addScaledVector(this._camFwd.normalize(), camH > 14 ? 0 : SHADOW_AHEAD);
     }
     const L = this.lightDir;
-    // Trục X/Y của camera bóng y như Object3D.lookAt tính (up = trục Y thế giới)
     const ax = this._shadowAxX.set(0, 1, 0).cross(L);
     if (ax.lengthSq() < 1e-8) ax.set(1, 0, 0);
     ax.normalize();
     const ay = this._shadowAxY.copy(L).cross(ax).normalize();
-    const texel = (2 * SHADOW_HALF) / this.sun.shadow.mapSize.x;
+    const texel = (2 * dynHalf) / this.sun.shadow.mapSize.x;
     const px = c.dot(ax), py = c.dot(ay), pz = c.dot(L);
     c.copy(ax).multiplyScalar(Math.round(px / texel) * texel)
       .addScaledVector(ay, Math.round(py / texel) * texel)
       .addScaledVector(L, pz);
     this.sun.target.position.copy(c);
-    this.sun.position.copy(c).addScaledVector(L, 150);
+    this.sun.position.copy(c).addScaledVector(L, 180);
 
-    // [MỚI khuôn thành phố] Ở Nha Trang thì ẩn nhóm 3 bản đồ đã dời (cách ≥ 10 km) và ngược lại — đỡ lệnh vẽ thừa
     const inNhaTrang = carPos.x > NT_WEST_LIMIT;
-    // [HIỆU NĂNG] chỉ vẽ chi tiết các ô phố quanh camera, xa hơn dùng lưới rút gọn; va chạm chỉ nạp quanh xe
     if (this.city) this.city.update(inNhaTrang && camera ? camera.position : null, carPos);
-    if (inNhaTrang) {
+    if (inNhaTrang && !paused) {
       if (this.tramHuongSquare) this.tramHuongSquare.update(timeSec);
       if (this.trafficNT) this.trafficNT.update(timeSec, carPos);
     }
