@@ -15,7 +15,7 @@ import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20
 import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
 import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220audit1';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220audit1';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220th3';
 import { buildNhaTrangStreetLife } from './street_life.js?v=20261220audit1';
 import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220audit1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
@@ -392,31 +392,23 @@ export class OpenWorldMap {
       onProgress,
     });
 
-    // Tháp Trầm Hương (tram_huong.glb, CHƯA sửa kiến trúc ở bước này): đặt đúng tâm mặt bằng OSM (= gốc toạ độ).
-    // Hướng: mô hình 5 cánh khớp mặt bằng OSM nhất ở góc xoay 0° (dò 0–72°), nên giữ nguyên hướng.
+    // Tháp Trầm Hương 1:1 mét điêu khắc bằng Blender 5.3 (tools/city/build_tramhuong.py), khớp OSM way 232454020.
+    // Giữ nguyên normals EdgeSplit sắc nét từ Blender (không gọi lại computeVertexNormals làm mềm cạnh!).
     onProgress(50, 'Đang dựng Tháp Trầm Hương...');
     const thLm = this.city.landmarks.tram_huong || { x: 0, z: 0 };
     const thX = thLm.x, thZ = thLm.z;
-    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb');
+    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb?v=20261220th2');
     const thRoot = thGltf.scene;
-    thRoot.scale.setScalar(STUD);
-    thRoot.position.set(thX, H_PLAZA - 0.15, thZ);
+    thRoot.scale.setScalar(1.0);
+    thRoot.position.set(thX, H_PLAZA, thZ);
     thRoot.traverse((o) => {
       if (!o.isMesh) return;
-      if (o.name.includes('_M0') || o.name.includes('_MX') || o.name.includes('_MZ')) {
-        o.visible = false;
-        return;
-      }
-      o.geometry.computeVertexNormals();
-      if (o.geometry.attributes.color) o.geometry.deleteAttribute('color');
-      o.castShadow = true;
+      o.castShadow = !o.name.includes('Swallows');
       o.receiveShadow = true;
-      // Vật liệu kính xanh coban world-space & cánh sen được buildTramHuongSquare gán trực tiếp (không tạo thừa 24 material!)
     });
     ntGroup.add(thRoot);
 
-    // Khu vực Tháp Trầm Hương & Quảng trường 2/4 nâng cấp 1:1 (bệ granite tròn 5 bậc, 5 bồn hoa, Cột Cờ Tổ quốc 20 m,
-    // chữ check-in I ♥ NHA TRANG, sân khấu & màn LED Festival Biển, ghế đá, bờ kè & dãy dù bãi biển)
+    // Khu vực Tháp Trầm Hương & Quảng trường 2/4 nâng cấp 1:1
     this.tramHuongSquare = buildTramHuongSquare({
       RAPIER: this.RAPIER,
       world: this.world,
@@ -426,12 +418,12 @@ export class OpenWorldMap {
       thZ,
       yPlaza: H_PLAZA,
     });
-    // Va chạm khớp đúng bệ tròn r = 14,3 m & thân Tháp Trầm Hương
+    // Va chạm khớp bệ ngôi sao r ~ 12,6 m & thân Tháp Trầm Hương r ~ 7,8 m
     this.world.createCollider(
-      this.RAPIER.ColliderDesc.cylinder(0.62, 14.3).setTranslation(thX, H_PLAZA + 0.48, thZ).setFriction(0.9)
+      this.RAPIER.ColliderDesc.cylinder(0.42, 12.6).setTranslation(thX, H_PLAZA + 0.36, thZ).setFriction(0.9)
     );
     this.world.createCollider(
-      this.RAPIER.ColliderDesc.cylinder(12.0, 8.5).setTranslation(thX, H_PLAZA + 12.0, thZ).setFriction(0.9)
+      this.RAPIER.ColliderDesc.cylinder(11.5, 7.8).setTranslation(thX, H_PLAZA + 11.5, thZ).setFriction(0.9)
     );
 
     // 4 đèn pha kiến trúc chiếu tháp ban đêm
