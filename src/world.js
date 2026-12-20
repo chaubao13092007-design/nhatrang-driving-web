@@ -12,8 +12,9 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220shops2';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220real';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -204,6 +205,7 @@ export class OpenWorldMap {
     this._isNight = isNight;
     if (this.city) this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
     if (this.gaNhaTrang) this.gaNhaTrang.setNight(isNight);
+    if (this.realLandmarks) this.realLandmarks.setNight(isNight);
 
     // Bake live PMREM Sky Environment Map so Vios clearcoat, Tháp Trầm Hương & glass towers reflect the real sky!
     if (this.pmrem) {
@@ -309,6 +311,7 @@ export class OpenWorldMap {
     this.relightFlatMaterials();
     if (this.city) this.city.setNight(this._isNight);
     if (this.gaNhaTrang) this.gaNhaTrang.setNight(this._isNight);
+    if (this.realLandmarks) this.realLandmarks.setNight(this._isNight);
 
     onProgress(96, 'Hoàn tất nạp bản đồ liên tỉnh Việt Nam!');
   }
@@ -461,6 +464,22 @@ export class OpenWorldMap {
         landmark: this.city.landmarks.ga_nhatrang,
         yGround: H_PLAZA,
       });
+    }
+
+    // 14 công trình biểu tượng 3D Nha Trang + 420 biển hiệu tên thật từ OSM
+    try {
+      const poiRes = await fetch('./assets/data/nt_real_pois.json?v=20261220real');
+      if (poiRes.ok) {
+        const poiData = await poiRes.json();
+        this.realLandmarks = buildNhaTrangLandmarksAndPois({
+          RAPIER: this.RAPIER,
+          world: this.world,
+          parent: ntGroup,
+          data: poiData,
+        });
+      }
+    } catch (e) {
+      console.warn('Real landmarks/POIs load skipped:', e);
     }
 
     // Hòn Tre & núi xa (nt_vista.glb): đúng tỉ lệ thật (xem VISTA_SCALE), tâm trùng gốc, không xoay → Hòn Tre ở phía

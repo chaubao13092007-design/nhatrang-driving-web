@@ -1,0 +1,610 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real';
+
+// Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
+const SIGN_STYLES = {
+  highlands:   { bg: '#6b1116', fg: '#ffffff', bd: '#d6a45b' },
+  phuclong:    { bg: '#0c5933', fg: '#ffffff', bd: '#9fd3b6' },
+  tch:         { bg: '#e87722', fg: '#1a1a1a', bd: '#ffffff' },
+  trungnguyen: { bg: '#1e1916', fg: '#eab308', bd: '#a16207' },
+  starbucks:   { bg: '#006241', fg: '#ffffff', bd: '#a7f3d0' },
+  circlek:     { bg: '#d62828', fg: '#ffffff', bd: '#f77f00' },
+  winmart:     { bg: '#b91c1c', fg: '#fde047', bd: '#ffffff' },
+  gs25:        { bg: '#0072ce', fg: '#ffffff', bd: '#38bdf8' },
+  bhx:         { bg: '#15803d', fg: '#fde047', bd: '#fef08a' },
+  lottemart:   { bg: '#c8102e', fg: '#ffffff', bd: '#fde047' },
+  vincom:      { bg: '#b91c1c', fg: '#ffffff', bd: '#facc15' },
+  tgdd:        { bg: '#facc15', fg: '#111827', bd: '#111827' },
+  fpt:         { bg: '#ea580c', fg: '#ffffff', bd: '#fef3c7' },
+  dmx:         { bg: '#0369a1', fg: '#fde047', bd: '#ffffff' },
+  vcb:         { bg: '#006a38', fg: '#ffffff', bd: '#86efac' },
+  tcb:         { bg: '#b91c1c', fg: '#ffffff', bd: '#1f2937' },
+  bidv:        { bg: '#005b5f', fg: '#facc15', bd: '#5eead4' },
+  mb:          { bg: '#1d4ed8', fg: '#ffffff', bd: '#f87171' },
+  agri:        { bg: '#881337', fg: '#ffffff', bd: '#fca5a5' },
+  acb:         { bg: '#1e3a8a', fg: '#ffffff', bd: '#93c5fd' },
+  sacom:       { bg: '#1e40af', fg: '#ffffff', bd: '#bfdbfe' },
+  vietin:      { bg: '#0284c7', fg: '#ffffff', bd: '#f87171' },
+  pharmacity:  { bg: '#0369a1', fg: '#ffffff', bd: '#7dd3fc' },
+  longchau:    { bg: '#1e3a8a', fg: '#fde047', bd: '#60a5fa' },
+  fastfood:    { bg: '#c8102e', fg: '#ffffff', bd: '#fde047' },
+  supermarket: { bg: '#0f766e', fg: '#ffffff', bd: '#99f6e4' },
+  mall:        { bg: '#991b1b', fg: '#ffffff', bd: '#fde68a' },
+  pharmacy:    { bg: '#047857', fg: '#ffffff', bd: '#a7f3d0' },
+  bank:        { bg: '#1e3a5f', fg: '#ffffff', bd: '#93c5fd' },
+  hotel:       { bg: '#172554', fg: '#fde68a', bd: '#c8a951' },
+  cafe:        { bg: '#3e2723', fg: '#fef3c7', bd: '#b08968' },
+  food:        { bg: '#9a3412', fg: '#fef3c7', bd: '#fdba74' },
+  hospital:    { bg: '#ffffff', fg: '#b91c1c', bd: '#0369a1' },
+  school:      { bg: '#1e3a8a', fg: '#fde047', bd: '#ffffff' },
+  religious:   { bg: '#7c2d12', fg: '#fef3c7', bd: '#facc15' },
+  fashion:     { bg: '#1f2937', fg: '#f8fafc', bd: '#cbd5e1' },
+  electronics: { bg: '#0f172a', fg: '#38bdf8', bd: '#64748b' },
+  shop:        { bg: '#1e293b', fg: '#f8fafc', bd: '#94a3b8' },
+  office:      { bg: '#0f172a', fg: '#e2e8f0', bd: '#38bdf8' },
+  tourism:     { bg: '#0c4a6e', fg: '#fef08a', bd: '#7dd3fc' },
+  landmark_gold: { bg: '#0f2547', fg: '#fde68a', bd: '#eab308' },
+  landmark_red:  { bg: '#b91c1c', fg: '#ffffff', bd: '#fde047' },
+  landmark_blue: { bg: '#0369a1', fg: '#ffffff', bd: '#bae6fd' },
+  landmark_dark: { bg: '#0f172a', fg: '#f8fafc', bd: '#38bdf8' },
+};
+
+function makeSignAtlas(entries) {
+  const cw = 256, ch = 64;
+  const cols = 16;
+  const rows = Math.max(1, Math.ceil(entries.length / cols));
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * cw;
+  canvas.height = rows * ch;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const uvMap = new Map();
+  entries.forEach((e, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const ox = col * cw;
+    const oy = row * ch;
+    const st = SIGN_STYLES[e.cat] || SIGN_STYLES.shop;
+
+    ctx.fillStyle = st.bg;
+    ctx.fillRect(ox + 2, oy + 2, cw - 4, ch - 4);
+    ctx.strokeStyle = st.bd;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(ox + 4, oy + 4, cw - 8, ch - 8);
+
+    const txt = (e.text || '').toUpperCase();
+    let fsize = 28;
+    ctx.font = `700 ${fsize}px "Segoe UI", Arial, sans-serif`;
+    while (fsize > 13 && ctx.measureText(txt).width > cw - 24) {
+      fsize -= 1;
+      ctx.font = `700 ${fsize}px "Segoe UI", Arial, sans-serif`;
+    }
+    ctx.fillStyle = st.fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(txt, ox + cw * 0.5, oy + ch * 0.53);
+
+    // Three.js flipY=true default: canvas top = v=1
+    const u0 = (ox + 2) / canvas.width;
+    const u1 = (ox + cw - 2) / canvas.width;
+    const v1 = 1 - (oy + 2) / canvas.height;
+    const v0 = 1 - (oy + ch - 2) / canvas.height;
+    uvMap.set(e.key, { u0, u1, v0, v1, bg: st.bg, bu: (ox + 6) / canvas.width, bv: 1 - (oy + 6) / canvas.height });
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return { tex, uvMap };
+}
+
+function makeBatcher() {
+  const buckets = new Map();
+  const qTmp = new THREE.Quaternion();
+  const eTmp = new THREE.Euler();
+  const mTmp = new THREE.Matrix4();
+  const sTmp = new THREE.Vector3(1, 1, 1);
+  const pTmp = new THREE.Vector3();
+
+  return {
+    add(mat, geo, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, castShadow = true) {
+      const g = geo.index ? geo.toNonIndexed() : geo.clone();
+      if (!g.attributes.normal) g.computeVertexNormals();
+      // Giữ UV (hoặc tạo UV rỗng đồng nhất) để vật liệu lưới cửa sổ kính cao ốc hiển thị đúng
+      if (!g.attributes.uv) {
+        const n = g.attributes.position.count;
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+      }
+      eTmp.set(rx, ry, rz, 'YXZ');
+      qTmp.setFromEuler(eTmp);
+      pTmp.set(x, y, z);
+      sTmp.set(sx, sy, sz);
+      mTmp.compose(pTmp, qTmp, sTmp);
+      g.applyMatrix4(mTmp);
+      let b = buckets.get(mat);
+      if (!b) {
+        b = { geos: [], castShadow: false };
+        buckets.set(mat, b);
+      }
+      if (castShadow) b.castShadow = true;
+      b.geos.push(g);
+    },
+    addBox(mat, w, h, d, x, y, z, ry = 0, castShadow = true) {
+      this.add(mat, new THREE.BoxGeometry(w, h, d), x, y, z, 0, ry, 0, 1, 1, 1, castShadow);
+    },
+    build(parent, name = 'NT_Landmarks') {
+      const grp = new THREE.Group();
+      grp.name = name;
+      let draws = 0;
+      for (const [mat, b] of buckets) {
+        if (!b.geos.length) continue;
+        const merged = mergeGeometries(b.geos, false);
+        b.geos.forEach((g) => g.dispose());
+        if (!merged) continue;
+        const m = new THREE.Mesh(merged, mat);
+        m.castShadow = b.castShadow;
+        m.receiveShadow = true;
+        grp.add(m);
+        draws++;
+      }
+      parent.add(grp);
+      return { group: grp, draws };
+    },
+  };
+}
+
+function makeSignMeshBuilder(mat, name) {
+  const pos = [], nor = [], uv = [], idx = [];
+  const pushQuad = (px, py, pz, cy, sy, a, b, c, d, nx, ny, nz, uvs) => {
+    const base = pos.length / 3;
+    const pts = [a, b, c, d];
+    const wnx = nx * cy + nz * sy;
+    const wnz = -nx * sy + nz * cy;
+    for (const p of pts) {
+      pos.push(px + p[0] * cy + p[2] * sy, py + p[1], pz - p[0] * sy + p[2] * cy);
+      nor.push(wnx, ny, wnz);
+    }
+    for (let k = 0; k < 4; k++) uv.push(uvs[k * 2], uvs[k * 2 + 1]);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  return {
+    addPlate(px, py, pz, yaw, w, h, rect, doubleSided = true) {
+      if (!rect) return;
+      const hw = w * 0.5, hh = h * 0.5, hz = 0.08;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const { u0, u1, v0, v1 } = rect;
+      pushQuad(px, py, pz, cy, sy, [-hw, -hh, hz], [hw, -hh, hz], [hw, hh, hz], [-hw, hh, hz], 0, 0, 1, [u0, v0, u1, v0, u1, v1, u0, v1]);
+      if (doubleSided) {
+        pushQuad(px, py, pz, cy, sy, [hw, -hh, -hz], [-hw, -hh, -hz], [-hw, hh, -hz], [hw, hh, -hz], 0, 0, -1, [u0, v0, u1, v0, u1, v1, u0, v1]);
+      }
+    },
+    build(parent) {
+      if (!idx.length) return null;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeBoundingSphere();
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.name = name;
+      mesh.castShadow = false;
+      mesh.layers.set(LAYER_MAIN_ONLY);
+      parent.add(mesh);
+      return mesh;
+    },
+  };
+}
+
+// Shader kính cao ốc theo toạ độ thế giới (0 UV, 0 texture, không sọc chéo ở mọi kích thước & độ cong!)
+// Ban ngày: lưới kính xanh đại dương / bạc / đồng hiện đại. Ban đêm: ~32% ô phòng sáng ấm/trắng ngẫu nhiên như thật.
+function makeTowerGlassMat(tintHex, emitScale, uNight) {
+  const uniforms = {
+    uNight: uNight || { value: 0.0 },
+    uTint: { value: new THREE.Color(tintHex) },
+    uEmitScale: { value: emitScale },
+  };
+  const m = new THREE.MeshStandardMaterial({
+    color: tintHex,
+    roughness: 0.18,
+    metalness: 0.52,
+  });
+  m.userData.towerUniforms = uniforms;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = uniforms.uNight;
+    sh.uniforms.uTint = uniforms.uTint;
+    sh.uniforms.uEmitScale = uniforms.uEmitScale;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTwWPos;\nvarying vec3 vTwRPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 _tw = modelMatrix * vec4(transformed, 1.0);\nvTwWPos = _tw.xyz;\nvTwRPos = _tw.xyz - cameraPosition;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uNight;
+        uniform vec3 uTint;
+        uniform float uEmitScale;
+        varying vec3 vTwWPos;
+        varying vec3 vTwRPos;
+        float twHash(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 _twCr = cross(dFdx(vTwRPos), dFdy(vTwRPos));
+        vec3 _twN = dot(_twCr, _twCr) > 1e-10 ? normalize(_twCr) : vec3(0.0, 1.0, 0.0);
+        vec3 _twEmit = vec3(0.0);
+        float _twFade = 1.0 - smoothstep(280.0, 900.0, length(vTwRPos));
+        if (abs(_twN.y) < 0.72) {
+          bool _xDom = abs(_twN.x) > abs(_twN.z);
+          float _tu = _xDom ? vTwWPos.z : vTwWPos.x;
+          float _tv = vTwWPos.y;
+          float _fx = fract(_tu / 3.2);
+          float _fy = fract(_tv / 3.4);
+          float _mull = step(_fx, 0.08) + step(0.92, _fx) + step(_fy, 0.14) + step(0.88, _fy);
+          float _cellId = twHash(vec2(floor(_tu / 3.2), floor(_tv / 3.4) + floor((_xDom ? vTwWPos.x : vTwWPos.z) * 0.05) * 31.0));
+          float _var = 0.80 + 0.36 * _cellId;
+          vec3 _pane = uTint * _var;
+          vec3 _frame = vec3(0.76, 0.80, 0.84);
+          diffuseColor.rgb = mix(_pane, _frame, clamp(_mull, 0.0, 1.0) * 0.75 * _twFade);
+          float _lit = step(0.68, _cellId) * (1.0 - clamp(_mull, 0.0, 1.0));
+          vec3 _roomCol = _cellId > 0.87 ? vec3(0.78, 0.90, 1.0) : vec3(1.0, 0.79, 0.44);
+          _twEmit = _roomCol * _lit * uEmitScale * mix(0.35, 1.0, _twFade);
+        }`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += _twEmit * uNight;`
+      );
+  };
+  m.customProgramCacheKey = () => 'ntTowerGlass1';
+  return m;
+}
+
+function addLocalBoxCollider(RAPIER, world, cx, cy, cz, w, h, d, yaw) {
+  const rb = world.createRigidBody(
+    RAPIER.RigidBodyDesc.fixed()
+      .setTranslation(cx, cy, cz)
+      .setRotation({ x: 0, y: Math.sin(yaw * 0.5), z: 0, w: Math.cos(yaw * 0.5) })
+  );
+  world.createCollider(RAPIER.ColliderDesc.cuboid(w * 0.5, h * 0.5, d * 0.5), rb);
+}
+
+// Tạo vật liệu biển hiệu thật + hỗ trợ phát sáng ban đêm
+export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNight }) {
+  if (!data) return { nightMats: [], draws: 0 };
+
+  const group = new THREE.Group();
+  group.name = 'NT_RealLandmarks_And_POIs';
+  parent.add(group);
+
+  // Vật liệu kiến trúc thực tế theo từng công trình biểu tượng
+  const towerNightU = uNight || { value: 0.0 };
+  const matStone = new THREE.MeshStandardMaterial({ color: 0xb2aba0, roughness: 0.88, flatShading: true });       // đá Nhà thờ Núi
+  const matSlate = new THREE.MeshStandardMaterial({ color: 0x454e59, roughness: 0.80 });
+  const matCham = new THREE.MeshStandardMaterial({ color: 0xb85c3a, roughness: 0.90, flatShading: true });        // gạch nung đỏ cam Tháp Bà Po Nagar
+  const matChamDark = new THREE.MeshStandardMaterial({ color: 0x873e26, roughness: 0.92, flatShading: true });
+  const matTempleGold = new THREE.MeshStandardMaterial({ color: 0xdab65a, roughness: 0.82 });                     // Chùa Long Sơn
+  const matTempleRoof = new THREE.MeshStandardMaterial({ color: 0xa63a26, roughness: 0.78 });
+  const matBuddhaWhite = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.62 });                    // Kim Thân Phật Tổ
+  const matConcrete = new THREE.MeshStandardMaterial({ color: 0xcfd4d8, roughness: 0.86, flatShading: true });    // Chợ Đầm
+  const matWhite = new THREE.MeshStandardMaterial({ color: 0xebedf0, roughness: 0.66 });
+  const matCream = new THREE.MeshStandardMaterial({ color: 0xe3dac8, roughness: 0.74 });
+  const matChampagne = new THREE.MeshStandardMaterial({ color: 0xd1c5b1, roughness: 0.58, metalness: 0.12 });
+  const matRedBrand = new THREE.MeshStandardMaterial({ color: 0xc81f28, roughness: 0.45 });
+  const matBlueBrand = new THREE.MeshStandardMaterial({ color: 0x0b528c, roughness: 0.42 });
+  const matTealTrim = new THREE.MeshStandardMaterial({ color: 0x1e6078, roughness: 0.55 });
+  const matGoldTrim = new THREE.MeshStandardMaterial({ color: 0xdcb45a, roughness: 0.32, metalness: 0.78 });
+  const matGlassBlue = makeTowerGlassMat(0x214f73, 0.95, towerNightU);
+  const matGlassSilver = makeTowerGlassMat(0x3f5f75, 0.88, towerNightU);
+  const matGlassBronze = makeTowerGlassMat(0x323b45, 0.92, towerNightU);
+  const matGlowCyan = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.85, roughness: 0.25 });
+  const matGlowWarm = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.65, roughness: 0.3 });
+
+  const nightMats = [matGlassBlue, matGlassSilver, matGlassBronze, matGlowCyan, matGlowWarm];
+  const B = makeBatcher();
+
+  // Danh sách toàn bộ biển hiệu thật: biển POI OSM + biển tên toà nhà biểu tượng
+  const signEntries = [];
+  const poiKey = (i) => `poi_${i}`;
+  (data.pois || []).forEach((p, i) => {
+    signEntries.push({ key: poiKey(i), text: p[4], cat: p[5] });
+  });
+  const lmSignMeta = [
+    ['lm_mt', 'MƯỜNG THANH LUXURY', 'landmark_gold'],
+    ['lm_pano', 'PANORAMA', 'landmark_dark'],
+    ['lm_havana', 'HAVANA', 'landmark_gold'],
+    ['lm_citi', 'CITADINES BAYFRONT', 'landmark_red'],
+    ['lm_sher', 'SHERATON', 'landmark_blue'],
+    ['lm_ic', 'INTERCONTINENTAL', 'landmark_gold'],
+    ['lm_ntc', 'NHA TRANG CENTER', 'landmark_blue'],
+    ['lm_vp', 'VINPEARL BEACHFRONT', 'landmark_gold'],
+    ['lm_vc', 'VINCOM PLAZA', 'landmark_red'],
+    ['lm_lm', 'LOTTE MART', 'landmark_red'],
+    ['lm_cd', 'CHỢ ĐẦM', 'landmark_red'],
+  ];
+  lmSignMeta.forEach(([key, text, cat]) => signEntries.push({ key, text, cat }));
+
+  const atlas = makeSignAtlas(signEntries);
+  const signMat = new THREE.MeshStandardMaterial({
+    map: atlas.tex,
+    roughness: 0.45,
+    emissive: 0xffffff,
+    emissiveMap: atlas.tex,
+    emissiveIntensity: 0.14,
+  });
+  nightMats.push(signMat);
+
+  const poiSigns = makeSignMeshBuilder(signMat, 'NT_RealPOISigns');
+  const lmSigns = makeSignMeshBuilder(signMat, 'NT_LandmarkSigns');
+
+  // Helper chuyển toạ độ cục bộ (lx, ly, lz) theo (cx, cz, yaw)
+  const addLM = (lm) => {
+    const { x: cx, z: cz, w, d, yaw, h, style } = lm;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const toW = (lx, lz) => [cx + lx * cy + lz * sy, cz - lx * sy + lz * cy];
+    const addM = (mat, geo, lx, ly, lz, rx = 0, ry = 0, rz = 0, sx = 1, sy_ = 1, sz = 1, sh = true) => {
+      const [wx, wz] = toW(lx, lz);
+      B.add(mat, geo, wx, ly, wz, rx, yaw + ry, rz, sx, sy_, sz, sh);
+    };
+    const addBox = (mat, bw, bh, bd, lx, ly, lz, ry = 0, sh = true) => {
+      addM(mat, new THREE.BoxGeometry(bw, bh, bd), lx, ly, lz, 0, ry, 0, 1, 1, 1, sh);
+    };
+    const addSign = (key, lx, ly, lz, ry, sw, sh, dbl = false) => {
+      const [wx, wz] = toW(lx, lz);
+      lmSigns.addPlate(wx, ly, wz, yaw + ry, sw, sh, atlas.uvMap.get(key), dbl);
+    };
+    const y0 = 0.15;
+
+    if (style === 'cathedral') {
+      // Nhà thờ Chính tòa Nha Trang (Nhà thờ Núi — Gothic đá xám, tháp chuông 38 m)
+      addBox(matStone, w + 4, 2.8, d + 4, 0, y0 + 1.4, 0); // nền đồi đá cao
+      const naveW = Math.min(w, 34), naveD = Math.min(d, 16);
+      addBox(matStone, naveW, 13.0, naveD, 0, y0 + 2.8 + 6.5, 0);
+      // Mái dốc Gothic xoay đúng trục thân nhà thờ
+      const roofGeo = new THREE.CylinderGeometry(0.1, naveD * 0.72, naveW + 0.8, 4);
+      roofGeo.rotateY(Math.PI * 0.25);
+      roofGeo.rotateZ(Math.PI * 0.5);
+      addM(matSlate, roofGeo, 0, y0 + 2.8 + 15.8, 0, 0, 0, 0, 1, 1, 1);
+      // Tháp chuông chính vươn 38 m + chóp & thánh giá
+      addBox(matStone, 8.2, 24.0, 8.2, -naveW * 0.44, y0 + 2.8 + 12.0, 0);
+      addBox(matStone, 6.2, 7.5, 6.2, -naveW * 0.44, y0 + 2.8 + 27.5, 0);
+      addBox(matGlowWarm, 3.0, 3.0, 8.4, -naveW * 0.44, y0 + 2.8 + 19.5, 0, 0, false); // đồng hồ hai bên
+      addBox(matGoldTrim, 0.45, 5.2, 0.45, -naveW * 0.44, y0 + 2.8 + 33.8, 0, 0, false);
+      addBox(matGoldTrim, 2.4, 0.42, 0.42, -naveW * 0.44, y0 + 2.8 + 34.8, 0, 0, false);
+      // Hàng cột đá / buttress & cửa vòm kính màu
+      for (let i = -2; i <= 2; i++) {
+        addBox(matStone, 1.1, 13.5, naveD + 1.1, i * 6.0, y0 + 2.8 + 6.75, 0, 0, false);
+        addBox(matGlassBlue, 2.2, 6.2, naveD + 0.3, i * 6.0 + 3.0, y0 + 2.8 + 6.8, 0, 0, false);
+      }
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 10, cz, naveW, 20, naveD, yaw);
+
+    } else if (style === 'ponagar') {
+      // Tháp Bà Po Nagar (gạch nung Chăm đỏ nâu, 4 tháp chóp tầng trên nền đồi)
+      addBox(matChamDark, 38, 2.4, 28, 0, y0 + 1.2, 0);
+      // Mandapa (nhà cột gạch phía đông)
+      addBox(matCham, 14, 1.4, 20, 14, y0 + 0.7, 0);
+      for (let ix = -1; ix <= 1; ix++) {
+        for (let iz = -2; iz <= 2; iz++) {
+          addBox(matCham, 1.0, 5.2, 1.0, 14 + ix * 4.5, y0 + 1.4 + 2.6, iz * 4.0, 0, false);
+        }
+      }
+      const addChamTower = (tx, tz, bw, th) => {
+        addBox(matCham, bw, th * 0.56, bw, tx, y0 + 2.4 + th * 0.28, tz);
+        addBox(matChamDark, bw + 0.8, 1.2, bw + 0.8, tx, y0 + 2.4 + th * 0.56, tz, 0, false);
+        addBox(matCham, bw * 0.78, th * 0.19, bw * 0.78, tx, y0 + 2.4 + th * 0.65, tz);
+        addBox(matCham, bw * 0.54, th * 0.14, bw * 0.54, tx, y0 + 2.4 + th * 0.81, tz);
+        addBox(matCham, bw * 0.30, th * 0.12, bw * 0.30, tx, y0 + 2.4 + th * 0.93, tz);
+        // Cửa vòm giả
+        addBox(matChamDark, bw + 0.3, th * 0.30, bw * 0.28, tx, y0 + 2.4 + th * 0.18, tz, 0, false);
+      };
+      addChamTower(-5, -2, 8.8, 22.8);  // Tháp Chính Po Nagar (23 m)
+      addChamTower(-6, 9, 6.2, 14.5);   // Tháp Nam
+      addChamTower(-11, -10, 5.8, 12.2);// Tháp Tây Bắc
+      addChamTower(4, -9, 4.6, 10.2);   // Tháp Đông Nam
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 6, cz, 32, 12, 24, yaw);
+
+    } else if (style === 'longson') {
+      // Chùa Long Sơn (mái cong ngói đỏ + tường vàng) & Kim Thân Phật Tổ trắng khổng lồ (24 m)
+      addBox(matTempleGold, 22, 6.8, 15, 0, y0 + 3.4, 0);
+      addBox(matTempleRoof, 26, 2.0, 19, 0, y0 + 7.4, 0);
+      addBox(matTempleRoof, 20, 2.4, 13, 0, y0 + 9.4, 0);
+      addBox(matGoldTrim, 18, 0.5, 0.6, 0, y0 + 10.8, 0, 0, false);
+      // Tượng Phật trắng khổng lồ (Kim Thân Phật Tổ) trên đài sen phía sau đồi
+      const bx = 0, bz = -36, by = y0 + 7.0;
+      addBox(matConcrete, 22, 7.0, 22, bx, y0 + 3.5, bz); // gò đồi Trại Thủy
+      addM(matBuddhaWhite, new THREE.CylinderGeometry(5.6, 6.8, 6.2, 14), bx, by + 3.1, bz); // đài sen
+      addM(matBuddhaWhite, new THREE.SphereGeometry(5.8, 14, 10), bx, by + 8.5, bz, 0, 0, 0, 1.15, 0.58, 0.95); // chân kiết già
+      addM(matBuddhaWhite, new THREE.CylinderGeometry(2.6, 4.2, 8.2, 12), bx, by + 13.5, bz); // thân tượng
+      addM(matBuddhaWhite, new THREE.SphereGeometry(2.3, 14, 12), bx, by + 19.6, bz); // đầu tượng
+      addM(matBuddhaWhite, new THREE.SphereGeometry(1.1, 10, 8), bx, by + 22.1, bz); // nhục kế
+      addM(matGoldTrim, new THREE.TorusGeometry(3.4, 0.26, 8, 20), bx, by + 19.6, bz + 2.8, 0, 0, 0, 1, 1, 1, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 4, cz, 22, 8, 15, yaw);
+
+    } else if (style === 'chodam') {
+      // Chợ Đầm: mái tròn bê tông xếp ly hình hoa sen nở (đường kính ~64 m)
+      const rad = Math.min(34, Math.max(24, Math.min(w, d) * 0.36));
+      addM(matConcrete, new THREE.CylinderGeometry(rad * 0.86, rad * 0.90, 9.2, 24), 0, y0 + 4.6, 0);
+      addM(matTealTrim, new THREE.CylinderGeometry(rad * 0.92, rad * 0.92, 1.6, 24), 0, y0 + 8.8, 0, 0, 0, 0, 1, 1, 1, false);
+      // Vành cánh sen xếp ly xoè ra ngoài
+      addM(matWhite, new THREE.CylinderGeometry(rad * 1.06, rad * 0.78, 3.8, 24), 0, y0 + 11.1, 0);
+      // Vành đỉnh chóp tròn thông gió giữa mái Chợ Đầm
+      addM(matConcrete, new THREE.CylinderGeometry(rad * 0.25, rad * 0.98, 3.6, 24), 0, y0 + 14.2, 0);
+      addM(matWhite, new THREE.CylinderGeometry(rad * 0.20, rad * 0.22, 2.2, 16), 0, y0 + 16.5, 0, 0, 0, 0, 1, 1, 1, false);
+      // Các múi gân mái nổi tạo hiệu ứng bê tông xếp ly đặc trưng Chợ Đầm
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        addBox(matWhite, 0.9, 4.4, rad * 0.42, Math.sin(a) * rad * 0.74, y0 + 12.2, Math.cos(a) * rad * 0.74, a, false);
+      }
+      addSign('lm_cd', 0, y0 + 9.2, rad * 0.96, 0, 11.5, 2.8, false);
+      addSign('lm_cd', 0, y0 + 9.2, -rad * 0.96, Math.PI, 11.5, 2.8, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 6, cz, rad * 1.6, 12, rad * 1.6, yaw);
+
+    } else if (style === 'panorama') {
+      // Panorama Nha Trang: tháp oval/elip trắng 39 tầng (~156,6 m) + hồ bơi vô cực đỉnh tháp
+      const rx = Math.max(16, w * 0.42), rz = Math.max(12, d * 0.44);
+      // Khối đế 4 tầng
+      addM(matWhite, new THREE.CylinderGeometry(rx * 1.06, rx * 1.08, 16, 24), 0, y0 + 8, 0, 0, 0, 0, 1, 1, rz / rx);
+      // Lõi kính xanh cong + dải ban công trắng ngang mỗi ~12 m
+      addM(matGlassBlue, new THREE.CylinderGeometry(rx * 0.92, rx * 0.96, h - 22, 24), 0, y0 + 16 + (h - 22) * 0.5, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      for (let fy = 20; fy < h - 8; fy += 9.5) {
+        addM(matWhite, new THREE.CylinderGeometry(rx * 0.99, rx * 0.99, 1.5, 24), 0, y0 + fy, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      }
+      // Vành đỉnh hồ bơi vô cực phát sáng xanh trắng
+      addM(matWhite, new THREE.CylinderGeometry(rx * 1.05, rx * 0.95, 6.5, 24), 0, y0 + h - 3.2, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      addM(matGlowCyan, new THREE.CylinderGeometry(rx * 1.06, rx * 1.06, 1.4, 24), 0, y0 + h - 0.8, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      addSign('lm_pano', rx + 0.5, y0 + 10.5, 0, Math.PI * 0.5, 13.5, 3.0, false);
+      addSign('lm_pano', 0, y0 + h - 3.2, rz + 0.8, 0, 18, 4.2, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 20, cz, rx * 1.9, 40, rz * 1.9, yaw);
+
+    } else if (style === 'muongthanh') {
+      // Mường Thanh Luxury: 48 tầng (166,1 m — cao nhất Khánh Hòa), vách kính xanh biển & khung trắng đứng
+      const tw = Math.max(24, w * 0.78), td = Math.max(18, d * 0.74);
+      addBox(matCream, w * 0.95, 16, d * 0.92, 0, y0 + 8, 0);
+      addBox(matGlassBlue, tw, h - 22, td, 0, y0 + 16 + (h - 22) * 0.5, 0, 0, false);
+      // 4 trụ khung trắng đứng ở góc + sọc ngang ban công
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          addBox(matWhite, 3.6, h - 18, 3.6, sx * (tw * 0.48), y0 + 16 + (h - 22) * 0.5, sz * (td * 0.48), 0, false);
+        }
+      }
+      addBox(matWhite, tw + 2.8, 8.5, td + 2.8, 0, y0 + h - 4.2, 0, 0, false);
+      addBox(matGoldTrim, tw + 3.2, 1.3, td + 3.2, 0, y0 + h - 0.8, 0, 0, false);
+      addSign('lm_mt', tw * 0.52 + 0.4, y0 + h - 4.2, 0, Math.PI * 0.5, 22, 4.6, false);
+      addSign('lm_mt', 0, y0 + 12.0, d * 0.48, 0, 18, 3.8, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 25, cz, w * 0.95, 50, d * 0.92, yaw);
+
+    } else if (style === 'havana') {
+      // Havana Nha Trang: tháp 41 tầng (146 m) vát nhẹ, kính xám xanh + khung đá champagne
+      const tw = Math.max(24, w * 0.74), td = Math.max(18, d * 0.72);
+      addBox(matChampagne, w * 0.94, 15, d * 0.92, 0, y0 + 7.5, 0);
+      addBox(matGlassSilver, tw, h - 24, td, 0, y0 + 15 + (h - 24) * 0.5, 0, 0, false);
+      addBox(matChampagne, tw * 0.25, h - 16, td + 1.4, 0, y0 + 15 + (h - 24) * 0.5, 0, 0, false);
+      addBox(matWhite, tw * 0.88, 9.0, td * 0.88, 0, y0 + h - 4.5, 0, 0, false);
+      addM(matGlowWarm, new THREE.CylinderGeometry(tw * 0.36, tw * 0.42, 2.2, 16), 0, y0 + h + 0.8, 0, 0, 0, 0, 1, 1, 1, false);
+      addSign('lm_havana', tw * 0.52 + 0.4, y0 + h - 4.5, 0, Math.PI * 0.5, 18, 4.0, false);
+      addSign('lm_havana', 0, y0 + 12.0, d * 0.48, 0, 14, 3.2, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 22, cz, w * 0.94, 44, d * 0.92, yaw);
+
+    } else if (style === 'sheraton') {
+      // Sheraton Nha Trang: 30 tầng (~115,1 m), mặt kính xanh bạc + khung trung tính + mái hiên hồ bơi đỉnh
+      const tw = Math.max(28, w * 0.82), td = Math.max(18, d * 0.68);
+      addBox(matCream, w * 0.94, 14, d * 0.90, 0, y0 + 7, 0);
+      addBox(matGlassSilver, tw, h - 18, td, 0, y0 + 14 + (h - 18) * 0.5, 0, 0, false);
+      for (let fy = 22; fy < h - 8; fy += 10.5) {
+        addBox(matWhite, tw + 0.9, 1.1, td + 0.9, 0, y0 + fy, 0, 0, false);
+      }
+      addBox(matBlueBrand, tw + 2.2, 4.8, td + 2.2, 0, y0 + h - 2.4, 0, 0, false);
+      addSign('lm_sher', tw * 0.52 + 0.4, y0 + h - 2.4, 0, Math.PI * 0.5, 18, 3.8, false);
+      addSign('lm_sher', 0, y0 + 11.0, d * 0.48, 0, 15, 3.2, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 20, cz, w * 0.94, 40, d * 0.90, yaw);
+
+    } else if (style === 'intercon') {
+      // InterContinental Nha Trang: 19 tầng (74 m), sang trọng trắng/đá sáng + kính đồng trầm
+      const tw = Math.max(28, w * 0.84), td = Math.max(18, d * 0.72);
+      addBox(matCream, w * 0.95, 14, d * 0.92, 0, y0 + 7, 0);
+      addBox(matGlassBronze, tw, h - 18, td, 0, y0 + 14 + (h - 18) * 0.5, 0, 0, false);
+      for (let fy = 18; fy < h - 4; fy += 6.2) {
+        addBox(matWhite, tw + 1.4, 1.1, td + 1.4, 0, y0 + fy, 0, 0, false);
+      }
+      addBox(matGoldTrim, tw + 1.8, 2.0, td + 1.8, 0, y0 + h - 1.0, 0, 0, false);
+      addSign('lm_ic', tw * 0.52 + 0.4, y0 + h - 4.0, 0, Math.PI * 0.5, 20, 3.8, false);
+      addSign('lm_ic', 0, y0 + 11.5, d * 0.48, 0, 16, 3.2, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 18, cz, w * 0.95, 36, d * 0.92, yaw);
+
+    } else if (style === 'citadines') {
+      // Citadines Bayfront: 22 tầng (78 m), ban công ngang trắng kem + kính xám xanh + logo đỏ
+      const tw = Math.max(26, w * 0.82), td = Math.max(18, d * 0.74);
+      addBox(matCream, w * 0.94, 13, d * 0.92, 0, y0 + 6.5, 0);
+      addBox(matGlassBlue, tw, h - 17, td, 0, y0 + 13 + (h - 17) * 0.5, 0, 0, false);
+      for (let fy = 18; fy < h - 4; fy += 5.8) {
+        addBox(matWhite, tw + 1.2, 0.95, td + 1.2, 0, y0 + fy, 0, 0, false);
+      }
+      addBox(matRedBrand, tw * 0.92, 3.4, td * 0.92, 0, y0 + h - 1.8, 0, 0, false);
+      addSign('lm_citi', tw * 0.52 + 0.4, y0 + h - 1.8, 0, Math.PI * 0.5, 19, 3.6, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 18, cz, w * 0.94, 36, d * 0.92, yaw);
+
+    } else if (style === 'ntcenter') {
+      // Nha Trang Center: khối đế TTTM kính lớn 4 tầng + tháp đôi 19 tầng
+      addBox(matGlassBlue, w * 0.94, 16, d * 0.92, 0, y0 + 8, 0);
+      addBox(matWhite, w * 0.96, 1.8, d * 0.94, 0, y0 + 16.5, 0, 0, false);
+      addBox(matGlassSilver, w * 0.34, h - 18, d * 0.76, -w * 0.24, y0 + 16 + (h - 18) * 0.5, 0, 0, false);
+      addBox(matGlassSilver, w * 0.34, h - 18, d * 0.76, w * 0.24, y0 + 16 + (h - 18) * 0.5, 0, 0, false);
+      addBox(matWhite, w * 0.36, 3.2, d * 0.78, -w * 0.24, y0 + h - 1.6, 0, 0, false);
+      addBox(matWhite, w * 0.36, 3.2, d * 0.78, w * 0.24, y0 + h - 1.6, 0, 0, false);
+      addSign('lm_ntc', w * 0.50 + 0.4, y0 + 13.5, 0, Math.PI * 0.5, 22, 3.8, false);
+      addSign('lm_ntc', 0, y0 + 13.5, d * 0.48, 0, 20, 3.8, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 16, cz, w * 0.94, 32, d * 0.92, yaw);
+
+    } else if (style === 'vinpearl') {
+      // Vinpearl Beachfront (78–80 Trần Phú): khối đế Vincom đỏ/kính + tháp trắng xanh 41 tầng (120 m)
+      addBox(matGlassBlue, w * 0.96, 17, d * 0.94, 0, y0 + 8.5, 0);
+      addBox(matRedBrand, w * 0.97, 2.2, d * 0.95, 0, y0 + 17.5, 0, 0, false);
+      addSign('lm_vc', w * 0.50 + 0.4, y0 + 17.5, 0, Math.PI * 0.5, 16, 3.2, false);
+      const tw = w * 0.78, td = d * 0.72;
+      addBox(matGlassBlue, tw, h - 22, td, 0, y0 + 18 + (h - 22) * 0.5, 0, 0, false);
+      for (let fy = 26; fy < h - 6; fy += 9.0) {
+        addBox(matWhite, tw + 1.4, 1.4, td + 1.4, 0, y0 + fy, 0, 0, false);
+      }
+      addBox(matWhite, tw + 2.4, 5.2, td + 2.4, 0, y0 + h - 2.6, 0, 0, false);
+      addBox(matGoldTrim, tw + 2.8, 1.1, td + 2.8, 0, y0 + h - 0.6, 0, 0, false);
+      addSign('lm_vp', tw * 0.52 + 0.4, y0 + h - 2.6, 0, Math.PI * 0.5, 22, 4.0, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 20, cz, w * 0.96, 40, d * 0.94, yaw);
+
+    } else if (style === 'vincom') {
+      // Vincom Plaza Thái Nguyên (4 tầng, trắng + kính + viền đỏ nổi bật)
+      addBox(matWhite, w * 0.95, h - 2.5, d * 0.92, 0, y0 + (h - 2.5) * 0.5, 0);
+      addBox(matGlassBlue, w * 0.46, h * 0.72, d * 0.94, 0, y0 + h * 0.36, 0, 0, false);
+      addBox(matRedBrand, w * 0.97, 3.2, d * 0.94, 0, y0 + h - 1.6, 0, 0, false);
+      addSign('lm_vc', 0, y0 + h - 1.6, d * 0.48 + 0.3, 0, 14, 3.2, false);
+      addSign('lm_vc', 0, y0 + h - 1.6, -d * 0.48 - 0.3, Math.PI, 14, 3.2, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + h * 0.5, cz, w * 0.95, h, d * 0.92, yaw);
+
+    } else if (style === 'lottemart') {
+      // Lotte Mart Nha Trang (đại siêu thị 2 tầng kem sáng + dải đỏ Lotte + tháp góc)
+      addBox(matCream, w * 0.95, h - 2.4, d * 0.92, 0, y0 + (h - 2.4) * 0.5, 0);
+      addBox(matRedBrand, w * 0.97, 2.8, d * 0.94, 0, y0 + h - 1.4, 0, 0, false);
+      addBox(matRedBrand, 14, h + 4.5, 14, -w * 0.34, y0 + (h + 4.5) * 0.5, -d * 0.30);
+      addSign('lm_lm', 0, y0 + h - 1.4, d * 0.48 + 0.3, 0, 16, 3.4, false);
+      addSign('lm_lm', 0, y0 + h - 1.4, -d * 0.48 - 0.3, Math.PI, 16, 3.4, false);
+      addSign('lm_lm', w * 0.49 + 0.3, y0 + h - 1.4, 0, Math.PI * 0.5, 14, 3.2, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + h * 0.5, cz, w * 0.95, h, d * 0.92, yaw);
+    }
+  };
+
+  (data.landmarks || []).forEach(addLM);
+
+  // Dựng 420 biển hiệu tên thật từ OSM (chỉ 1 lệnh vẽ!)
+  (data.pois || []).forEach((p, i) => {
+    const [x, z, yaw, yb, _label, _cat, sw, sh] = p;
+    poiSigns.addPlate(x, 0.15 + yb, z, yaw, sw, sh, atlas.uvMap.get(poiKey(i)), true);
+  });
+
+  const built = B.build(group, 'NT_Landmarks_Merged');
+  const mPoi = poiSigns.build(group);
+  const mLm = lmSigns.build(group);
+
+  return {
+    group,
+    nightMats,
+    draws: built.draws + (mPoi ? 1 : 0) + (mLm ? 1 : 0),
+    poiCount: (data.pois || []).length,
+    landmarkCount: (data.landmarks || []).length,
+    setNight(isNight) {
+      const k = isNight ? 1 : 0;
+      towerNightU.value = k;
+      signMat.emissiveIntensity = 0.08 + 0.72 * k;
+      matGlowCyan.emissiveIntensity = 0.35 + 1.25 * k;
+      matGlowWarm.emissiveIntensity = 0.25 + 1.05 * k;
+    },
+  };
+}

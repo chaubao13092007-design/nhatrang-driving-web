@@ -538,9 +538,19 @@ def main():
     dry = area_union(lambda t: t.get('landuse') in ('military', 'brownfield', 'construction'))
     foot_poly = clean(unary_union([ln.buffer(1.25 if t['highway'] != 'pedestrian' else 2.5, quad_segs=2) for _, ln, t in foot]).intersection(BB), 0.1) if foot else Polygon()
 
-    # Tháp Trầm Hương & Ga Nha Trang: chừa chỗ cho mô hình 3D riêng
+    # Tháp Trầm Hương, Ga Nha Trang & 12 công trình biểu tượng 3D riêng: chừa chỗ tránh chồng lấn lưới hộp cũ
     tth = osm.way_poly(232454020)
     ga_nt = osm.way_poly(232457135)
+    custom_lm_ids = {
+        162818208, -21159862, 232453953, 776807565, 650959856,
+        232453945, 206245067, 267171701, 650959852, 650939315,
+        776810945, 753496267,
+    }
+    custom_lm_polys = []
+    for _cid in custom_lm_ids:
+        _p = osm.way_poly(_cid) if _cid > 0 else osm.rel_multipolygon(-_cid)
+        if _p is not None and not _p.is_empty:
+            custom_lm_polys.append(_p.buffer(3.0))
 
     raised = clean(land_in.difference(road_ground).difference(ramp_zone))      # mọi chỗ cao 0,15 m (trừ bãi cát)
     beach_l = clean(beach.intersection(raised))
@@ -582,6 +592,8 @@ def main():
             continue  # Tháp Trầm Hương: dùng mô hình tram_huong.glb
         if bid == 232457135:
             continue  # Ga Nha Trang: dùng mô hình riêng (src/landmark_ga.js)
+        if bid in custom_lm_ids:
+            continue  # 12 công trình biểu tượng 3D riêng (src/landmarks_nt.js)
         if not g.intersects(BB):
             continue
         g = g.intersection(BB)
@@ -617,7 +629,8 @@ def main():
     plots = clean(raised_nb.difference(sidewalk).difference(median).difference(curbstone))
     exclusion = unary_union([excl_land, osm_bu, foot_poly, paving, pitch, green, wood, dry, beach,
                              tth.buffer(18) if tth else Polygon(),
-                             ga_nt.buffer(12) if ga_nt else Polygon()])
+                             ga_nt.buffer(12) if ga_nt else Polygon(),
+                             *custom_lm_polys])
     allowed = clean(plots.difference(exclusion), 0.1)
     allowed_p = prep(allowed)
     street = unary_union([road_ground, sidewalk, curbstone, median])
