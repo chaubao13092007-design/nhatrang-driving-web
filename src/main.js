@@ -1,19 +1,22 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261220mat';
-import { OpenWorldMap } from './world.js?v=20261219i';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220city';
 import { RealMirrorSystem } from './mirrors.js?v=20261219e';
 import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261219aud';
-import { VehicleHUD } from './hud.js?v=20261219e';
+import { VehicleHUD } from './hud.js?v=20261220city';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261219col';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
 
+// [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
+// assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
+// 3 bản đồ còn lại đã dời nguyên khối OFS (xem world.js) nên cộng thêm độ dời đó.
 const TELEPORTS = {
-  nhatrang: { x: -34.5, y: 0.65, z: 36.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú & Tháp Trầm Hương (Nha Trang)' },
-  pass:     { x: -206.0, y: 2.35, z: -150.0, yaw: 58, label: 'Đã dịch chuyển tới Đèo Khánh Lê QL.27C (cua tay áo)' },
-  dalat:    { x: -838.0, y: 46.8, z: -124.0, yaw: 68, label: 'Đã dịch chuyển lên Đường Trần Quốc Toản & Quảng trường Lâm Viên (Đà Lạt)' },
-  hanoi:    { x: -53.26, y: 0.72, z: -840.0, yaw: 0, label: 'Đã dịch chuyển ra Cổng Thủ đô Hà Nội (Hồ Hoàn Kiếm & Ba Đình)' },
+  nhatrang: { x: -38.6, y: 0.65, z: 70.0, yaw: -16, label: 'Đã dịch chuyển về Đường Trần Phú, trước Tháp Trầm Hương (Nha Trang)' },
+  pass:     { x: -206.0 + OFS.x, y: 2.35, z: -150.0 + OFS.z, yaw: 58, label: 'Đã dịch chuyển tới Đèo Khánh Lê QL.27C (cua tay áo)' },
+  dalat:    { x: -838.0 + OFS.x, y: 46.8, z: -124.0 + OFS.z, yaw: 68, label: 'Đã dịch chuyển lên Đường Trần Quốc Toản & Quảng trường Lâm Viên (Đà Lạt)' },
+  hanoi:    { x: -53.26 + OFS.x, y: 0.72, z: -840.0 + OFS.z, yaw: 0, label: 'Đã dịch chuyển ra Cổng Thủ đô Hà Nội (Hồ Hoàn Kiếm & Ba Đình)' },
 };
 
 async function boot() {
@@ -42,7 +45,9 @@ async function boot() {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.12, 3200);
+    // [MỚI khuôn thành phố] tầm nhìn xa 26 km (trước 3,2 km): Hòn Tre cách 6–14 km, núi quanh vịnh xa hơn. Độ chính xác
+    // độ sâu gần như chỉ phụ thuộc mặt phẳng gần (0,12 m) nên không đổi.
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.12, 26000);
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -53,6 +58,8 @@ async function boot() {
     // Build World + Load GLBs (pass renderer for live PMREM Sky Environment Reflections!)
     const map = new OpenWorldMap(RAPIER, world, scene, renderer);
     await map.buildAll(setProgress);
+    const ntSpawn = map.city && map.city.spawn;
+    if (ntSpawn) Object.assign(TELEPORTS.nhatrang, { x: ntSpawn.x, y: ntSpawn.y, z: ntSpawn.z, yaw: ntSpawn.yaw });
 
     // Load Toyota Vios 1.5E MT GLB & Physics
     setProgress(97, 'Đang lắp ráp xe Toyota Vios 1.5E MT (số sàn 5 cấp)...');
@@ -70,6 +77,10 @@ async function boot() {
     const dash = new DashCluster(car);
     const audio = new VehicleAudio();
     const hud = new VehicleHUD();
+    // [MỚI khuôn thành phố] HUD: tên đường thật (OSM) khi ở Nha Trang; 3 bản đồ kia tính vùng theo toạ độ trước khi dời
+    hud.otherOffset = OFS;
+    hud.inNhaTrang = (p) => p.x > NT_WEST_LIMIT;
+    hud.roadName = map.city ? map.city.nearestRoad : null;
 
     // Expose debug handle for automated browser verification & quick inspection
     // [SỬA chân thật] Đầu người lái có lò xo-giảm chấn, bù nghiêng chân trời, FOV nới theo tốc độ (cockpitcam.js)

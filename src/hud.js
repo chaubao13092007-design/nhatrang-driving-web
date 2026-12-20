@@ -226,18 +226,26 @@ export class VehicleHUD {
 
     if (this.elRegionTitle && this.elRegionSub) {
       let region = 'TP. NHA TRANG • ĐƯỜNG TRẦN PHÚ & THÁP TRẦM HƯƠNG';
-      if (carPos.x < -760) {
+      // [MỚI khuôn thành phố] Nha Trang 1:1 (OSM): hiện tên đường gần nhất; 3 bản đồ kia đã dời nên trừ độ dời trước khi so
+      const off = this.otherOffset || { x: 0, z: 0 };
+      const lx = carPos.x - off.x, lz = carPos.z - off.z;
+      if (this.inNhaTrang && this.inNhaTrang(carPos)) {
+        const rn = this.roadName ? this.roadName(carPos.x, carPos.z) : null;
+        region = rn ? `TP. NHA TRANG • ${rn.toUpperCase()}` : 'TP. NHA TRANG';
+      } else if (lx < -760) {
         region = 'TP. ĐÀ LẠT • HỒ XUÂN HƯƠNG & QUẢNG TRƯỜNG LÂM VIÊN';
-      } else if (carPos.x < -200) {
+      } else if (lx < -200) {
         region = 'QL.27C • ĐÈO KHÁNH LÊ (CUA TAY ÁO LÊN ĐÀ LẠT)';
-      } else if (carPos.z < -780) {
-        if (carPos.x < -140 && carPos.z < -980) {
+      } else if (lz < -780) {
+        if (lx < -140 && lz < -980) {
           region = 'THỦ ĐÔ HÀ NỘI • QUẢNG TRƯỜNG BA ĐÌNH & LĂNG BÁC';
         } else {
           region = 'THỦ ĐÔ HÀ NỘI • HỒ HOÀN KIẾM & 36 PHỐ PHƯỜNG';
         }
-      } else if (carPos.z < -310) {
-        region = 'CẦU TRẦN PHÚ (SÔNG CÁI) & QUỐC LỘ 1A HƯỚNG HÀ NỘI';
+      } else if (lz < -310) {
+        region = 'QUỐC LỘ 1A HƯỚNG HÀ NỘI';
+      } else {
+        region = 'NÚT NỐI ĐÈO KHÁNH LÊ / QL.1A';
       }
       this.elRegionTitle.textContent = region;
       this.elRegionSub.innerHTML = `Độ cao: <b>+${Math.max(0, carPos.y - 0.5).toFixed(1)} m</b> • Tọa độ: (${Math.round(carPos.x)}, ${Math.round(carPos.z)}) • <b>${this.currentFps}</b> FPS`;

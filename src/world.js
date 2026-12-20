@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   makeSignTexture,
   addTrimeshCollider,
@@ -11,8 +12,20 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
+import { buildNhaTrangCity } from './city_nt.js?v=20261220city';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
+
+// [MỚI khuôn thành phố] Nha Trang 1:1 (OSM) rộng ~6,3 × 4 km quanh gốc (0,0) = Tháp Trầm Hương, chồng lên chỗ đặt cũ của
+// Đèo Khánh Lê / Đà Lạt / Hà Nội (trong vòng ~1 km quanh gốc). Dời nguyên khối 3 bản đồ đó sang phía tây 12 km
+// (xa hơn tầm nhìn + sương), giữ nguyên hình dạng & nút dịch chuyển (cộng thêm độ dời này).
+export const OTHER_MAPS_OFFSET = { x: -12000, z: 0 };
+// Ranh giới: x < NT_WEST_LIMIT là vùng 3 bản đồ kia, ngược lại là Nha Trang
+export const NT_WEST_LIMIT = -7000;
+const H_PLAZA = 0.15; // mặt quảng trường/vỉa hè của khuôn phố OSM (lòng đường ở 0)
+// [MỚI khuôn thành phố] nt_vista.glb là địa hình thật vùng Nha Trang (khớp DEM Copernicus GLO-30: chồng khít 90 % đường bờ,
+// không xoay, tâm trùng gốc) nhưng trước đây bị thu nhỏ 2,28 lần (STUD × 3,5). Tỉ lệ thật = STUD × 3,5 × 2,28 ≈ 2,234 m/đơn vị.
+const VISTA_SCALE = STUD * 3.5 * 2.28;
 
 // [SỬA chân thật] Nửa cạnh vùng đổ bóng mặt trời (m) và độ lệch tâm vùng bóng về phía trước camera (m)
 const SHADOW_HALF = 42;
@@ -173,6 +186,8 @@ export class OpenWorldMap {
     this.towerFloodlights.forEach((l) => {
       l.intensity = isNight ? 38 : 0;
     });
+    this._isNight = isNight;
+    if (this.city) this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
 
     // Bake live PMREM Sky Environment Map so Vios clearcoat, Tháp Trầm Hương & glass towers reflect the real sky!
     if (this.pmrem) {
@@ -220,7 +235,7 @@ export class OpenWorldMap {
   }
 
   async buildAll(onProgress = () => {}) {
-    onProgress(15, 'Đang nạp mặt nhựa PBR & đường Trần Phú – Nha Trang...');
+    onProgress(15, 'Đang nạp mặt nhựa PBR & khuôn phố Nha Trang (OpenStreetMap)...');
 
     // Shared PBR Asphalt Material from real Nha Trang textures
     const colTex = this.texLoader.load('./assets/textures/TP_Asphalt_Color.png');
@@ -229,6 +244,7 @@ export class OpenWorldMap {
     for (const t of [colTex, norTex, rghTex]) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(1, 1);
+      t.anisotropy = 8; // [MỚI khuôn thành phố] mặt đường nhìn xiên xa không bị nhoè
     }
     colTex.colorSpace = THREE.SRGBColorSpace;
 
@@ -244,21 +260,54 @@ export class OpenWorldMap {
 
     await this.buildNhaTrangZone(asphaltMat, onProgress);
 
-    onProgress(62, 'Đang dựng Đèo Khánh Lê QL.27C (cua tay áo & rừng thông)...');
-    this.buildKhanhLeMountainPass(asphaltMat);
+    // [MỚI khuôn thành phố] 3 bản đồ còn lại dựng vào nhóm dời OTHER_MAPS_OFFSET. Hàm dựng cũ đặt va chạm theo toạ độ tuyệt
+    // đối, nên tạm "bọc" world.createCollider để cộng độ dời vào mọi va chạm tạo ra trong lúc dựng.
+    this.otherRegion = new THREE.Group();
+    this.otherRegion.name = 'Region_OtherMaps';
+    this.otherRegion.position.set(OTHER_MAPS_OFFSET.x, 0, OTHER_MAPS_OFFSET.z);
+    this.scene.add(this.otherRegion);
+    const origCreate = this.world.createCollider.bind(this.world);
+    this.world.createCollider = (desc, parent) => {
+      const t = desc.translation;
+      desc.setTranslation(t.x + OTHER_MAPS_OFFSET.x, t.y, t.z + OTHER_MAPS_OFFSET.z);
+      return origCreate(desc, parent);
+    };
+    try {
+      this.buildOldJunctionPad();
 
-    onProgress(76, 'Đang dựng TP. Đà Lạt (Hồ Xuân Hương cong, Lâm Viên, Chợ & Nhà thờ Con Gà)...');
-    buildDaLatCity(this.RAPIER, this.world, this.scene, asphaltMat, this.pbr, this.waterMaterials, this.sunDir);
+      onProgress(62, 'Đang dựng Đèo Khánh Lê QL.27C (cua tay áo & rừng thông)...');
+      this.buildKhanhLeMountainPass(asphaltMat);
 
-    onProgress(88, 'Đang dựng Cầu Trần Phú, QL.1A & Thủ đô Hà Nội (Hồ Gươm, Phố Cổ, Ba Đình)...');
-    this.buildNorthRouteAndBridge(asphaltMat);
-    buildHaNoiCity(this.RAPIER, this.world, this.scene, asphaltMat, this.pbr, this.waterMaterials, this.sunDir);
+      onProgress(76, 'Đang dựng TP. Đà Lạt (Hồ Xuân Hương cong, Lâm Viên, Chợ & Nhà thờ Con Gà)...');
+      buildDaLatCity(this.RAPIER, this.world, this.otherRegion, asphaltMat, this.pbr, this.waterMaterials, this.sunDir);
+
+      onProgress(88, 'Đang dựng QL.1A & Thủ đô Hà Nội (Hồ Gươm, Phố Cổ, Ba Đình)...');
+      this.buildNorthRouteAndBridge(asphaltMat);
+      buildHaNoiCity(this.RAPIER, this.world, this.otherRegion, asphaltMat, this.pbr, this.waterMaterials, this.sunDir);
+    } finally {
+      delete this.world.createCollider; // bỏ hàm bọc → dùng lại hàm gốc của Rapier
+    }
 
     // [SỬA] Biển hiệu, vạch kẻ, dây cáp... dùng vật liệu "không nhận ánh sáng" nên tự sáng cả ban đêm
     // và không có bóng râm → đổi hết sang vật liệu có ánh sáng như vật thật.
     this.relightFlatMaterials();
+    if (this.city) this.city.setNight(this._isNight);
 
     onProgress(96, 'Hoàn tất nạp bản đồ liên tỉnh Việt Nam!');
+  }
+
+  // [MỚI khuôn thành phố] Nền phẳng thay cho nền Nha Trang cũ (420 × 520 m) ở chỗ đèo Khánh Lê và QL.1A bắt đầu, để đầu 2
+  // tuyến này (nay đã tách khỏi Nha Trang) không bị hẫng. Toạ độ cục bộ của nhóm 3 bản đồ cũ.
+  buildOldJunctionPad() {
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(420, 520),
+      new THREE.MeshStandardMaterial({ map: this.pbr.grassColor || null, color: 0xc8dab8, roughness: 0.94 })
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(-85, -0.01, 15);
+    pad.receiveShadow = true;
+    this.otherRegion.add(pad);
+    addBoxCollider(this.RAPIER, this.world, -85, -0.51, 15, 420, 1.0, 520);
   }
 
   relightFlatMaterials() {
@@ -295,100 +344,31 @@ export class OpenWorldMap {
     const ntGroup = new THREE.Group();
     ntGroup.name = 'Zone_NhaTrang';
     this.scene.add(ntGroup);
+    this.ntGroup = ntGroup;
 
-    // Solid coastal ground & Plaza 2/4 base (prevents any wheel drop-offs anywhere in Nha Trang)
-    const plazaTex = this.texLoader.load('./assets/textures/Plaza24_Color.png');
-    plazaTex.wrapS = plazaTex.wrapT = THREE.RepeatWrapping;
-    plazaTex.repeat.set(35, 65);
-    plazaTex.colorSpace = THREE.SRGBColorSpace;
-
-    const ntBase = new THREE.Mesh(
-      new THREE.PlaneGeometry(420, 520),
-      new THREE.MeshStandardMaterial({ color: 0x7c858e, roughness: 0.9 })
-    );
-    ntBase.rotation.x = -Math.PI / 2;
-    ntBase.position.set(-85, -0.01, 15);
-    ntBase.receiveShadow = true;
-    ntGroup.add(ntBase);
-    addBoxCollider(this.RAPIER, this.world, -85, -0.51, 15, 420, 1.0, 520);
-
-    // Quảng trường 2/4 & Coastal Promenade stone paving around Tháp Trầm Hương
-    const plazaDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(54, 0.14, 340),
-      new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.78, color: 0xdedad2 })
-    );
-    plazaDeck.position.set(-6, 0.02, 15);
-    plazaDeck.receiveShadow = true;
-    ntGroup.add(plazaDeck);
-    addBoxCollider(this.RAPIER, this.world, -6, 0.02, 15, 54, 0.14, 340);
-
-    // Stone Seawall + Golden Nha Trang Sand Beach + Animated Biển Đông Ocean Shader!
-    const seawall = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 1.2, 390),
-      new THREE.MeshStandardMaterial({ color: 0xd6d3cd, roughness: 0.75 })
-    );
-    seawall.position.set(21.2, 0.45, -10);
-    ntGroup.add(seawall);
-    addBoxCollider(this.RAPIER, this.world, 21.2, 0.45, -10, 1.4, 1.2, 390);
-
-    const sand = new THREE.Mesh(
-      new THREE.PlaneGeometry(58, 480),
-      new THREE.MeshStandardMaterial({ map: this.pbr.sandColor, color: 0xfff5e4, roughness: 0.9 })
-    );
-    sand.rotation.x = -Math.PI / 2;
-    sand.rotation.y = 0;
-    sand.position.set(48, -0.35, -10);
-    sand.rotation.z = -0.035; // Gentle slope into the sea
-    sand.receiveShadow = true;
-    ntGroup.add(sand);
-
-    this.oceanMat = createWaterShaderMaterial({
-      shallow: 0x1491a6,
-      deep: 0x073b66,
-      skyTint: 0xbae6fd,
-      shoreX: 66.0,
-      waveAmp: 0.16,
+    // [MỚI khuôn thành phố] Toàn bộ mặt đường, vỉa hè, bó vỉa, dải phân cách, bãi cát, kè, biển/sông, cầu Trần Phú,
+    // khối nhà, cây, đèn... dựng 1:1 từ OpenStreetMap (tools/city). Thay cho tp_road.glb, nt_city.glb, nền/quảng trường/
+    // kè/bãi cát/biển đặt tay, cổng biển báo, hàng dừa và vòm trang trí đặt theo ước lượng trước đây.
+    this.city = await buildNhaTrangCity({
+      RAPIER: this.RAPIER,
+      world: this.world,
+      parent: ntGroup,
+      loader: this.loader,
+      asphaltMat,
       sunDir: this.sunDir,
+      waterMaterials: this.waterMaterials,
+      onProgress,
     });
-    this.waterMaterials.push(this.oceanMat);
-    const ocean = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1600, 28, 28), this.oceanMat);
-    ocean.rotation.x = -Math.PI / 2;
-    ocean.position.set(965, -0.75, -20);
-    ntGroup.add(ocean);
 
-    // 1. Load tp_road.glb (Trần Phú & Lê Thánh Tôn Road Network)
-    const roadGltf = await this.loadGLB('./assets/models/tp_road.glb');
-    const roadRoot = roadGltf.scene;
-    roadRoot.scale.setScalar(STUD);
-    roadRoot.updateMatrixWorld(true);
-    roadRoot.traverse((o) => {
-      if (!o.isMesh) return;
-      if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
-      o.receiveShadow = true;
-      if (o.name.includes('Asphalt')) {
-        // [SỬA chân thật] nhựa đường trước quá đen (0x262a32 ≈ 2 % phản xạ) nên ban đêm không thấy vệt đèn pha;
-        // nhựa cũ thật phản xạ ~8-12 %. Nhám 0,8: có chút loáng khi nhìn xiên nhưng không thành gương.
-        o.material = new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.8 });
-        addTrimeshCollider(this.RAPIER, this.world, o.geometry, o.matrixWorld);
-      } else if (o.name.includes('Marking')) {
-        // [SỬA] Vạch sơn trước đây không nhận ánh sáng nên ban đêm vẫn trắng sáng rực → dùng vật liệu có ánh sáng
-        o.material = new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.62, polygonOffset: true, polygonOffsetFactor: -2 });
-        o.position.y += 0.04;
-      } else if (o.name.includes('MedianGrass')) {
-        o.material = new THREE.MeshStandardMaterial({ color: 0x3b7a38, roughness: 0.9 });
-      } else if (o.name.includes('Sidewalk') || o.name.includes('Curb')) {
-        o.material = new THREE.MeshStandardMaterial({ color: 0xb0b6bf, roughness: 0.82 });
-        addTrimeshCollider(this.RAPIER, this.world, o.geometry, o.matrixWorld);
-      }
-    });
-    ntGroup.add(roadRoot);
-
-    // 2. Load Tháp Trầm Hương (tram_huong.glb) + Stepped Granite Podium & Scenic Arches!
-    onProgress(32, 'Đang dựng Tháp Trầm Hương & Quảng trường 2/4...');
+    // Tháp Trầm Hương (tram_huong.glb, CHƯA sửa kiến trúc ở bước này): đặt đúng tâm mặt bằng OSM (= gốc toạ độ).
+    // Hướng: mô hình 5 cánh khớp mặt bằng OSM nhất ở góc xoay 0° (dò 0–72°), nên giữ nguyên hướng.
+    onProgress(50, 'Đang dựng Tháp Trầm Hương...');
+    const thLm = this.city.landmarks.tram_huong || { x: 0, z: 0 };
+    const thX = thLm.x, thZ = thLm.z;
     const thGltf = await this.loadGLB('./assets/models/tram_huong.glb');
     const thRoot = thGltf.scene;
     thRoot.scale.setScalar(STUD);
-    thRoot.position.set(-1.0, 0.0, 0.56);
+    thRoot.position.set(thX, H_PLAZA - 0.15, thZ);
     thRoot.traverse((o) => {
       if (!o.isMesh) return;
       if (o.name.includes('_M0') || o.name.includes('_MX') || o.name.includes('_MZ')) {
@@ -429,179 +409,87 @@ export class OpenWorldMap {
     });
     ntGroup.add(thRoot);
 
-    // Octagonal Stepped Rose-Granite Podium under Tháp Trầm Hương
+    // Bệ đá bát giác dưới tháp (giữ như cũ, dời theo tâm tháp; đặt trên mặt quảng trường cao 0,15 m)
     const podiumMat = new THREE.MeshStandardMaterial({ color: 0xdac7a9, roughness: 0.68 });
     for (let s = 0; s < 5; s++) {
       const r = 13.8 - s * 0.85;
       const step = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.35, 0.24, 8), podiumMat);
-      step.position.set(-1.0, 0.12 + s * 0.23, 0.56);
+      step.position.set(thX, H_PLAZA - 0.15 + 0.12 + s * 0.23, thZ);
       step.receiveShadow = true;
       ntGroup.add(step);
     }
-    addBoxCollider(this.RAPIER, this.world, -1.0, 5.0, 0.56, 17, 10, 17);
+    addBoxCollider(this.RAPIER, this.world, thX, 5.0, thZ, 17, 10, 17);
 
-    // West Sign "THÁP TRẦM HƯƠNG" facing Trần Phú road (-X) + Night architectural floodlights
-    const westSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.35, 1.3, 10.5),
-      new THREE.MeshStandardMaterial({
-        map: makeSignTexture(['THÁP TRẦM HƯƠNG'], {
-          bg: '#1e3a5f',
-          color: '#fef08a',
-          borderColor: '#facc15',
-        }),
-      })
-    );
-    westSign.position.set(-16.5, 0.85, 0.56);
-    ntGroup.add(westSign);
-
-    // White Sculptural Coastal Arches flanking plaza
-    const archMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
-    for (const az of [-14, 15, 28, 34]) {
-      for (let k = 0; k < 4; k++) {
-        const arch = new THREE.Mesh(
-          new THREE.TorusGeometry(2.3 - k * 0.22, 0.16, 10, 22, Math.PI),
-          archMat
-        );
-        arch.position.set(-17.5 + k * 0.85, 0.08, az);
-        arch.rotation.y = Math.PI / 2;
-        arch.castShadow = true;
-        ntGroup.add(arch);
-      }
-    }
-
-    // 4 Warm Night Architectural Floodlights aimed up at Tháp Trầm Hương
+    // 4 đèn pha kiến trúc chiếu tháp ban đêm
     for (let a = 0; a < 4; a++) {
       const ang = (a / 4) * Math.PI * 2 + Math.PI / 4;
       const spot = new THREE.PointLight(0xffd699, 0, 48, 1.4);
-      spot.position.set(-1.0 + Math.cos(ang) * 11, 2.5, 0.56 + Math.sin(ang) * 11);
+      spot.position.set(thX + Math.cos(ang) * 11, 2.5, thZ + Math.sin(ang) * 11);
       ntGroup.add(spot);
       this.towerFloodlights.push(spot);
     }
 
-    // 3. Load Nha Trang Hotel Skyline (nt_city.glb) — shifting B24/B31/B25 clear of Lê Thánh Tôn!
-    onProgress(45, 'Đang nạp dãy cao ốc biển Nha Trang & Hòn Tre...');
-    const cityGltf = await this.loadGLB('./assets/models/nt_city.glb');
-    const cityRoot = cityGltf.scene;
-    cityRoot.scale.setScalar(STUD);
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf1ece1, roughness: 0.65 });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x3b82a6,
-      metalness: 0.35,
-      roughness: 0.22,
-    });
-    cityRoot.traverse((o) => {
-      if (!o.isMesh) return;
-      o.geometry.computeVertexNormals();
-      if (o.geometry.attributes.color) o.geometry.deleteAttribute('color');
-      o.castShadow = true;
-      o.receiveShadow = true;
-      o.material = o.name.includes('Glass') ? glassMat : wallMat;
-      // Shift B24, B31, B25, B05 clear of Lê Thánh Tôn turn just like v70!
-      if (o.name.startsWith('B24_') || o.name.startsWith('B05_')) {
-        o.position.z += 38; // Studs in local scaled group (+10.6m North clear of LTT!)
-      } else if (o.name.startsWith('B31_')) {
-        o.position.z += 24;
-      } else if (o.name.startsWith('B25_')) {
-        o.position.z -= 28;
-      }
-    });
-    ntGroup.add(cityRoot);
-
-    // 4. Load Hòn Tre & Coastal Mountains Vista (nt_vista.glb) — Scoped to Nha Trang!
+    // Hòn Tre & núi xa (nt_vista.glb): đúng tỉ lệ thật (xem VISTA_SCALE), tâm trùng gốc, không xoay → Hòn Tre ở phía
+    // đông–đông nam ngoài biển như thật. Phần địa hình nằm trong khung phố OSM (+ vành 300 m) được hạ xuống dưới mặt đất
+    // để không đâm xuyên phố.
+    onProgress(55, 'Đang nạp Hòn Tre & dãy núi quanh vịnh Nha Trang...');
     const vistaGltf = await this.loadGLB('./assets/models/nt_vista.glb');
     this.vistaGroup = vistaGltf.scene;
-    this.vistaGroup.scale.setScalar(STUD * 3.5);
+    this.vistaGroup.scale.setScalar(VISTA_SCALE);
+    this.vistaGroup.updateMatrixWorld(true);
     const vistaMat = new THREE.MeshStandardMaterial({ color: 0x3b6354, roughness: 0.94 });
+    const bb = this.city.data.bbox;
+    const cut = { x0: bb.x0 - bb.ring - 60, x1: bb.x1 + bb.ring + 60, z0: bb.z0 - bb.ring - 60, z1: bb.z1 + bb.ring + 60 };
+    const vw = new THREE.Vector3();
+    const inv = new THREE.Matrix4();
     this.vistaGroup.traverse((o) => {
-      if (o.isMesh) {
-        o.geometry.computeVertexNormals();
-        if (o.geometry.attributes.color) o.geometry.deleteAttribute('color');
-        o.material = vistaMat;
+      if (!o.isMesh) return;
+      if (o.geometry.attributes.color) o.geometry.deleteAttribute('color');
+      const pos = o.geometry.attributes.position;
+      inv.copy(o.matrixWorld).invert();
+      let moved = false;
+      for (let i = 0; i < pos.count; i++) {
+        vw.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        if (vw.x > cut.x0 && vw.x < cut.x1 && vw.z > cut.z0 && vw.z < cut.z1 && vw.y > -3) {
+          vw.y = -3;
+          vw.applyMatrix4(inv);
+          pos.setXYZ(i, vw.x, vw.y, vw.z);
+          moved = true;
+        }
       }
+      if (moved) pos.needsUpdate = true;
+      o.geometry.computeVertexNormals();
+      o.geometry.computeBoundingSphere();
+      o.material = vistaMat;
     });
+    // [MỚI khuôn thành phố] Gộp 216 mảnh địa hình xa thành 1 lưới (cùng vật liệu): với tầm nhìn 26 km, để riêng từng mảnh
+    // tốn ~110 lệnh vẽ mỗi khung hình
+    const parts = [];
+    this.vistaGroup.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
+      g.applyMatrix4(o.matrixWorld);
+      parts.push(g);
+    });
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((g) => g.dispose());
+    merged.computeVertexNormals();
+    this.vistaGroup.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    const vistaMesh = new THREE.Mesh(merged, vistaMat);
+    vistaMesh.name = 'NT_Vista';
+    vistaMesh.receiveShadow = true;
+    this.vistaGroup = new THREE.Group();
+    this.vistaGroup.name = 'NT_VistaGroup';
+    this.vistaGroup.add(vistaMesh);
     ntGroup.add(this.vistaGroup);
-
-    // 5. Overhead Trần Phú Highway Gantry at Z = -33m (Pillars cleanly on sidewalks, proud signs!)
-    const gZ = -33.0;
-    const gCenterX = -49.1;
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65, roughness: 0.35 });
-    for (const dx of [-12.2, 12.2]) {
-      const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 6.2, 10), steelMat);
-      pil.position.set(gCenterX + dx, 3.1, gZ);
-      pil.castShadow = true;
-      ntGroup.add(pil);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(25.2, 0.35, 0.35), steelMat);
-    beam.position.set(gCenterX, 6.0, gZ);
-    ntGroup.add(beam);
-
-    const signLeft = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.2, 1.65),
-      new THREE.MeshBasicMaterial({
-        map: makeSignTexture(['← RẼ TRÁI (25m)', 'ĐÈO KHÁNH LÊ • TP. ĐÀ LẠT'], { bg: '#0b4f9c' }),
-      })
-    );
-    signLeft.position.set(gCenterX + 3.6, 5.95, gZ + 0.32);
-
-    const signRight = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.2, 1.65),
-      new THREE.MeshBasicMaterial({
-        map: makeSignTexture(['↑ ĐI THẲNG', 'CẦU TRẦN PHÚ • THỦ ĐÔ HÀ NỘI'], { bg: '#0b4f9c' }),
-      })
-    );
-    signRight.position.set(gCenterX + 9.2, 5.95, gZ + 0.32);
-    ntGroup.add(signLeft, signRight);
-
-    // Instanced Real Arched Coconut Palms (8 drooping palm fronds per palm!) along Nha Trang Beach Promenade
-    const palmTrunkGeo = new THREE.CylinderGeometry(0.11, 0.23, 7.2, 8);
-    palmTrunkGeo.translate(0, 3.6, 0);
-    const frondGeo = new THREE.BoxGeometry(0.62, 0.08, 3.1);
-    frondGeo.translate(0, 0, 1.45);
-    const count = 34;
-    const pTrunks = new THREE.InstancedMesh(
-      palmTrunkGeo,
-      new THREE.MeshStandardMaterial({ color: 0x7a593f, roughness: 0.9 }),
-      count
-    );
-    const frondsPerPalm = 8;
-    const pFronds = new THREE.InstancedMesh(
-      frondGeo,
-      new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.72 }),
-      count * frondsPerPalm
-    );
-    pTrunks.castShadow = true;
-    pFronds.castShadow = true;
-    const dummy = new THREE.Object3D();
-    const frondDummy = new THREE.Object3D();
-    let fIdx = 0;
-    for (let i = 0; i < count; i++) {
-      const sideX = i % 2 === 0 ? 18.5 : -22.5;
-      const pz = -135 + i * 8.5;
-      const leanZ = (i % 2 === 0 ? -1 : 1) * 0.08;
-      dummy.position.set(sideX, 0.05, pz);
-      dummy.rotation.set(0.05, i * 0.9, leanZ);
-      dummy.updateMatrix();
-      pTrunks.setMatrixAt(i, dummy.matrix);
-
-      // Crown top world pos
-      const top = new THREE.Vector3(0, 7.1, 0).applyMatrix4(dummy.matrix);
-      for (let f = 0; f < frondsPerPalm; f++) {
-        const yaw = (f / frondsPerPalm) * Math.PI * 2 + i * 0.5;
-        frondDummy.position.copy(top);
-        frondDummy.rotation.set(0.42 + (f % 2) * 0.16, yaw, 0, 'YXZ');
-        frondDummy.scale.set(1, 1, 0.88 + (f % 3) * 0.12);
-        frondDummy.updateMatrix();
-        pFronds.setMatrixAt(fIdx++, frondDummy.matrix);
-      }
-    }
-    ntGroup.add(pTrunks, pFronds);
   }
 
   // Zone 2: REAL Winding Đèo Khánh Lê QL.27C with 3 Sweeping Hairpin Bends + Continuous Mountain Skirt!
   buildKhanhLeMountainPass(asphaltMat) {
     const passGroup = new THREE.Group();
     passGroup.name = 'Route_DaLat_Pass';
-    this.scene.add(passGroup);
+    this.otherRegion.add(passGroup); // [MỚI khuôn thành phố] nằm trong nhóm 3 bản đồ đã dời
 
     // Starts right at West end of Lê Thánh Tôn (-160.4, 0.04, -121.0) and climbs via 3 scenic switchbacks to Đà Lạt East Gate (-794, 46.04, -170)
     const passPts = [
@@ -722,7 +610,7 @@ export class OpenWorldMap {
   buildNorthRouteAndBridge(asphaltMat) {
     const northGroup = new THREE.Group();
     northGroup.name = 'Route_HaNoi';
-    this.scene.add(northGroup);
+    this.otherRegion.add(northGroup); // [MỚI khuôn thành phố] nằm trong nhóm 3 bản đồ đã dời
 
     // Starts seamlessly at North end of TP_Asphalt (-53.3, 0.04, -173.6) -> arches over Sông Cái (-320) -> enters Hà Nội Hồ Gươm South (-53.26, 0.045, -848)
     const ql1Pts = [
@@ -857,10 +745,11 @@ export class OpenWorldMap {
     this.sun.target.position.copy(c);
     this.sun.position.copy(c).addScaledVector(L, 150);
 
-    // Scope Nha Trang coastal Vista strictly to Nha Trang (never follows camera into Đà Lạt or Hà Nội!)
-    if (this.vistaGroup) {
-      const inNhaTrang = carPos.x > -240 && carPos.z > -480;
-      this.vistaGroup.visible = inNhaTrang;
-    }
+    // [MỚI khuôn thành phố] Ở Nha Trang thì ẩn nhóm 3 bản đồ đã dời (cách ≥ 10 km) và ngược lại — đỡ lệnh vẽ thừa
+    const inNhaTrang = carPos.x > NT_WEST_LIMIT;
+    if (this.ntGroup) this.ntGroup.visible = inNhaTrang;
+    if (this.otherRegion) this.otherRegion.visible = !inNhaTrang;
+    if (this._osmAttrib === undefined) this._osmAttrib = typeof document !== 'undefined' ? document.getElementById('osm-attrib') : null;
+    if (this._osmAttrib) this._osmAttrib.style.display = inNhaTrang ? '' : 'none';
   }
 }

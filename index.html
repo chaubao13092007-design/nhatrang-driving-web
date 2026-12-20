@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mô Phỏng Lái Xe Toyota Vios 1.5E MT — Nha Trang • Đà Lạt • Hà Nội (Web 3D)</title>
-  <link rel="stylesheet" href="./styles.css?v=20261219e" />
+  <link rel="stylesheet" href="./styles.css?v=20261220city" />
   <script type="importmap">
   {
     "imports": {
@@ -28,6 +28,7 @@
         <div id="loading-bar" class="progress-fill"></div>
       </div>
       <div class="loader-sub">Nha Trang (Tháp Trầm Hương) • Đèo Khánh Lê (Cua tay áo) • Đà Lạt • Hà Nội</div>
+      <div class="loader-sub osm-credit">Bản đồ Nha Trang dựng từ dữ liệu © OpenStreetMap contributors (ODbL)</div>
     </div>
   </div>
 
@@ -164,6 +165,8 @@
     </div>
   </footer>
 
-  <script type="module" src="./src/main.js?v=20261220mat"></script>
+  <!-- [MỚI khuôn thành phố] Ghi công dữ liệu OSM (giấy phép ODbL) — nhỏ, góc dưới phải, chỉ hiện ở bản đồ Nha Trang -->
+  <div id="osm-attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+  <script type="module" src="./src/main.js?v=20261220city"></script>
 </body>
 </html>
