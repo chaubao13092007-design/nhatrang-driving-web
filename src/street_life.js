@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220st1';
 
-// Đời sống đường phố Nha Trang (tối ưu 60 FPS: toàn bộ dùng InstancedMesh + 1 LineSegments duy nhất):
-// 1. Xe máy đỗ vỉa hè (Honda Wave/Vision/SH) xếp hàng trước các cửa hàng, quán ăn, khách sạn thật từ OSM.
-// 2. Bàn ghế nhựa quán cà phê & quán ăn vỉa hè đặc trưng Việt Nam (ghế đẩu xanh dương / đỏ + bàn thấp).
-// 3. Cột điện bê tông ly tâm + xà ngang + dây điện võng trên không dọc các tuyến phố nội đô cũ Nha Trang.
+// Đời sống đường phố Nha Trang (tối ưu 60 FPS — đối chiếu ảnh thực tế 2023–2025 baokhanhhoa.vn, dashcam Trần Phú & nội đô):
+// 1. Xe máy đỗ vỉa hè, bàn ghế nhựa cà phê, mái hiên bạt kẻ sọc đặc trưng Việt Nam.
+// 2. Dải phân cách giữa đường Trần Phú: đèn LED đôi chữ Y cong vươn, cờ Tổ quốc + cờ Đảng đôi, băng rôn dọc đỏ,
+//    luống cây xanh bó vỉa trắng & đầu dải phân cách sọc đỏ–trắng chéo gắn biển cấm đi ngược chiều + hướng phải theo.
+// 3. Biển báo giao thông QCVN 41:2019 trên cột sọc đỏ–trắng (vạch đi bộ, cấm đỗ xe, phân làn ô tô/xe máy, tốc độ 50).
+// 4. Biển vẫy shop dọc vuông góc mặt tiền (CAFE, PHỞ BÒ, HẢI SẢN, SPA, HOTEL, NHÀ THUỐC, BÚN CÁ, TRÀ SỮA) sáng đêm.
+// 5. Cột điện bê tông có gờ bậc thang + ống cáp cam đứng + tủ điện vỉa hè + trụ cứu hỏa đỏ + thùng rác công viên.
 
 function toNI(g) {
   const r = g.index ? g.toNonIndexed() : g.clone();
@@ -15,8 +18,226 @@ function toNI(g) {
   return r;
 }
 
+function h01(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function makeCanvasTex(w, h, drawFn, isColor = true) {
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  drawFn(cv.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(cv);
+  if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function makeStripedAwningTex() {
+  return makeCanvasTex(256, 128, (ctx, w, h) => {
+    const stripes = 8;
+    const sw = w / stripes;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#f8fafc' : '#9ca3af';
+      ctx.fillRect(i * sw, 0, sw, h);
+    }
+    // Diềm lượn sóng tối màu mép dưới mái bạt
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, h - 18, w, 18);
+    ctx.fillStyle = '#f8fafc';
+    for (let i = 0; i < stripes; i++) {
+      ctx.beginPath();
+      ctx.arc(i * sw + sw * 0.5, h - 18, sw * 0.38, 0, Math.PI, false);
+      ctx.fill();
+    }
+  });
+}
+
+function makeRedWhitePoleTex() {
+  return makeCanvasTex(64, 256, (ctx, w, h) => {
+    const bands = 8;
+    const bh = h / bands;
+    for (let i = 0; i < bands; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#dc2626' : '#f8fafc';
+      ctx.fillRect(0, i * bh, w, bh);
+    }
+  });
+}
+
+function makeMedianNoseTex() {
+  return makeCanvasTex(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#c81e1e';
+    for (let x = -h; x < w + h; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 24, 0);
+      ctx.lineTo(x + 24 - h * 0.7, h);
+      ctx.lineTo(x - h * 0.7, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
+function makeCivicBannerTex() {
+  return makeCanvasTex(256, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#c81e1e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(14, 14, w - 28, h - 28);
+    ctx.fillStyle = '#fde047';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 32px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('THÀNH PHỐ', w * 0.5, 118);
+    ctx.font = '900 38px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('NHA TRANG', w * 0.5, 180);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(46, 224, w - 92, 4);
+    ctx.font = '800 28px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('CHUYỂN ĐỔI XANH', w * 0.5, 290);
+    ctx.fillText('TĂNG TRƯỞNG XANH', w * 0.5, 344);
+    ctx.fillText('★ ★ ★', w * 0.5, 422);
+  });
+}
+
+function makeRedFlagTex() {
+  return makeCanvasTex(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#da251d';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffff00';
+    const cx = w * 0.5, cy = h * 0.5, rOut = 34, rIn = 13;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI * 0.5 + (i * Math.PI) / 5;
+      const r = i % 2 === 0 ? rOut : rIn;
+      const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+function makeNoEntryTex() {
+  return makeCanvasTex(128, 128, (ctx) => {
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.arc(64, 64, 62, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath(); ctx.arc(64, 64, 56, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(20, 52, 88, 24);
+  });
+}
+
+function makeKeepRightTex() {
+  return makeCanvasTex(128, 128, (ctx) => {
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.arc(64, 64, 62, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0b52a6';
+    ctx.beginPath(); ctx.arc(64, 64, 56, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 12;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(40, 36);
+    ctx.lineTo(84, 86);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(92, 92);
+    ctx.lineTo(62, 88);
+    ctx.lineTo(88, 62);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+// Atlas 4 biển báo giao thông QCVN 41:2019 (512×512, 2×2)
+function makeQcvnSignAtlas() {
+  return makeCanvasTex(512, 512, (ctx) => {
+    // Slot 0 (0,0): Người đi bộ sang đường (nền xanh, tam giác trắng, vạch ngựa vằn)
+    ctx.fillStyle = '#0b4da2';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 236, 236);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.moveTo(128, 34); ctx.lineTo(222, 214); ctx.lineTo(34, 214); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#111827';
+    ctx.beginPath(); ctx.arc(128, 102, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(118, 118, 20, 44);
+    ctx.lineWidth = 9; ctx.strokeStyle = '#111827';
+    ctx.beginPath(); ctx.moveTo(122, 158); ctx.lineTo(108, 190); ctx.moveTo(134, 158); ctx.lineTo(148, 190); ctx.stroke();
+    for (let z = 68; z <= 184; z += 22) ctx.fillRect(z, 196, 12, 12);
+
+    // Slot 1 (256,0): Cấm đỗ xe (vòng đỏ, nền xanh, gạch chéo đỏ + chữ CẤM ĐỖ XE)
+    ctx.fillStyle = '#f8fafc'; ctx.fillRect(256, 0, 256, 256);
+    ctx.fillStyle = '#0b4da2'; ctx.beginPath(); ctx.arc(384, 108, 86, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 20;
+    ctx.beginPath(); ctx.arc(384, 108, 76, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(330, 54); ctx.lineTo(438, 162); ctx.moveTo(438, 54); ctx.lineTo(330, 162); ctx.stroke();
+    ctx.fillStyle = '#111827'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 4;
+    ctx.fillStyle = '#f8fafc'; ctx.fillRect(284, 200, 200, 44); ctx.strokeRect(284, 200, 200, 44);
+    ctx.fillStyle = '#111827'; ctx.font = '800 28px "Segoe UI", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('CẤM ĐỖ XE', 384, 223);
+
+    // Slot 2 (0,256): Phân làn ô tô / xe máy (nền xanh dương chia 2 cột)
+    ctx.fillStyle = '#0b4da2'; ctx.fillRect(0, 256, 256, 256);
+    ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 10; ctx.strokeRect(10, 266, 236, 236);
+    ctx.beginPath(); ctx.moveTo(128, 276); ctx.lineTo(128, 492); ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(36, 368, 66, 32); ctx.fillRect(46, 344, 46, 26); // ô tô
+    ctx.beginPath(); ctx.arc(52, 404, 10, 0, Math.PI * 2); ctx.arc(86, 404, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(168, 396, 13, 0, Math.PI * 2); ctx.arc(212, 396, 13, 0, Math.PI * 2); ctx.fill(); // xe máy
+    ctx.fillRect(172, 368, 36, 18); ctx.fillRect(198, 348, 8, 22);
+    ctx.font = '800 26px "Segoe UI", Arial, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Ô TÔ', 68, 456); ctx.fillText('XE MÁY', 190, 456);
+
+    // Slot 3 (256,256): Giới hạn tốc độ 50
+    ctx.fillStyle = '#f8fafc'; ctx.fillRect(256, 256, 256, 256);
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(384, 384, 104, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 24;
+    ctx.beginPath(); ctx.arc(384, 384, 92, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#111827'; ctx.font = '900 102px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('50', 384, 392);
+  });
+}
+
+// Atlas 8 biển vẫy dọc nhà phố / du lịch Nha Trang (512×512, 4×2)
+function makeVerticalShopAtlas() {
+  const entries = [
+    ['CAFE', '#3b2416', '#f8d262'],
+    ['PHỞ BÒ', '#b91c1c', '#fef08a'],
+    ['HẢI SẢN', '#0b4da2', '#ffffff'],
+    ['SPA', '#0f766e', '#fef3c7'],
+    ['HOTEL', '#1e293b', '#38bdf8'],
+    ['THUỐC', '#15803d', '#ffffff'],
+    ['BÚN CÁ', '#c2410c', '#fef9c3'],
+    ['TRÀ SỮA', '#7e22ce', '#fae8ff'],
+  ];
+  return makeCanvasTex(512, 512, (ctx) => {
+    entries.forEach(([txt, bg, fg], idx) => {
+      const col = idx % 4, row = Math.floor(idx / 4);
+      const x0 = col * 128, y0 = row * 256;
+      ctx.fillStyle = bg; ctx.fillRect(x0, y0, 128, 256);
+      ctx.strokeStyle = fg; ctx.lineWidth = 6; ctx.strokeRect(x0 + 8, y0 + 8, 112, 240);
+      ctx.save();
+      ctx.translate(x0 + 64, y0 + 128);
+      ctx.rotate(-Math.PI * 0.5);
+      ctx.fillStyle = fg;
+      ctx.font = '900 42px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 0, 0);
+      ctx.restore();
+    });
+  });
+}
+
 function makeMotoGeos() {
-  // 1) Phần thân sơn màu (yếm trước, hông thân xe, dè trước)
   const frontShield = new THREE.BoxGeometry(0.46, 0.56, 0.24);
   frontShield.rotateX(-0.18); frontShield.translate(0, 0.66, 0.54);
   const bodySide = new THREE.BoxGeometry(0.42, 0.34, 0.96);
@@ -27,7 +248,6 @@ function makeMotoGeos() {
   headCowling.translate(0, 1.02, 0.48);
   const bodyGeo = mergeGeometries([toNI(frontShield), toNI(bodySide), toNI(fender), toNI(headCowling)], false);
 
-  // 2) Phần tối (2 bánh xe, yên da đen, sàn để chân, ống xả)
   const wFront = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 10);
   wFront.rotateZ(Math.PI * 0.5); wFront.translate(0, 0.26, 0.62);
   const wRear = new THREE.CylinderGeometry(0.26, 0.26, 0.13, 10);
@@ -40,7 +260,6 @@ function makeMotoGeos() {
   exhaust.rotateX(Math.PI * 0.5 - 0.12); exhaust.translate(0.22, 0.34, -0.45);
   const darkGeo = mergeGeometries([toNI(wFront), toNI(wRear), toNI(seat), toNI(floorboard), toNI(exhaust)], false);
 
-  // 3) Chi tiết kim loại / tay lái / kính chiếu hậu
   const bar = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 6);
   bar.rotateZ(Math.PI * 0.5); bar.translate(0, 1.00, 0.46);
   const mirL = new THREE.BoxGeometry(0.09, 0.06, 0.03); mirL.translate(-0.30, 1.18, 0.46);
@@ -53,7 +272,6 @@ function makeMotoGeos() {
 }
 
 function makeCafeSetGeos() {
-  // Bàn inox / bàn nhựa thấp quán vỉa hè Việt Nam
   const top = new THREE.BoxGeometry(0.76, 0.045, 0.56);
   top.translate(0, 0.54, 0);
   const legs = [[-0.32, -0.22], [0.32, -0.22], [-0.32, 0.22], [0.32, 0.22]].map(([lx, lz]) => {
@@ -63,7 +281,6 @@ function makeCafeSetGeos() {
   });
   const tableGeo = mergeGeometries([toNI(top), ...legs], false);
 
-  // 3 ghế đẩu nhựa nhỏ quây quanh bàn (sơn xanh dương hoặc đỏ theo màu instance)
   const stoolParts = [];
   const offsets = [[-0.56, 0.0], [0.56, 0.0], [0.0, 0.46]];
   for (const [sx, sz] of offsets) {
@@ -78,22 +295,75 @@ function makeCafeSetGeos() {
 }
 
 function makeUtilityPoleGeo() {
-  // Cột điện bê tông ly tâm cao 8,5 m + 2 xà thép ngang + sứ cách điện
+  // Cột điện bê tông ly tâm cao 8,6 m + gờ bậc thang + 2 xà thép ngang + sứ cách điện + hộp công tơ
   const pole = new THREE.CylinderGeometry(0.11, 0.17, 8.6, 7);
   pole.translate(0, 4.3, 0);
-  const arm1 = new THREE.BoxGeometry(1.65, 0.09, 0.09);
+  const parts = [toNI(pole)];
+  for (const ry of [1.8, 3.0, 4.2, 5.4, 6.6]) {
+    const rib = new THREE.CylinderGeometry(0.145, 0.145, 0.06, 7);
+    rib.translate(0, ry, 0);
+    parts.push(toNI(rib));
+  }
+  const arm1 = new THREE.BoxGeometry(1.75, 0.09, 0.09);
   arm1.translate(0, 8.15, 0);
-  const arm2 = new THREE.BoxGeometry(1.35, 0.08, 0.08);
+  const arm2 = new THREE.BoxGeometry(1.42, 0.08, 0.08);
   arm2.translate(0, 7.50, 0);
-  const box = new THREE.BoxGeometry(0.32, 0.48, 0.26);
-  box.translate(0.18, 2.35, 0); // hộp công tơ điện đặc trưng cột điện VN
-  return mergeGeometries([toNI(pole), toNI(arm1), toNI(arm2), toNI(box)], false);
+  parts.push(toNI(arm1), toNI(arm2));
+  for (const ix of [-0.72, 0, 0.72]) {
+    const ins = new THREE.CylinderGeometry(0.05, 0.06, 0.16, 6);
+    ins.translate(ix, 8.27, 0);
+    parts.push(toNI(ins));
+  }
+  const box = new THREE.BoxGeometry(0.34, 0.50, 0.28);
+  box.translate(0.18, 2.35, 0);
+  parts.push(toNI(box));
+  return mergeGeometries(parts, false);
 }
 
-// Hash tất định gọn nhẹ để bố trí tự nhiên
-function h01(n) {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return s - Math.floor(s);
+// Đèn đôi chữ Y uốn cong trắng mảnh đặc trưng dải phân cách Trần Phú (cao 9.4 m, tay vươn ±2.1 m)
+function makeMedianDualLampGeos() {
+  const base = new THREE.CylinderGeometry(0.18, 0.22, 0.55, 8);
+  base.translate(0, 0.275, 0);
+  const shaft = new THREE.CylinderGeometry(0.075, 0.125, 7.15, 8);
+  shaft.translate(0, 4.1, 0);
+  const parts = [toNI(base), toNI(shaft)];
+  const headParts = [];
+  for (const s of [-1, 1]) {
+    const a1 = new THREE.CylinderGeometry(0.052, 0.068, 1.35, 6);
+    a1.rotateZ(s * -0.45); a1.translate(s * 0.30, 8.12, 0);
+    const a2 = new THREE.CylinderGeometry(0.044, 0.052, 1.25, 6);
+    a2.rotateZ(s * -0.92); a2.translate(s * 1.02, 8.95, 0);
+    const a3 = new THREE.CylinderGeometry(0.036, 0.044, 0.92, 6);
+    a3.rotateZ(s * -1.32); a3.translate(s * 1.82, 9.26, 0);
+    parts.push(toNI(a1), toNI(a2), toNI(a3));
+    const head = new THREE.BoxGeometry(0.66, 0.09, 0.28);
+    head.rotateZ(s * 0.14);
+    head.translate(s * 2.28, 9.32, 0);
+    headParts.push(toNI(head));
+  }
+  return {
+    poleGeo: mergeGeometries(parts, false),
+    headGeo: mergeGeometries(headParts, false),
+  };
+}
+
+// Helper thêm 1 tấm biển 2 mặt vào mảng hình học gộp (có UV riêng)
+function pushDoubleQuad(pos, nor, uv, idx, px, py, pz, yaw, w, h, rect) {
+  const hw = w * 0.5, hh = h * 0.5;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const { u0, v0, u1, v1 } = rect;
+  const emitSide = (pts, nx, ny, nz) => {
+    const base = pos.length / 3;
+    const wnx = nx * cy + nz * sy, wnz = -nx * sy + nz * cy;
+    for (const [lx, ly, lz] of pts) {
+      pos.push(px + lx * cy + lz * sy, py + ly, pz - lx * sy + lz * cy);
+      nor.push(wnx, ny, wnz);
+    }
+    uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  emitSide([[-hw, -hh, 0.02], [hw, -hh, 0.02], [hw, hh, 0.02], [-hw, hh, 0.02]], 0, 0, 1);
+  emitSide([[hw, -hh, -0.02], [-hw, -hh, -0.02], [-hw, hh, -0.02], [hw, hh, -0.02]], 0, 0, -1);
 }
 
 export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.15 }) {
@@ -104,6 +374,12 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
   const pois = poiData?.pois || [];
   const motoPlacements = [];
   const cafePlacements = [];
+  const awningPlacements = [];
+  const qcvnPlacements = [];
+  const vShopPlacements = [];
+  const cabinetPlacements = [];
+  const hydrantPlacements = [];
+  const binPlacements = [];
 
   // 1) Thu thập vị trí xe máy đỗ vỉa hè & bàn ghế quán cà phê / ăn từ danh sách POI thật OSM
   const cafeCats = new Set(['cafe', 'highlands', 'phuclong', 'tch', 'trungnguyen', 'starbucks', 'food', 'fastfood']);
@@ -111,9 +387,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
 
   for (let i = 0; i < pois.length; i++) {
     const [px, pz, yaw, _yb, _label, cat] = pois[i];
-    // Chừa trống hoàn toàn khu vực bãi biển & Quảng trường 2/4
     if (px > -18 && pz > -45 && pz < 255) continue;
-    // Vector hướng ra vỉa hè (+Z cục bộ của biển hiệu) & vector dọc mặt tiền (+X cục bộ)
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const tx = Math.cos(yaw), tz = -Math.sin(yaw);
 
@@ -139,7 +413,6 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
         motoPlacements.push({
           x: px + fx * out + tx * along,
           z: pz + fz * out + tz * along,
-          // Đỗ xéo 65° trên vỉa hè đúng kiểu bãi xe máy trước cửa hàng VN
           yaw: yaw + Math.PI * 0.35 + (h01(i * 17 + k) - 0.5) * 0.30,
           seed: i * 19 + k,
         });
@@ -147,9 +420,80 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     }
   }
 
-  // Thêm cụm xe máy đỗ vỉa hè, bàn ghế nhựa quán cà phê & mái hiên bạt di động dọc hai bên các tuyến phố cũ (hết cảnh "thành phố ma" trên Thái Nguyên / 2 Tháng 4 / Lê Hồng Phong / Trần Phú!)
-  const awningPlacements = [];
+  // 2) Dải phân cách giữa đường Trần Phú (đối chiếu baokhanhhoa.vn: đèn LED đôi chữ Y, cờ đôi đỏ, băng rôn dọc, cây bụi & đầu đảo sọc đỏ–trắng!)
   const tpRoute = cityData?.route_tran_phu_north || [];
+  const medianLamps = [];
+  const medianFlags = [];
+  const medianBanners = [];
+  const medianBeds = [];
+  const medianNoses = [];
+  const tpSidePos = [];
+
+  if (tpRoute.length > 10) {
+    let accM = 0;
+    let medIdx = 0;
+    const noseZs = [-245, -520, -820, -1180];
+    const usedNoses = new Set();
+
+    for (let i = 0; i < tpRoute.length - 1; i++) {
+      const [ax, az] = tpRoute[i];
+      const [bx, bz] = tpRoute[i + 1];
+      const dx = bx - ax, dz = bz - az;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.5) continue;
+      // Pháp tuyến sang phải (đông): (-dz/len, dx/len) → dải phân cách nằm bên trái (tây) cách tim làn Bắc 6.25 m
+      const rx = -dz / len, rz = dx / len;
+      const yaw = Math.atan2(dx, dz);
+      let d = 0;
+      while (d <= len) {
+        const t = d / len;
+        const cx = ax + dx * t, cz = az + dz * t;
+        const mx = cx - rx * 6.25;
+        const mz = cz - rz * 6.25;
+        const validMedian = cz >= -1950 && cz <= 1280 && !(cz > -48 && cz < 252);
+        if (validMedian && accM >= 32) {
+          accM = 0;
+          medIdx++;
+          medianLamps.push({ x: mx, z: mz, yaw });
+          medianFlags.push({ x: mx, z: mz, yaw });
+          if (medIdx % 2 === 0) medianBanners.push({ x: mx, z: mz, yaw });
+          let nearOpening = false;
+          for (const nz of noseZs) if (Math.abs(cz - nz) < 16) nearOpening = true;
+          if (!nearOpening && Math.abs(cz + 68) > 22) medianBeds.push({ x: mx, z: mz, yaw, seed: medIdx });
+        }
+        // Đầu dải phân cách sọc đỏ–trắng chéo tại các khe mở chính
+        for (const nz of noseZs) {
+          if (!usedNoses.has(nz) && Math.abs(cz - nz) < 8 && validMedian) {
+            usedNoses.add(nz);
+            medianNoses.push({ x: mx, z: mz, yaw });
+          }
+        }
+        // Thu thập điểm mép vỉa hè Tây đường Trần Phú (tránh giao lộ Lê Thánh Tôn z = -100..-45 để không lọt ra nhựa!)
+        if (i % 14 === 0 && cz >= -1600 && cz <= 1100 && !(cz > -105 && cz < 252)) {
+          tpSidePos.push({ x: cx - rx * 19.8, z: cz - rz * 19.8, eastX: cx + rx * 5.2, eastZ: cz + rz * 5.2, yaw, cz });
+        }
+        const step = Math.min(8, len - d);
+        if (step <= 0.1) break;
+        d += step;
+        accM += step;
+      }
+    }
+  }
+
+  for (let i = 0; i < tpSidePos.length; i++) {
+    const sp = tpSidePos[i];
+    if (qcvnPlacements.length < 180) {
+      qcvnPlacements.push({ x: sp.x, z: sp.z, yaw: sp.yaw, slot: i % 2 === 0 ? 2 : 0 });
+    }
+    if (i % 2 === 0 && hydrantPlacements.length < 48) {
+      hydrantPlacements.push({ x: sp.x, z: sp.z });
+    }
+    if (binPlacements.length < 68) {
+      binPlacements.push({ x: sp.eastX, z: sp.eastZ });
+    }
+  }
+
+  // Xe máy & bàn ghế cà phê dọc vỉa hè Tây Trần Phú
   for (let i = 4; i < tpRoute.length - 60; i += 9) {
     const [x, z] = tpRoute[i];
     if (z < -1800) break;
@@ -176,13 +520,22 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     }
   }
 
-  // Fallback tự động dọc 2 bên vỉa hè các phố cũ & phố thương mại nội đô từ road_names
-  const livelyStreets = ['Thái Nguyên', '2 Tháng 4', 'Lê Hồng Phong', 'Thống Nhất', 'Quang Trung', 'Yersin', 'Nguyễn Thiện Thuật', 'Lê Thánh Tôn'];
+  // 3) Fallback tự động dọc 2 bên vỉa hè các phố cũ & phố thương mại nội đô (mái hiên kẻ sọc, biển vẫy dọc, biển báo QCVN, tủ điện!)
+  const livelyStreets = ['Thái Nguyên', '2 Tháng 4', 'Lê Hồng Phong', 'Thống Nhất', 'Quang Trung', 'Yersin', 'Nguyễn Thiện Thuật', 'Lê Thánh Tôn', 'Hùng Vương'];
+  const wideBoulevards = new Set(['Thái Nguyên', '2 Tháng 4', 'Lê Thánh Tôn', 'Lê Hồng Phong']);
+  const shopStreets = new Set(['Nguyễn Thiện Thuật', 'Hùng Vương', 'Lê Thánh Tôn', 'Thái Nguyên', 'Quang Trung', '2 Tháng 4']);
   const rnAll = cityData?.road_names || {};
   let fbSeed = 20000;
   for (const stName of livelyStreets) {
     const segs = rnAll[stName];
     if (!Array.isArray(segs)) continue;
+    const isWide = wideBoulevards.has(stName);
+    const motoOff = isWide ? 11.4 : 7.4;
+    const cafeOff = isWide ? 13.0 : 9.6;
+    const awOff = isWide ? 13.2 : 9.9;
+    const shopOff = isWide ? 12.6 : 9.2;
+    const signOff = isWide ? 10.6 : 6.9;
+    const cabOff = isWide ? 11.2 : 7.6;
     for (const poly of segs) {
       if (!Array.isArray(poly) || poly.length < 2) continue;
       let acc = 0;
@@ -200,19 +553,19 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
           const t = d / len;
           const cx = ax + dx * t, cz = az + dz * t;
           const onRiver = cz < -2050 && cz > -2580 && cx > -1100;
-          if (!onRiver && d > 9 && d < len - 9) {
-            // Tách rõ làn xe máy (7.2 m), bàn ghế cà phê (9.5 m) & phá đối xứng 2 bên trái/phải tự nhiên hơn!
+          const nearNga6 = Math.hypot(cx + 845.8, cz + 734.5) < 76;
+          if (!onRiver && !nearNga6 && d > 9 && d < len - 9) {
             for (const side of [-1, 1]) {
               const r = h01(fbSeed * 3.7 + side * 1.9);
               const asymShift = (h01(fbSeed * 5.3 + side) - 0.5) * 6.5;
-              const bx = cx + (dx / len) * asymShift;
-              const bz = cz + (dz / len) * asymShift;
+              const px = cx + (dx / len) * asymShift;
+              const pz = cz + (dz / len) * asymShift;
               if (motoPlacements.length < 900 && r < 0.62) {
                 const cnt = r < 0.28 ? 3 : 2;
                 for (let k = 0; k < cnt; k++) {
                   motoPlacements.push({
-                    x: bx + rx * (side * 7.2) + (dx / len) * (k * 1.25),
-                    z: bz + rz * (side * 7.2) + (dz / len) * (k * 1.25),
+                    x: px + rx * (side * motoOff) + (dx / len) * (k * 1.25),
+                    z: pz + rz * (side * motoOff) + (dz / len) * (k * 1.25),
                     yaw: yaw + side * 1.08 + (h01(fbSeed * 7 + k) - 0.5) * 0.28,
                     seed: fbSeed * 11 + k,
                   });
@@ -220,19 +573,39 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
               }
               if (cafePlacements.length < 340 && r >= 0.42 && r < 0.86) {
                 cafePlacements.push({
-                  x: bx + rx * (side * 9.5),
-                  z: bz + rz * (side * 9.5),
+                  x: px + rx * (side * cafeOff),
+                  z: pz + rz * (side * cafeOff),
                   yaw: yaw + (side > 0 ? Math.PI : 0) + (h01(fbSeed * 2.1 + side) - 0.5) * 0.2,
                   isRed: h01(fbSeed * 13 + side) > 0.48,
                 });
               }
-              if (awningPlacements.length < 280 && r > 0.58) {
+              if (awningPlacements.length < 280 && r > 0.55) {
                 awningPlacements.push({
-                  x: bx + rx * (side * 9.8),
-                  z: bz + rz * (side * 9.8),
+                  x: px + rx * (side * awOff),
+                  z: pz + rz * (side * awOff),
                   yaw: yaw + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5),
                   seed: fbSeed * 17 + side,
                 });
+              }
+              if (shopStreets.has(stName) && vShopPlacements.length < 220 && r > 0.46 && r < 0.90) {
+                vShopPlacements.push({
+                  x: px + rx * (side * shopOff),
+                  z: pz + rz * (side * shopOff),
+                  yaw: yaw, // vuông góc mặt tiền để người lái dễ nhìn khi đi dọc phố!
+                  slot: Math.floor(h01(fbSeed * 23 + side) * 8),
+                });
+              }
+              if (qcvnPlacements.length < 180 && side === 1 && fbSeed % 4 === 0) {
+                const slot = stName === '2 Tháng 4' ? 3 : (fbSeed % 3 === 0 ? 0 : 1);
+                qcvnPlacements.push({
+                  x: cx + rx * signOff,
+                  z: cz + rz * signOff,
+                  yaw,
+                  slot,
+                });
+              }
+              if (cabinetPlacements.length < 52 && side === -1 && fbSeed % 7 === 0) {
+                cabinetPlacements.push({ x: cx - rx * cabOff, z: cz - rz * cabOff, yaw });
               }
             }
           }
@@ -247,7 +620,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
   const col = new THREE.Color();
   const motoPalette = [0xc62828, 0xf1f5f9, 0x1e293b, 0x1d4ed8, 0x64748b, 0x0f766e, 0xd97706, 0x991b1b];
 
-  // Dựng InstancedMesh Xe máy đỗ vỉa hè (3 draw calls cho hàng trăm xe máy!)
+  // --- Dựng InstancedMesh Xe máy ---
   if (motoPlacements.length) {
     const { bodyGeo, darkGeo, metalGeo } = makeMotoGeos();
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.35 });
@@ -260,7 +633,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     for (let i = 0; i < n; i++) {
       const m = motoPlacements[i];
       dummy.position.set(m.x, yPlaza, m.z);
-      dummy.rotation.set(0, m.yaw, 0.06); // nghiêng nhẹ chống chân chống nghiêng!
+      dummy.rotation.set(0, m.yaw, 0.06);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       mBody.setMatrixAt(i, dummy.matrix);
@@ -281,7 +654,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     }
   }
 
-  // Dựng InstancedMesh Bàn ghế quán cà phê / quán ăn vỉa hè (2 draw calls!)
+  // --- Dựng InstancedMesh Bàn ghế nhựa quán cà phê / quán ăn ---
   if (cafePlacements.length) {
     const { tableGeo, stoolsGeo } = makeCafeSetGeos();
     const tableMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.36, metalness: 0.58 });
@@ -297,7 +670,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
       dummy.updateMatrix();
       mTable.setMatrixAt(i, dummy.matrix);
       mStools.setMatrixAt(i, dummy.matrix);
-      col.setHex(c.isRed ? 0xc82333 : 0x1d63b8); // ghế nhựa đỏ hoặc xanh dương đặc trưng VN
+      col.setHex(c.isRed ? 0xc82333 : 0x1d63b8);
       mStools.setColorAt(i, col);
     }
     mTable.instanceMatrix.needsUpdate = true;
@@ -311,7 +684,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     }
   }
 
-  // Dựng InstancedMesh Mái hiên bạt di động CÓ 2 CỘT CHỐNG XUỐNG VỈA HÈ (hết cảnh bạt bay lơ lửng!)
+  // --- Dựng Mái hiên bạt KẺ SỌC đặc trưng VN có 2 cột chống ---
   if (awningPlacements.length) {
     const awTop = new THREE.BoxGeometry(4.4, 0.08, 1.85);
     awTop.rotateX(0.28);
@@ -321,8 +694,8 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     const awPostR = new THREE.CylinderGeometry(0.032, 0.035, 2.68, 5);
     awPostR.translate(2.05, 1.34, 1.48);
     const awGeo = mergeGeometries([toNI(awTop), toNI(awPostL), toNI(awPostR)], false);
-    const awMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
-    const awPalette = [0x0369a1, 0xb91c1c, 0x15803d, 0xd97706, 0x1e40af, 0x0f766e];
+    const awMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: makeStripedAwningTex(), roughness: 0.72 });
+    const awPalette = [0x0284c7, 0xdc2626, 0x16a34a, 0xea580c, 0x2563eb, 0x0d9488];
     const mAw = new THREE.InstancedMesh(awGeo, awMat, awningPlacements.length);
     for (let i = 0; i < awningPlacements.length; i++) {
       const a = awningPlacements[i];
@@ -342,7 +715,242 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     group.add(mAw);
   }
 
-  // 2) Cột điện bê tông & dây điện chằng chịt trên không dọc các tuyến phố cũ nội đô Nha Trang
+  // --- Dựng Dải phân cách giữa đường Trần Phú ---
+  const nightLampHeadMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.34, metalness: 0.32, emissive: 0xfff3d0, emissiveIntensity: 0 });
+  const civicBannerTex = makeCivicBannerTex();
+  const civicBannerMat = new THREE.MeshStandardMaterial({ map: civicBannerTex, roughness: 0.50, emissive: 0xfde047, emissiveMap: civicBannerTex, emissiveIntensity: 0, side: THREE.DoubleSide });
+
+  if (medianLamps.length) {
+    const { poleGeo, headGeo } = makeMedianDualLampGeos();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xe6ebf0, roughness: 0.36, metalness: 0.38 });
+    const mPoles = new THREE.InstancedMesh(poleGeo, poleMat, medianLamps.length);
+    const mHeads = new THREE.InstancedMesh(headGeo, nightLampHeadMat, medianLamps.length);
+    for (let i = 0; i < medianLamps.length; i++) {
+      const ml = medianLamps[i];
+      dummy.position.set(ml.x, yPlaza, ml.z);
+      dummy.rotation.set(0, ml.yaw + Math.PI * 0.5, 0); // tay vươn sang hai làn Đông–Tây!
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mPoles.setMatrixAt(i, dummy.matrix);
+      mHeads.setMatrixAt(i, dummy.matrix);
+    }
+    mPoles.castShadow = false;
+    mHeads.castShadow = false;
+    mPoles.layers.set(LAYER_MAIN_ONLY);
+    mHeads.layers.set(LAYER_MAIN_ONLY);
+    group.add(mPoles, mHeads);
+  }
+
+  if (medianFlags.length) {
+    const fL = new THREE.PlaneGeometry(0.95, 0.58);
+    fL.rotateZ(0.42); fL.translate(-0.56, 3.85, 0);
+    const fR = new THREE.PlaneGeometry(0.95, 0.58);
+    fR.rotateZ(-0.42); fR.translate(0.56, 3.85, 0);
+    const flagGeo = mergeGeometries([toNI(fL), toNI(fR)], false);
+    const flagMat = new THREE.MeshStandardMaterial({ map: makeRedFlagTex(), roughness: 0.65, side: THREE.DoubleSide });
+    const mFlags = new THREE.InstancedMesh(flagGeo, flagMat, medianFlags.length);
+    for (let i = 0; i < medianFlags.length; i++) {
+      const mf = medianFlags[i];
+      dummy.position.set(mf.x, yPlaza, mf.z);
+      dummy.rotation.set(0, mf.yaw + Math.PI * 0.5, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mFlags.setMatrixAt(i, dummy.matrix);
+    }
+    mFlags.castShadow = false;
+    mFlags.layers.set(LAYER_MAIN_ONLY);
+    group.add(mFlags);
+  }
+
+  if (medianBanners.length) {
+    // 2 mặt đọc xuôi trái→phải từ cả 2 chiều lái xe + gắn trên tay đỡ ngang lệch nhẹ để cột đèn không che chữ!
+    const bFront = new THREE.PlaneGeometry(0.95, 2.0);
+    bFront.translate(0.56, 2.95, 0.04);
+    const bBack = new THREE.PlaneGeometry(0.95, 2.0);
+    bBack.rotateY(Math.PI);
+    bBack.translate(0.56, 2.95, -0.04);
+    const banGeo = mergeGeometries([toNI(bFront), toNI(bBack)], false);
+    const mBan = new THREE.InstancedMesh(banGeo, civicBannerMat, medianBanners.length);
+    for (let i = 0; i < medianBanners.length; i++) {
+      const mb = medianBanners[i];
+      dummy.position.set(mb.x, yPlaza, mb.z);
+      dummy.rotation.set(0, mb.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mBan.setMatrixAt(i, dummy.matrix);
+    }
+    mBan.castShadow = false;
+    mBan.layers.set(LAYER_MAIN_ONLY);
+    group.add(mBan);
+  }
+
+  if (medianBeds.length) {
+    // Đặt trực tiếp cụm cây bụi xanh/vàng trên dải cỏ bó vỉa trắng OSM sẵn có (không vẽ đè hộp trắng kép!)
+    const shParts = [];
+    for (const sz of [-5.2, -2.6, 0, 2.6, 5.2]) {
+      const s = new THREE.IcosahedronGeometry(0.68, 1);
+      s.scale(0.95, 0.72, 1.38);
+      s.translate(0, 0.42, sz);
+      shParts.push(toNI(s));
+    }
+    const shrubGeo = mergeGeometries(shParts, false);
+    const shrubMat = new THREE.MeshStandardMaterial({ color: 0x3b7a36, roughness: 0.90 });
+    const mShrub = new THREE.InstancedMesh(shrubGeo, shrubMat, medianBeds.length);
+    for (let i = 0; i < medianBeds.length; i++) {
+      const b = medianBeds[i];
+      dummy.position.set(b.x, yPlaza, b.z);
+      dummy.rotation.set(0, b.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mShrub.setMatrixAt(i, dummy.matrix);
+      col.setHex(i % 3 === 0 ? 0x628f34 : 0x2c6832);
+      mShrub.setColorAt(i, col);
+    }
+    mShrub.receiveShadow = true;
+    mShrub.instanceColor.needsUpdate = true;
+    mShrub.layers.set(LAYER_MAIN_ONLY);
+    group.add(mShrub);
+  }
+
+  if (medianNoses.length) {
+    const noseGeo = new THREE.CylinderGeometry(0.78, 0.80, 0.36, 12);
+    noseGeo.scale(1.0, 1.0, 1.55);
+    noseGeo.translate(0, 0.18, 0);
+    const noseMat = new THREE.MeshStandardMaterial({ map: makeMedianNoseTex(), roughness: 0.65 });
+    const mNose = new THREE.InstancedMesh(noseGeo, noseMat, medianNoses.length);
+    const nPoleGeo = new THREE.CylinderGeometry(0.042, 0.048, 3.05, 6);
+    nPoleGeo.translate(0, 1.525, 0);
+    const mNosePole = new THREE.InstancedMesh(nPoleGeo, new THREE.MeshStandardMaterial({ color: 0xdce2e8, roughness: 0.42, metalness: 0.35 }), medianNoses.length);
+    const discNoGeo = new THREE.CircleGeometry(0.38, 16);
+    discNoGeo.translate(0, 2.74, 0.06);
+    const discKrGeo = new THREE.CircleGeometry(0.38, 16);
+    discKrGeo.translate(0, 1.94, 0.06);
+    const mNo = new THREE.InstancedMesh(discNoGeo, new THREE.MeshStandardMaterial({ map: makeNoEntryTex(), roughness: 0.42, side: THREE.DoubleSide }), medianNoses.length);
+    const mKr = new THREE.InstancedMesh(discKrGeo, new THREE.MeshStandardMaterial({ map: makeKeepRightTex(), roughness: 0.42, side: THREE.DoubleSide }), medianNoses.length);
+    for (let i = 0; i < medianNoses.length; i++) {
+      const mn = medianNoses[i];
+      dummy.position.set(mn.x, yPlaza - 0.06, mn.z);
+      dummy.rotation.set(0, mn.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mNose.setMatrixAt(i, dummy.matrix);
+      mNosePole.setMatrixAt(i, dummy.matrix);
+      mNo.setMatrixAt(i, dummy.matrix);
+      mKr.setMatrixAt(i, dummy.matrix);
+    }
+    for (const im of [mNose, mNosePole, mNo, mKr]) {
+      im.castShadow = false;
+      im.layers.set(LAYER_MAIN_ONLY);
+      group.add(im);
+    }
+  }
+
+  // --- Dựng Biển báo giao thông QCVN 41:2019 trên cột sọc đỏ–trắng ---
+  if (qcvnPlacements.length) {
+    const rwPoleGeo = new THREE.CylinderGeometry(0.036, 0.042, 2.85, 6);
+    rwPoleGeo.translate(0, 1.425, 0);
+    const rwPoleMat = new THREE.MeshStandardMaterial({ map: makeRedWhitePoleTex(), roughness: 0.55 });
+    const mRwPoles = new THREE.InstancedMesh(rwPoleGeo, rwPoleMat, qcvnPlacements.length);
+    const qPos = [], qNor = [], qUv = [], qIdx = [];
+    for (let i = 0; i < qcvnPlacements.length; i++) {
+      const q = qcvnPlacements[i];
+      dummy.position.set(q.x, yPlaza, q.z);
+      dummy.rotation.set(0, q.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mRwPoles.setMatrixAt(i, dummy.matrix);
+      const colSlot = q.slot % 2, rowSlot = Math.floor(q.slot / 2);
+      const rect = { u0: colSlot * 0.5 + 0.01, u1: (colSlot + 1) * 0.5 - 0.01, v1: 1 - rowSlot * 0.5 - 0.01, v0: 1 - (rowSlot + 1) * 0.5 + 0.01 };
+      pushDoubleQuad(qPos, qNor, qUv, qIdx, q.x, yPlaza + 2.52, q.z, q.yaw, 0.72, 0.72, rect);
+    }
+    const qGeo = new THREE.BufferGeometry();
+    qGeo.setAttribute('position', new THREE.Float32BufferAttribute(qPos, 3));
+    qGeo.setAttribute('normal', new THREE.Float32BufferAttribute(qNor, 3));
+    qGeo.setAttribute('uv', new THREE.Float32BufferAttribute(qUv, 2));
+    qGeo.setIndex(qIdx);
+    qGeo.computeBoundingSphere();
+    const qMesh = new THREE.Mesh(qGeo, new THREE.MeshStandardMaterial({ map: makeQcvnSignAtlas(), roughness: 0.42 }));
+    mRwPoles.castShadow = false;
+    qMesh.castShadow = false;
+    mRwPoles.layers.set(LAYER_MAIN_ONLY);
+    qMesh.layers.set(LAYER_MAIN_ONLY);
+    group.add(mRwPoles, qMesh);
+  }
+
+  // --- Dựng Biển vẫy dọc shopfront vuông góc mặt tiền (1 draw call, phát sáng đêm!) ---
+  const vShopTex = makeVerticalShopAtlas();
+  const vShopMat = new THREE.MeshStandardMaterial({ map: vShopTex, roughness: 0.36, emissive: 0xffffff, emissiveMap: vShopTex, emissiveIntensity: 0 });
+  if (vShopPlacements.length) {
+    const vPos = [], vNor = [], vUv = [], vIdx = [];
+    for (let i = 0; i < vShopPlacements.length; i++) {
+      const v = vShopPlacements[i];
+      const sc = v.slot % 4, sr = Math.floor(v.slot / 4);
+      const rect = { u0: sc * 0.25 + 0.008, u1: (sc + 1) * 0.25 - 0.008, v1: 1 - sr * 0.5 - 0.01, v0: 1 - (sr + 1) * 0.5 + 0.01 };
+      pushDoubleQuad(vPos, vNor, vUv, vIdx, v.x, yPlaza + 3.45, v.z, v.yaw, 0.72, 1.44, rect);
+    }
+    const vGeo = new THREE.BufferGeometry();
+    vGeo.setAttribute('position', new THREE.Float32BufferAttribute(vPos, 3));
+    vGeo.setAttribute('normal', new THREE.Float32BufferAttribute(vNor, 3));
+    vGeo.setAttribute('uv', new THREE.Float32BufferAttribute(vUv, 2));
+    vGeo.setIndex(vIdx);
+    vGeo.computeBoundingSphere();
+    const vMesh = new THREE.Mesh(vGeo, vShopMat);
+    vMesh.name = 'NT_VerticalShopSigns';
+    vMesh.castShadow = false;
+    vMesh.layers.set(LAYER_MAIN_ONLY);
+    group.add(vMesh);
+  }
+
+  // --- Tủ điện vỉa hè xám, Trụ cứu hỏa đỏ & Thùng rác công viên ---
+  if (cabinetPlacements.length) {
+    const cabGeo = new THREE.BoxGeometry(0.92, 1.38, 0.56);
+    cabGeo.translate(0, 0.69, 0);
+    const mCab = new THREE.InstancedMesh(cabGeo, new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.25 }), cabinetPlacements.length);
+    cabinetPlacements.forEach((c, i) => {
+      dummy.position.set(c.x, yPlaza, c.z);
+      dummy.rotation.set(0, c.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mCab.setMatrixAt(i, dummy.matrix);
+    });
+    mCab.castShadow = false; mCab.layers.set(LAYER_MAIN_ONLY);
+    group.add(mCab);
+  }
+
+  if (hydrantPlacements.length) {
+    const hydBase = new THREE.CylinderGeometry(0.11, 0.14, 0.72, 7);
+    hydBase.translate(0, 0.36, 0);
+    const hydCap = new THREE.SphereGeometry(0.13, 7, 5);
+    hydCap.translate(0, 0.74, 0);
+    const hydGeo = mergeGeometries([toNI(hydBase), toNI(hydCap)], false);
+    const mHyd = new THREE.InstancedMesh(hydGeo, new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.48 }), hydrantPlacements.length);
+    hydrantPlacements.forEach((h, i) => {
+      dummy.position.set(h.x, yPlaza, h.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mHyd.setMatrixAt(i, dummy.matrix);
+    });
+    mHyd.castShadow = false; mHyd.layers.set(LAYER_MAIN_ONLY);
+    group.add(mHyd);
+  }
+
+  if (binPlacements.length) {
+    const binGeo = new THREE.CylinderGeometry(0.22, 0.19, 0.82, 8);
+    binGeo.translate(0, 0.41, 0);
+    const mBin = new THREE.InstancedMesh(binGeo, new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 }), binPlacements.length);
+    binPlacements.forEach((b, i) => {
+      dummy.position.set(b.x, yPlaza, b.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mBin.setMatrixAt(i, dummy.matrix);
+    });
+    mBin.castShadow = false; mBin.layers.set(LAYER_MAIN_ONLY);
+    group.add(mBin);
+  }
+
+  // --- Cột điện bê tông ly tâm + ống cáp cam đứng + dây điện võng trên phố cũ Nha Trang ---
   const oldStreets = ['2 Tháng 4', 'Thái Nguyên', 'Lê Hồng Phong', 'Thống Nhất', 'Quang Trung', 'Yersin', 'Nguyễn Thiện Thuật'];
   const roadNames = cityData?.road_names || {};
   const poleList = [];
@@ -353,7 +961,6 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     if (!Array.isArray(segs)) continue;
     for (const poly of segs) {
       if (!Array.isArray(poly) || poly.length < 2) continue;
-      // Lấy mẫu đều mỗi 38 m dọc tuyến đường
       const segPoles = [];
       let accum = 0;
       for (let j = 0; j < poly.length - 1; j++) {
@@ -362,7 +969,6 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
         const dx = bx - ax, dz = bz - az;
         const len = Math.hypot(dx, dz);
         if (len < 2) continue;
-        // Pháp tuyến sang mép vỉa hè (+7.5 m từ tim đường)
         const rx = -dz / len, rz = dx / len;
         const yaw = Math.atan2(dx, dz);
         let d = (j === 0) ? 4 : (38 - accum);
@@ -370,7 +976,6 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
           const t = d / len;
           const px = ax + dx * t + rx * 7.6;
           const pz = az + dz * t + rz * 7.6;
-          // Tránh sông Cái (cầu) & tránh đường biển Trần Phú (vốn ngầm hoá cáp)
           const nearBeach = px > -115 && pz > -2100 && pz < 1500;
           const onRiver = pz < -2050 && pz > -2580 && px > -1100;
           if (!nearBeach && !onRiver && poleList.length < 360) {
@@ -382,7 +987,6 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
         }
         accum = len - (d - 38);
       }
-      // Nối dây điện võng (3 sợi parabol 4 đoạn) giữa các cột liên tiếp trong cùng tuyến
       for (let k = 0; k < segPoles.length - 1; k++) {
         const a = segPoles[k], b = segPoles[k + 1];
         const dist = Math.hypot(b.x - a.x, b.z - a.z);
@@ -418,6 +1022,10 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     const poleGeo = makeUtilityPoleGeo();
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.88 });
     const mPoles = new THREE.InstancedMesh(poleGeo, poleMat, poleList.length);
+    // Ống gân xoắn bảo vệ cáp viễn thông màu cam chạy dọc thân cột điện VN!
+    const condGeo = new THREE.CylinderGeometry(0.036, 0.036, 5.2, 5);
+    condGeo.translate(-0.145, 2.8, 0.08);
+    const mConds = new THREE.InstancedMesh(condGeo, new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.62 }), poleList.length);
     for (let i = 0; i < poleList.length; i++) {
       const p = poleList[i];
       dummy.position.set(p.x, yPlaza, p.z);
@@ -425,12 +1033,16 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       mPoles.setMatrixAt(i, dummy.matrix);
+      mConds.setMatrixAt(i, dummy.matrix);
     }
     mPoles.instanceMatrix.needsUpdate = true;
+    mConds.instanceMatrix.needsUpdate = true;
     mPoles.castShadow = false;
+    mConds.castShadow = false;
     mPoles.receiveShadow = true;
     mPoles.layers.set(LAYER_MAIN_ONLY);
-    group.add(mPoles);
+    mConds.layers.set(LAYER_MAIN_ONLY);
+    group.add(mPoles, mConds);
   }
 
   if (wireVerts.length) {
@@ -449,8 +1061,16 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     stats: {
       motos: motoPlacements.length,
       cafeSets: cafePlacements.length,
+      medianLamps: medianLamps.length,
+      qcvnSigns: qcvnPlacements.length,
+      verticalShopSigns: vShopPlacements.length,
       utilityPoles: poleList.length,
       wireSegs: wireVerts.length / 6,
+    },
+    setNight(isNight) {
+      nightLampHeadMat.emissiveIntensity = isNight ? 2.4 : 0;
+      vShopMat.emissiveIntensity = isNight ? 0.85 : 0;
+      civicBannerMat.emissiveIntensity = isNight ? 0.22 : 0;
     },
   };
 }

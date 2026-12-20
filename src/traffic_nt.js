@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220st1';
 
 // Hệ thống giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe máy có người lái) & người đi bộ dạo Quảng trường 2/4
 // - Toàn bộ bám 100% tim đường OSM thật (Trần Phú bắc/nam qua Cầu Trần Phú + các trục đường chính nội đô).
@@ -234,8 +234,10 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
   const buses = [];
   const motos = [];
   const carPalette = [
+    0x00b4c8, // Taxi điện Xanh SM (2025+)
     0x16a34a, // Taxi Mai Linh xanh lá
     0xf8fafc, // Taxi Vinasun / sedan trắng
+    0x00b4c8, // Taxi điện Xanh SM (phổ biến trên Trần Phú & nội đô)
     0xe2e8f0, // Bạc
     0x1e293b, // Đen
     0xb91c1c, // Đỏ đô

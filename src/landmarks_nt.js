@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220st1';
 
 // Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
 const SIGN_STYLES = {
@@ -467,6 +467,38 @@ function makePagodaSignTex(text, bg = '#8a231c', fg = '#f8d262') {
   });
 }
 
+function makeKhanhHoaMedallionTex() {
+  return makeLmCanvasTex(256, 256, (ctx) => {
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.arc(128, 128, 122, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#0b4da2'; ctx.lineWidth = 10; ctx.stroke();
+    // Sóng biển & núi vịnh Nha Trang biểu trưng
+    ctx.fillStyle = '#0b528c';
+    ctx.beginPath();
+    ctx.moveTo(42, 122);
+    ctx.quadraticCurveTo(96, 80, 128, 108);
+    ctx.quadraticCurveTo(164, 134, 214, 104);
+    ctx.lineTo(214, 130);
+    ctx.quadraticCurveTo(160, 152, 128, 128);
+    ctx.quadraticCurveTo(92, 104, 42, 136);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(48, 144);
+    ctx.quadraticCurveTo(128, 118, 208, 142);
+    ctx.lineTo(208, 156);
+    ctx.quadraticCurveTo(128, 136, 48, 158);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#0b4da2';
+    ctx.font = '800 32px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('KHÁNH HÒA', 128, 186);
+  });
+}
+
 export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNight }) {
   if (!data) return { nightMats: [], draws: 0 };
 
@@ -524,6 +556,8 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   const matFoliage = new THREE.MeshStandardMaterial({ color: 0x264c24, roughness: 0.92, flatShading: true });
   const matTrunk = new THREE.MeshStandardMaterial({ color: 0x4c3626, roughness: 0.95 });
   const matBoatBlue = new THREE.MeshStandardMaterial({ color: 0x1e5c8c, roughness: 0.78 });
+  const khTex = makeKhanhHoaMedallionTex();
+  const matKhanhHoa = new THREE.MeshStandardMaterial({ map: khTex, roughness: 0.35, emissive: 0xbae6fd, emissiveMap: khTex, emissiveIntensity: 0.22 });
 
   const nightMats = [matGlassBlue, matGlassSilver, matGlassBronze, matMtGrid, matPanoGlass, matGlowCyan, matGlowViolet, matGlowRed, matGlowEmerald, matGlowWarm];
   const B = makeBatcher();
@@ -1226,28 +1260,84 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     addLocalBoxCollider(RAPIER, world, nx, 12.5, nz, 32.5, 25.0, 20.5, nyaw);
   }
 
-  // Chi tiết đặc trưng từ video TikTok Nha Trang thật:
-  // 1) Cổng chào LED đỏ–vàng thanh mảnh bắc ngang Trần Phú (căn giữa đúng tim đường OSM từ nt_city.json!)
-  for (const [az, ax, ayaw] of [[190, -24.5, 0.11], [28, -41.8, 0.11]]) {
-    const r = 12.6;
-    const cxP = Math.cos(ayaw) * r, czP = -Math.sin(ayaw) * r;
-    B.addBox(matRedBrand, 0.55, 8.2, 0.55, ax - cxP, 4.1, az - czP, ayaw, false);
-    B.addBox(matRedBrand, 0.55, 8.2, 0.55, ax + cxP, 4.1, az + czP, ayaw, false);
-    B.add(matGlowRed, new THREE.TorusGeometry(r, 0.28, 6, 26, Math.PI), ax, 8.1, az, 0, ayaw, 0, 1, 0.34, 1, false);
-    B.add(matGlowWarm, new THREE.TorusGeometry(r, 0.18, 6, 26, Math.PI), ax, 8.72, az, 0, ayaw, 0, 1, 0.36, 1, false);
-    for (let s = 1; s < 10; s++) {
-      const ang = (s / 10) * Math.PI;
-      const lx = Math.cos(ang) * r, ly = Math.sin(ang) * r * 0.35;
-      B.addBox(matGlowWarm, 0.14, 0.62, 0.14, ax + lx * Math.cos(ayaw), 8.40 + ly, az - lx * Math.sin(ayaw), ayaw, false);
+  // Chi tiết đặc trưng từ ảnh thực tế đường Trần Phú (baokhanhhoa.vn & dashcam 2024–2025):
+  // 1) Khung cổng chào LED giàn thép trắng bắc ngang Trần Phú (biểu tượng "KHÁNH HÒA" + hoa mai vàng + chim én xanh!)
+  for (const [az, ax, ayaw] of [[190, -24.5, 0.11], [28, -41.8, 0.11], [-240, -54.6, 0.08]]) {
+    const halfSpan = 12.8;
+    const ca = Math.cos(ayaw), sa = Math.sin(ayaw);
+    const trussW = (lx, ly, lz) => [ax + lx * ca + lz * sa, ly, az - lx * sa + lz * ca];
+    // 2 trụ giàn thép trắng đứng trên 2 mép vỉa hè (chừa thông thoáng toàn bộ lòng đường 25 m!)
+    for (const side of [-1, 1]) {
+      const px = side * halfSpan;
+      for (const lz of [-0.34, 0.34]) {
+        const [wx, wy, wz] = trussW(px, 4.35, lz);
+        B.addBox(matWhite, 0.24, 8.7, 0.24, wx, wy, wz, ayaw, false);
+      }
+      for (let h = 1.4; h <= 7.8; h += 1.6) {
+        const [wx, wy, wz] = trussW(px, h, 0);
+        B.addBox(matWhite, 0.16, 0.14, 0.72, wx, wy, wz, ayaw, false);
+      }
+    }
+    // Dầm giàn thép ngang 2 thanh song song (y = 7.25 m và 8.65 m) + thanh giằng chéo chữ X/Z
+    for (const by of [7.25, 8.65]) {
+      for (const lz of [-0.28, 0.28]) {
+        const [wx, wy, wz] = trussW(0, by, lz);
+        B.addBox(matWhite, halfSpan * 2 + 0.6, 0.18, 0.18, wx, wy, wz, ayaw, false);
+      }
+    }
+    for (let sx = -11.4; sx <= 11.4; sx += 2.28) {
+      const [wx, wy, wz] = trussW(sx, 7.95, 0);
+      B.addBox(matWhite, 0.12, 1.42, 0.56, wx, wy, wz, ayaw, false);
+      const [dx, dy, dz] = trussW(sx + 1.14, 7.95, 0.26);
+      B.add(matWhite, new THREE.BoxGeometry(0.10, 2.15, 0.10), dx, dy, dz, 0, ayaw, sx >= 0 ? -0.98 : 0.98, 1, 1, 1, false);
+    }
+    // Huy hiệu tròn trung tâm "KHÁNH HÒA" 2 mặt
+    const [mx, my, mz] = trussW(0, 7.95, 0);
+    B.add(matWhite, new THREE.CylinderGeometry(1.55, 1.55, 0.22, 20), mx, my, mz, Math.PI * 0.5, ayaw, 0, 1, 1, 1, false);
+    const [mfX, mfY, mfZ] = trussW(0, 7.95, 0.14);
+    const [mbX, mbY, mbZ] = trussW(0, 7.95, -0.14);
+    B.add(matKhanhHoa, new THREE.CircleGeometry(1.42, 20), mfX, mfY, mfZ, 0, ayaw, 0, 1, 1, 1, false);
+    B.add(matKhanhHoa, new THREE.CircleGeometry(1.42, 20), mbX, mbY, mbZ, 0, ayaw + Math.PI, 0, 1, 1, 1, false);
+    // Hoa mai vàng & dải cánh chim én xanh ngọc trang trí 2 bên giàn thép
+    for (const side of [-1, 1]) {
+      const [fx, fy, fz] = trussW(side * 5.8, 7.95, 0);
+      B.add(matGlowWarm, new THREE.CylinderGeometry(1.05, 1.05, 0.22, 5), fx, fy, fz, Math.PI * 0.5, ayaw, 0.3, 1, 1, 1, false);
+      const [bx1, by1, bz1] = trussW(side * 3.5, 8.22, 0.36);
+      B.add(matGlowEmerald, new THREE.BoxGeometry(2.1, 0.42, 0.14), bx1, by1, bz1, 0, ayaw, side * 0.18, 1, 1, 1, false);
+      const [bx2, by2, bz2] = trussW(side * 8.6, 7.72, 0.36);
+      B.add(matGlowEmerald, new THREE.BoxGeometry(2.3, 0.38, 0.14), bx2, by2, bz2, 0, ayaw, side * -0.15, 1, 1, 1, false);
+      const [fx2, fy2, fz2] = trussW(side * 10.6, 8.05, 0.34);
+      B.add(matGlowWarm, new THREE.CylinderGeometry(0.68, 0.68, 0.18, 5), fx2, fy2, fz2, Math.PI * 0.5, ayaw, 0, 1, 1, 1, false);
     }
   }
-  // Bụi cây xén vuông xanh đậm dọc công viên biển Trần Phú (CHỪA TRỐNG mặt tiền Tháp Trầm Hương & Quảng trường 2/4: z = -38..248!)
-  for (let i = 0; i < 64; i++) {
-    const hz = -420 + i * 16;
-    if (hz > -38 && hz < 248) continue;
-    const hx = -52 + (hz / 200) * 18 + 25.0;
-    B.addBox(matFoliage, 1.4, 0.85, 9.5, hx, 0.58, hz, 0.08, false);
+
+  // 1b) Đảo vòng xoay Ngã 6 Nhà Thờ Núi (tâm OSM thực tế: -845.8, -734.5, bán kính trong an toàn 11.8 m)
+  {
+    const nx = -845.8, nz = -734.5;
+    B.add(matWhite, new THREE.CylinderGeometry(11.8, 12.0, 0.42, 32), nx, 0.36, nz, 0, 0, 0, 1, 1, 1, false);
+    B.add(matParkLawn, new THREE.CylinderGeometry(11.2, 11.2, 0.52, 32), nx, 0.44, nz, 0, 0, 0, 1, 1, 1, false);
+    // Ngôi sao 5 cánh luống hoa đỏ–vàng giữa vòng xoay
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const sx = nx + Math.sin(a) * 4.9, sz = nz + Math.cos(a) * 4.9;
+      B.addBox(matRedBrand, 2.2, 0.24, 7.8, sx, 0.78, sz, a, false);
+      B.addBox(matGoldTrim, 0.85, 0.30, 6.2, sx, 0.86, sz, a, false);
+    }
+    // Vòng bụi cây xanh cắt tỉa quanh mép đảo vòng xoay
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      B.add(matFoliage, new THREE.CylinderGeometry(0.95, 1.1, 0.65, 8), nx + Math.sin(a) * 9.5, 0.92, nz + Math.cos(a) * 9.5, 0, 0, 0, 1, 1, 1, false);
+    }
+    // Bệ tượng đài bát giác trắng trung tâm cao 5.4 m
+    B.add(matWhite, new THREE.CylinderGeometry(2.6, 3.0, 1.0, 8), nx, 1.15, nz, 0, 0, 0, 1, 1, 1, true);
+    B.add(matWhite, new THREE.CylinderGeometry(1.45, 1.85, 3.4, 8), nx, 3.25, nz, 0, 0, 0, 1, 1, 1, true);
+    B.add(matGoldTrim, new THREE.OctahedronGeometry(0.75, 0), nx, 5.45, nz, 0, 0, 0, 1, 1.35, 1, false);
+    world.createCollider(
+      RAPIER.ColliderDesc.cylinder(1.5, 11.8).setTranslation(nx, 1.5, nz).setFriction(0.8)
+    );
   }
+  // (Đã bỏ dải bụi cây hộp chữ nhật cũ đặt theo đường thẳng gần đúng vì lấn xuống làn phải Trần Phú phía Bắc;
+  // cây bụi dải phân cách giữa đã được dựng bám chính xác tim đường OSM trong street_life.js!)
   // Cầu Trần Phú: bổ sung kết cấu dầm hộp bê tông, trụ cầu dưới Sông Cái, lan can thép trắng 2 mép + dải vòm LED mềm ấm ban đêm (bỏ hẳn hình "cây thông Noel"!)
   const brLinePos = [];
   const brDotPos = [];

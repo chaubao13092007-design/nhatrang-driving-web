@@ -49,22 +49,44 @@ function makeRoadMaterial(asphaltMat) {
           vec3 p3 = fract(vec3(p.xyx) * 0.1031);
           p3 += dot(p3, p3.yzx + 33.33);
           return fract((p3.x + p3.y) * p3.z);
+        }
+        float rdNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(rdHash(i), rdHash(i + vec2(1.0, 0.0)), u.x),
+            mix(rdHash(i + vec2(0.0, 1.0)), rdHash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
         }`
       )
       .replace(
         '#include <color_fragment>',
-        `#if defined( USE_COLOR_ALPHA )
-          // Dịu độ rỗ hạt nhựa đường & thêm mảng mòn nhẹ (giữ vạch sơn trắng/vàng sắc nét)
-          float _rdW = rdHash(floor(vRdWPos.xz * 0.12)) * 0.08 - 0.04;
-          float _rdF = sin(vRdWPos.x * 0.22 + vRdWPos.z * 0.14) * 0.03;
-          vec3 _asph = mix(diffuseColor.rgb, vec3(0.095, 0.10, 0.11), 0.36) * (1.0 + _rdW + _rdF);
-          diffuseColor.rgb = mix(_asph, vColor.rgb * 0.94, vColor.a);
+        `float _rdAggregate = 0.5;
+        float _rdPaint = 0.0;
+        #if defined( USE_COLOR_ALPHA )
+          // Nhựa đường xám ven biển mịn tự nhiên (nhiễu mượt FBM, bỏ ô vuông thô) + vạch sơn trắng/vàng sắc nét
+          float _rdDist = length(vRdWPos - cameraPosition);
+          float _rdFade = 1.0 - smoothstep(18.0, 120.0, _rdDist);
+          float _rdMacro = (rdNoise(vRdWPos.xz * 0.055) - 0.5) * 0.09;
+          float _rdMid = (rdNoise(vRdWPos.xz * 0.28) - 0.5) * 0.06;
+          _rdAggregate = rdNoise(vRdWPos.xz * 1.95);
+          float _rdMicro = (_rdAggregate - 0.5) * 0.07 * _rdFade;
+          vec3 _asph = mix(diffuseColor.rgb, vec3(0.145, 0.152, 0.162), 0.42) * (1.0 + _rdMacro + _rdMid + _rdMicro);
+          _rdPaint = vColor.a;
+          diffuseColor.rgb = mix(_asph, vColor.rgb * 0.96, vColor.a);
         #elif defined( USE_COLOR )
           diffuseColor.rgb *= vColor;
         #endif`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(mix(0.76, 0.88, _rdAggregate), 0.62, _rdPaint);`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad2';
+  m.customProgramCacheKey = () => 'ntRoad3';
   return m;
 }
 
@@ -117,14 +139,17 @@ function makeGroundMaterial() {
         float _wetSand = 0.0;
         if (abs(_gN.y) > 0.65) {
           if (_gSat < 0.24 && _gLum > 0.24) {
-            // Vỉa hè / quảng trường / sân bê tông: lát gạch 0,45 m + biến thiên mượt
-            vec2 _tu = vGrWPos.xz / 0.45;
+            // Vỉa hè / quảng trường: đá granite xám sáng 0,40 m lấm tấm khoáng + ron vát cạnh sắc nét
+            vec2 _tu = vGrWPos.xz / 0.40;
             vec2 _tf = fract(_tu);
-            float _grout = max(step(_tf.x, 0.06), step(_tf.y, 0.06));
+            float _grout = max(step(_tf.x, 0.045), step(_tf.y, 0.045));
+            float _edgeDist = min(min(_tf.x, 1.0 - _tf.x), min(_tf.y, 1.0 - _tf.y));
+            float _bevel = smoothstep(0.045, 0.10, _edgeDist);
             float _tId = grHash(floor(_tu));
-            float _macro = (grNoise(vGrWPos.xz * 0.08) - 0.5) * 0.10;
-            float _tileMul = (1.0 - _grout * 0.15) * (0.95 + 0.10 * _tId) + _macro;
-            diffuseColor.rgb *= mix(1.0, _tileMul, _gFade * 0.90);
+            float _speck = (grNoise(vGrWPos.xz * 7.5) - 0.5) * 0.07 + (grNoise(vGrWPos.xz * 19.0) - 0.5) * 0.045;
+            float _macro = (grNoise(vGrWPos.xz * 0.08) - 0.5) * 0.08;
+            float _tileMul = (1.0 - _grout * 0.20) * (0.94 + 0.06 * _bevel) * (0.96 + 0.08 * _tId + _speck) + _macro;
+            diffuseColor.rgb *= mix(1.0, _tileMul, _gFade * 0.92);
           } else if (_gc.g > _gc.r * 1.06 && _gc.g > _gc.b * 1.06) {
             // Thảm cỏ công viên & dải phân cách: nhiễu FBM mượt tự nhiên, hạ độ chói xanh neon!
             float _n1 = grNoise(vGrWPos.xz * 0.09);
@@ -146,10 +171,11 @@ function makeGroundMaterial() {
             diffuseColor.rgb *= mix(_sandWarm, _sandWet, _wetSand);
           }
         } else if (vGrWPos.y > -0.1 && vGrWPos.y < 0.25) {
-          // Thành đứng bó vỉa: vệt ố chân bó vỉa sát mặt nhựa + khe nối 1,0 m
-          float _curbAO = mix(0.66, 1.0, smoothstep(0.0, 0.11, vGrWPos.y));
-          float _seam = step(fract((vGrWPos.x + vGrWPos.z) * 0.8), 0.04);
-          diffuseColor.rgb *= _curbAO * (1.0 - _seam * 0.22 * _gFade);
+          // Thành đứng bó vỉa đá granite tự nhiên xám sáng: vệt ố rãnh thoát nước + khe nối khối đá 0,85 m
+          float _curbAO = mix(0.62, 1.02, smoothstep(0.0, 0.12, vGrWPos.y));
+          float _seam = step(fract((vGrWPos.x + vGrWPos.z) / 0.85), 0.04);
+          float _gSpeck = (grNoise(vGrWPos.xz * 8.0 + vGrWPos.y * 12.0) - 0.5) * 0.06;
+          diffuseColor.rgb *= _curbAO * (1.0 - _seam * 0.26 * _gFade + _gSpeck * _gFade);
         }`
       )
       .replace(
@@ -158,7 +184,7 @@ function makeGroundMaterial() {
         roughnessFactor = mix(roughnessFactor, 0.28, _wetSand);`
       );
   };
-  m.customProgramCacheKey = () => 'ntGroundTile2';
+  m.customProgramCacheKey = () => 'ntGroundTile3';
   return m;
 }
 
@@ -426,6 +452,47 @@ function paintWhiteBase(geo, hBase = 1.45, barkHex = 0x6f5038) {
   return geo;
 }
 
+function makeSignalTimerTex() {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 160;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#0f1419';
+  ctx.fillRect(0, 0, 128, 160);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 120, 152);
+  ctx.fillStyle = '#22c55e';
+  ctx.font = '700 84px "Consolas", "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('28', 64, 84);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeGantrySignTex() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 176;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#0b4da2';
+  ctx.fillRect(0, 0, 512, 176);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 496, 160);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 42px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('TRẦN PHÚ / TRUNG TÂM', 256, 68);
+  ctx.font = '700 44px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('←   ↑   →', 256, 128);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 function makePropKit() {
   // Lưới thân dừa: chỉ tô trắng đoạn gốc riêng (đốt 0 cao 1.15 m) → hết vệt chuyển mờ trắng–nâu nhòe trên gốc dừa!
   const pSegs = [];
@@ -521,60 +588,87 @@ function makePropKit() {
   lampPool.rotateX(-Math.PI * 0.5);
   lampPool.translate(0, 0.05, -2.2);
 
-  // cột đèn 8 m + tay vươn: cùng vật liệu thép → gộp một hình (bớt 1 lệnh vẽ mỗi ô)
-  const lampPole = new THREE.CylinderGeometry(0.07, 0.11, 8, 6);
-  lampPole.translate(0, 4, 0);
-  const lampArm = new THREE.BoxGeometry(0.08, 0.08, 1.8);
-  lampArm.translate(0, 7.85, -0.9);
-  const lampPoleArm = mergeGeometries([lampPole.toNonIndexed(), lampArm.toNonIndexed()], false);
-  lampPole.dispose();
-  lampArm.dispose();
-  const lampHead = new THREE.BoxGeometry(0.32, 0.12, 0.6);
-  lampHead.translate(0, 7.78, -1.7);
+  // cột đèn ven biển thon sáng uốn cong 3 đoạn mượt + chao đèn LED phẳng hiện đại (0 draw call thêm!)
+  const lampBase = new THREE.CylinderGeometry(0.14, 0.16, 0.55, 7);
+  lampBase.translate(0, 0.275, 0);
+  const lampPole = new THREE.CylinderGeometry(0.065, 0.105, 6.65, 7);
+  lampPole.translate(0, 3.85, 0);
+  const lSeg1 = new THREE.CylinderGeometry(0.055, 0.065, 0.95, 6);
+  lSeg1.rotateX(-0.36); lSeg1.translate(0, 7.50, -0.18);
+  const lSeg2 = new THREE.CylinderGeometry(0.048, 0.055, 0.98, 6);
+  lSeg2.rotateX(-0.88); lSeg2.translate(0, 8.12, -0.74);
+  const lSeg3 = new THREE.CylinderGeometry(0.040, 0.048, 0.92, 6);
+  lSeg3.rotateX(-1.32); lSeg3.translate(0, 8.42, -1.52);
+  const lampPoleArm = mergeGeometries([lampBase.toNonIndexed(), lampPole.toNonIndexed(), lSeg1.toNonIndexed(), lSeg2.toNonIndexed(), lSeg3.toNonIndexed()], false);
+  lampBase.dispose(); lampPole.dispose(); lSeg1.dispose(); lSeg2.dispose(); lSeg3.dispose();
+  const lampHead = new THREE.BoxGeometry(0.28, 0.09, 0.68);
+  lampHead.rotateX(0.12);
+  lampHead.translate(0, 8.48, -2.04);
   // Dải LED trắng dọc thân cột đèn đường (chuẩn video 18h30 Trần Phú — chỉ bật ban đêm!)
-  const lampLed = new THREE.BoxGeometry(0.065, 6.4, 0.065);
-  lampLed.translate(0, 4.4, -0.10);
-  // Đèn tín hiệu giao thông chuẩn Việt Nam: trụ thép 5,6 m + tay vươn 2,8 m + hộp đèn 3 bóng đỏ/vàng/xanh phát sáng
-  const sigPoleV = new THREE.CylinderGeometry(0.08, 0.11, 5.6, 6);
-  sigPoleV.translate(0, 2.8, 0);
-  const sigArm = new THREE.BoxGeometry(2.8, 0.11, 0.11);
-  sigArm.translate(-1.35, 5.45, 0);
-  const sigPole = mergeGeometries([sigPoleV.toNonIndexed(), sigArm.toNonIndexed()], false);
-  sigPoleV.dispose();
-  sigArm.dispose();
-  const sigBox = new THREE.BoxGeometry(0.42, 1.16, 0.30);
-  sigBox.translate(-2.45, 5.05, 0.02);
+  const lampLed = new THREE.BoxGeometry(0.058, 5.8, 0.058);
+  lampLed.translate(0, 4.15, -0.09);
+  // Đèn tín hiệu giao thông chuẩn Việt Nam: đế bê tông + trụ thép 6,0 m + tay vươn 3,4 m + mái che chóa + đồng hồ đếm ngược + biển hướng xanh!
+  const sigPed = new THREE.BoxGeometry(0.48, 0.65, 0.48);
+  sigPed.translate(0, 0.325, 0);
+  const sigPoleV = new THREE.CylinderGeometry(0.09, 0.125, 6.0, 7);
+  sigPoleV.translate(0, 3.0, 0);
+  const sigArm = new THREE.CylinderGeometry(0.055, 0.075, 3.4, 6);
+  sigArm.rotateZ(Math.PI * 0.5);
+  sigArm.translate(-1.68, 5.82, 0);
+  const sigBrace = new THREE.BoxGeometry(1.15, 0.05, 0.05);
+  sigBrace.rotateZ(0.55);
+  sigBrace.translate(-0.48, 5.52, 0);
+  const sigPole = mergeGeometries([sigPed.toNonIndexed(), sigPoleV.toNonIndexed(), sigArm.toNonIndexed(), sigBrace.toNonIndexed()], false);
+  sigPed.dispose(); sigPoleV.dispose(); sigArm.dispose(); sigBrace.dispose();
+  const sigBody = new THREE.BoxGeometry(0.44, 1.24, 0.30);
+  sigBody.translate(-2.78, 5.18, 0.02);
+  const visor1 = new THREE.BoxGeometry(0.44, 0.04, 0.22); visor1.translate(-2.78, 5.64, 0.22);
+  const visor2 = new THREE.BoxGeometry(0.44, 0.04, 0.22); visor2.translate(-2.78, 5.29, 0.22);
+  const visor3 = new THREE.BoxGeometry(0.44, 0.04, 0.22); visor3.translate(-2.78, 4.94, 0.22);
+  const sigBox = mergeGeometries([sigBody.toNonIndexed(), visor1.toNonIndexed(), visor2.toNonIndexed(), visor3.toNonIndexed()], false);
+  sigBody.dispose(); visor1.dispose(); visor2.dispose(); visor3.dispose();
   const sigLensR = new THREE.CircleGeometry(0.125, 12);
-  sigLensR.translate(-2.45, 5.38, 0.18);
+  sigLensR.translate(-2.78, 5.50, 0.18);
   const sigLensY = new THREE.CircleGeometry(0.125, 12);
-  sigLensY.translate(-2.45, 5.05, 0.18);
+  sigLensY.translate(-2.78, 5.18, 0.18);
   const sigLensG = new THREE.CircleGeometry(0.125, 12);
-  sigLensG.translate(-2.45, 4.72, 0.18);
-  // Nhà chờ xe buýt (mái vòm/phẳng xanh + 2 trụ thép + ghế gỗ)
-  const bsPostL = new THREE.CylinderGeometry(0.06, 0.06, 2.45, 6);
-  bsPostL.translate(-1.55, 1.22, -0.55);
-  const bsPostR = new THREE.CylinderGeometry(0.06, 0.06, 2.45, 6);
-  bsPostR.translate(1.55, 1.22, -0.55);
-  const bsBench = new THREE.BoxGeometry(2.6, 0.10, 0.45);
+  sigLensG.translate(-2.78, 4.86, 0.18);
+  const sigTimerGeo = new THREE.BoxGeometry(0.50, 0.62, 0.22);
+  sigTimerGeo.translate(-2.22, 5.18, 0.02);
+  const sigGantryGeo = new THREE.BoxGeometry(1.85, 0.62, 0.08);
+  sigGantryGeo.translate(-0.98, 5.82, 0.12);
+  // Nhà chờ xe buýt kiểu Nha Trang (khung thép + tựa lưng + kính sau + bảng lộ trình + mái xanh dốc nhẹ)
+  const bsPostL = new THREE.CylinderGeometry(0.055, 0.06, 2.48, 6);
+  bsPostL.translate(-1.65, 1.24, -0.58);
+  const bsPostR = new THREE.CylinderGeometry(0.055, 0.06, 2.48, 6);
+  bsPostR.translate(1.65, 1.24, -0.58);
+  const bsBench = new THREE.BoxGeometry(2.75, 0.09, 0.44);
   bsBench.translate(0, 0.48, -0.35);
-  const bsFrame = mergeGeometries([bsPostL.toNonIndexed(), bsPostR.toNonIndexed(), bsBench.toNonIndexed()], false);
-  bsPostL.dispose(); bsPostR.dispose(); bsBench.dispose();
-  const bsRoof = new THREE.BoxGeometry(3.8, 0.12, 1.45);
-  bsRoof.translate(0, 2.48, -0.05);
+  const bsBackRest = new THREE.BoxGeometry(2.75, 0.34, 0.06);
+  bsBackRest.translate(0, 0.80, -0.54);
+  const bsPanel = new THREE.BoxGeometry(3.22, 1.82, 0.06);
+  bsPanel.translate(0, 1.38, -0.60);
+  const bsFrame = mergeGeometries([bsPostL.toNonIndexed(), bsPostR.toNonIndexed(), bsBench.toNonIndexed(), bsBackRest.toNonIndexed(), bsPanel.toNonIndexed()], false);
+  bsPostL.dispose(); bsPostR.dispose(); bsBench.dispose(); bsBackRest.dispose(); bsPanel.dispose();
+  const bsRoof = new THREE.BoxGeometry(4.0, 0.11, 1.65);
+  bsRoof.rotateX(0.08);
+  bsRoof.translate(0, 2.52, -0.02);
   // Cột biển tên đường (ống thép mạ kẽm Ø52–68 mm cao 3,35 m đặt trên vỉa hè y = 0,15 m)
   const signPole = new THREE.CylinderGeometry(0.026, 0.034, 3.35, 6);
   signPole.translate(0, 1.675, 0);
   const poolTex = makeLampPoolTexture();
+  const sigTimerTex = makeSignalTimerTex();
+  const sigGantryTex = makeGantrySignTex();
   return {
     palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead, lampLed, lampPool, waterTank,
-    sigPole, sigBox, sigLensR, sigLensY, sigLensG, bsFrame, bsRoof, signPole,
+    sigPole, sigBox, sigLensR, sigLensY, sigLensG, sigTimerGeo, sigGantryGeo, bsFrame, bsRoof, signPole,
     palmTrunkMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
     palmFrondMat: new THREE.MeshStandardMaterial({ color: 0x26692b, roughness: 0.76 }),
     treeTrunkMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }),
     treeCrownMat: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.84 }),
-    steel: new THREE.MeshStandardMaterial({ color: 0x8f969c, metalness: 0.5, roughness: 0.45 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0xdce2e8, metalness: 0.42, roughness: 0.38 }),
     tankMat: new THREE.MeshStandardMaterial({ color: 0xdbe2e8, metalness: 0.86, roughness: 0.24 }),
-    lampHeadMat: new THREE.MeshStandardMaterial({ color: 0xd7d7d2, roughness: 0.4, emissive: 0xffc77a, emissiveIntensity: 0 }),
+    lampHeadMat: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.34, metalness: 0.35, emissive: 0xffd28a, emissiveIntensity: 0 }),
     lampLedMat: (() => {
       const lm = new THREE.MeshBasicMaterial({ color: 0xfff3db, transparent: true, opacity: 0.92 });
       lm.userData.keepBasic = true;
@@ -593,6 +687,8 @@ function makePropKit() {
     lampPoolMeshes: [],
     sigPoleMat: new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.45 }),
     sigBoxMat: new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.5 }),
+    sigTimerMat: new THREE.MeshStandardMaterial({ map: sigTimerTex, emissive: 0x22c55e, emissiveMap: sigTimerTex, emissiveIntensity: 1.4, roughness: 0.32 }),
+    sigGantryMat: new THREE.MeshStandardMaterial({ map: sigGantryTex, roughness: 0.38, metalness: 0.08 }),
     sigLensRMat: new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 2.2, roughness: 0.3 }),
     sigLensYMat: new THREE.MeshStandardMaterial({ color: 0x3b2f06, emissive: 0xf59e0b, emissiveIntensity: 0.15, roughness: 0.3 }),
     sigLensGMat: new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.8, roughness: 0.3 }),
@@ -834,7 +930,7 @@ function buildLamps(kit, parent, list) {
   parent.add(poles, heads, leds, pools);
 }
 
-// Đèn tín hiệu giao thông tại nút OSM highway=traffic_signals (trụ tay vươn 5,6 m + 3 bóng đỏ/vàng/xanh)
+// Đèn tín hiệu giao thông tại nút OSM highway=traffic_signals (trụ tay vươn 6,0 m + 3 bóng đỏ/vàng/xanh + đồng hồ đếm ngược + biển chỉ làn xanh)
 function buildSignals(kit, parent, list) {
   if (!list.length) return;
   const n = list.length;
@@ -843,7 +939,12 @@ function buildSignals(kit, parent, list) {
   const lensR = new THREE.InstancedMesh(kit.sigLensR, kit.sigLensRMat, n);
   const lensY = new THREE.InstancedMesh(kit.sigLensY, kit.sigLensYMat, n);
   const lensG = new THREE.InstancedMesh(kit.sigLensG, kit.sigLensGMat, n);
+  const timers = new THREE.InstancedMesh(kit.sigTimerGeo, kit.sigTimerMat, n);
+  const gantries = new THREE.InstancedMesh(kit.sigGantryGeo, kit.sigGantryMat, n);
   poles.castShadow = boxes.castShadow = true;
+  timers.castShadow = gantries.castShadow = false;
+  timers.layers.set(LAYER_MAIN_ONLY);
+  gantries.layers.set(LAYER_MAIN_ONLY);
   const d = new THREE.Object3D();
   list.forEach(([x, z, yaw], i) => {
     d.position.set(x, 0.15, z);
@@ -854,8 +955,10 @@ function buildSignals(kit, parent, list) {
     lensR.setMatrixAt(i, d.matrix);
     lensY.setMatrixAt(i, d.matrix);
     lensG.setMatrixAt(i, d.matrix);
+    timers.setMatrixAt(i, d.matrix);
+    gantries.setMatrixAt(i, d.matrix);
   });
-  parent.add(poles, boxes, lensR, lensY, lensG);
+  parent.add(poles, boxes, lensR, lensY, lensG, timers, gantries);
 }
 
 // Nhà chờ xe buýt OSM highway=bus_stop

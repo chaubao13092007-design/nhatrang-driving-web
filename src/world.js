@@ -12,12 +12,12 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220audit1';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220st1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220real6';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220real6';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261220audit1';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220audit1';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220st1';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220st1';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261220st1';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220st1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -210,6 +210,7 @@ export class OpenWorldMap {
     if (this.gaNhaTrang) this.gaNhaTrang.setNight(isNight);
     if (this.realLandmarks) this.realLandmarks.setNight(isNight);
     if (this.tramHuongSquare) this.tramHuongSquare.setNight(isNight);
+    if (this.streetLife?.setNight) this.streetLife.setNight(isNight);
     if (this.trafficNT) this.trafficNT.setNight(isNight);
 
     // Bake live PMREM Sky Environment Map so Vios clearcoat, Tháp Trầm Hương & glass towers reflect the real sky!
