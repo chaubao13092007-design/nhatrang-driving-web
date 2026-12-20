@@ -11,7 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
 const V = '20261220fix2';
-const V_JSON = '20261220signs';
+const V_JSON = '20261220signs2';
 const UV_SCALE = 0.12;
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
@@ -132,9 +132,17 @@ function makeStreetSignAtlas(signs) {
     }
   }
   if (!names.length) return null;
-  const COLS = 4, SLOT_W = 512, SLOT_H = 128;
+  const big = names.length > 64;
+  const COLS = big ? 10 : 4;
+  const SLOT_W = big ? 384 : 512;
+  const SLOT_H = big ? 96 : 128;
   const ROWS = Math.max(1, Math.ceil(names.length / COLS));
   const W = COLS * SLOT_W, H = ROWS * SLOT_H;
+  const strokeW = Math.max(3, Math.round(SLOT_H * 0.047));
+  const inset = Math.round(SLOT_H * 0.078);
+  const rad = Math.round(SLOT_H * 0.094);
+  const fontPx = Math.round(SLOT_H * 0.45);
+  const maxTextW = Math.round(SLOT_W * 0.865);
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
@@ -153,18 +161,18 @@ function makeStreetSignAtlas(signs) {
     ctx.fillStyle = '#0b4da2';
     ctx.fillRect(x0, y0, SLOT_W, SLOT_H);
     ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 6;
-    rr(x0 + 10, y0 + 10, SLOT_W - 20, SLOT_H - 20, 12);
+    ctx.lineWidth = strokeW;
+    rr(x0 + inset, y0 + inset, SLOT_W - inset * 2, SLOT_H - inset * 2, rad);
     ctx.stroke();
     const label = nm.toLocaleUpperCase('vi-VN');
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 58px "Roboto Condensed", "Arial Narrow", "Segoe UI", Arial, sans-serif';
+    ctx.font = `700 ${fontPx}px "Roboto Condensed", "Arial Narrow", "Segoe UI", Arial, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const tw = ctx.measureText(label).width;
     ctx.save();
-    ctx.translate(x0 + SLOT_W * 0.5, y0 + SLOT_H * 0.5 + 3);
-    ctx.scale(Math.min(1, 444 / Math.max(1, tw)), 1);
+    ctx.translate(x0 + SLOT_W * 0.5, y0 + SLOT_H * 0.5 + Math.round(SLOT_H * 0.023));
+    ctx.scale(Math.min(1, maxTextW / Math.max(1, tw)), 1);
     ctx.fillText(label, 0, 0);
     ctx.restore();
     // Toạ độ UV (flipY=true mặc định của Three.js: v=1 là đỉnh ảnh)
@@ -173,8 +181,8 @@ function makeStreetSignAtlas(signs) {
       u1: (c + 1) / COLS - padU,
       v1: 1 - r / ROWS - padV,
       v0: 1 - (r + 1) / ROWS + padV,
-      bu: (x0 + 4) / W,
-      bv: 1 - (y0 + 4) / H,
+      bu: (x0 + 3) / W,
+      bv: 1 - (y0 + 3) / H,
     });
   });
   const tex = new THREE.CanvasTexture(cv);
