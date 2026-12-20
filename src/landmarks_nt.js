@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220tp9';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq1';
 
 // Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
 const SIGN_STYLES = {
@@ -732,9 +732,10 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       B.addBox(matGlowWarm, 0.18, 0.72, 0.18, ax + lx * Math.cos(ayaw), 8.45 + ly, az - lx * Math.sin(ayaw), ayaw, false);
     }
   }
-  // Bụi cây xén vuông xanh đậm dọc công viên biển Trần Phú (theo video mặt đường)
+  // Bụi cây xén vuông xanh đậm dọc công viên biển Trần Phú (CHỪA TRỐNG mặt tiền Tháp Trầm Hương & Quảng trường 2/4: z = -38..248!)
   for (let i = 0; i < 64; i++) {
     const hz = -420 + i * 16;
+    if (hz > -38 && hz < 248) continue;
     const hx = -52 + (hz / 200) * 18 + 25.0;
     B.addBox(matFoliage, 1.4, 0.85, 9.5, hx, 0.58, hz, 0.08, false);
   }
@@ -811,10 +812,11 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   bridgeNightGroup.add(new THREE.Points(brDotGeo, brDotMat));
   bridgeNightGroup.visible = false;
   group.add(bridgeNightGroup);
-  // Hàng cổng đèn vòm công viên biển Trần Phú (đặt lùi vào dải công viên)
+  // Hàng cổng đèn vòm công viên biển Trần Phú (đặt ở dải công viên phía Bắc & Nam quảng trường để KHÔNG chắn tầm nhìn Tháp Trầm Hương!)
   const archMats = [matGlowEmerald, matGlowCyan, matGlowViolet, matGlowWarm];
-  for (let i = 0; i < 10; i++) {
-    const z = -90 + i * 32;
+  const parkArchZs = [-360, -325, -290, -255, -220, -185, -150, -115, 290, 328, 366, 404];
+  for (let i = 0; i < parkArchZs.length; i++) {
+    const z = parkArchZs[i];
     const x = -21.5 + (z / 200) * 18;
     B.add(archMats[i % archMats.length], new THREE.TorusGeometry(4.0, 0.22, 6, 16, Math.PI), x, 0.2, z, 0, Math.PI * 0.5 + 0.08, 0, 1, 1, 1, false);
   }

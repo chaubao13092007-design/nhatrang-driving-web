@@ -12,9 +12,12 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220tp9';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220tp9';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220sq1';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220sq1';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261220sq1';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220sq1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -200,12 +203,14 @@ export class OpenWorldMap {
     if (this.skyLayers) this.skyLayers.applyPreset(mode, this.sunDir, this.sunColor);
 
     this.towerFloodlights.forEach((l) => {
-      l.intensity = isNight ? 26 : (mode === 'sunset' ? 10 : 0);
+      l.intensity = isNight ? 28 : 0;
     });
     this._isNight = isNight;
     if (this.city) this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
     if (this.gaNhaTrang) this.gaNhaTrang.setNight(isNight);
     if (this.realLandmarks) this.realLandmarks.setNight(isNight);
+    if (this.tramHuongSquare) this.tramHuongSquare.setNight(isNight);
+    if (this.trafficNT) this.trafficNT.setNight(isNight);
 
     // Bake live PMREM Sky Environment Map so Vios clearcoat, Tháp Trầm Hương & glass towers reflect the real sky!
     if (this.pmrem) {
@@ -312,6 +317,8 @@ export class OpenWorldMap {
     if (this.city) this.city.setNight(this._isNight);
     if (this.gaNhaTrang) this.gaNhaTrang.setNight(this._isNight);
     if (this.realLandmarks) this.realLandmarks.setNight(this._isNight);
+    if (this.tramHuongSquare) this.tramHuongSquare.setNight(this._isNight);
+    if (this.trafficNT) this.trafficNT.setNight(this._isNight);
 
     onProgress(96, 'Hoàn tất nạp bản đồ liên tỉnh Việt Nam!');
   }
@@ -429,18 +436,20 @@ export class OpenWorldMap {
     });
     ntGroup.add(thRoot);
 
-    // Bệ đá bát giác dưới tháp (giữ như cũ, dời theo tâm tháp; đặt trên mặt quảng trường cao 0,15 m)
-    const podiumMat = new THREE.MeshStandardMaterial({ color: 0xdac7a9, roughness: 0.68 });
-    for (let s = 0; s < 5; s++) {
-      const r = 13.8 - s * 0.85;
-      const step = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.35, 0.24, 8), podiumMat);
-      step.position.set(thX, H_PLAZA - 0.15 + 0.12 + s * 0.23, thZ);
-      step.receiveShadow = true;
-      ntGroup.add(step);
-    }
-    // Va chạm khớp đúng bệ bát giác r = 13,8 m (trước là hộp 17×17 m hẹp hơn bệ ~5 m mỗi bên → xe xuyên bậc đá)
+    // Khu vực Tháp Trầm Hương & Quảng trường 2/4 nâng cấp 1:1 (bệ granite tròn 5 bậc, 5 bồn hoa, Cột Cờ Tổ quốc 20 m,
+    // chữ check-in I ♥ NHA TRANG, sân khấu & màn LED Festival Biển, ghế đá, bờ kè & dãy dù bãi biển)
+    this.tramHuongSquare = buildTramHuongSquare({
+      RAPIER: this.RAPIER,
+      world: this.world,
+      parent: ntGroup,
+      thRoot,
+      thX,
+      thZ,
+      yPlaza: H_PLAZA,
+    });
+    // Va chạm khớp đúng bệ tròn r = 14,3 m & thân Tháp Trầm Hương
     this.world.createCollider(
-      this.RAPIER.ColliderDesc.cylinder(0.62, 13.8).setTranslation(thX, H_PLAZA + 0.48, thZ).setFriction(0.9)
+      this.RAPIER.ColliderDesc.cylinder(0.62, 14.3).setTranslation(thX, H_PLAZA + 0.48, thZ).setFriction(0.9)
     );
     this.world.createCollider(
       this.RAPIER.ColliderDesc.cylinder(12.0, 8.5).setTranslation(thX, H_PLAZA + 12.0, thZ).setFriction(0.9)
@@ -449,8 +458,8 @@ export class OpenWorldMap {
     // 4 đèn pha kiến trúc chiếu tháp ban đêm
     for (let a = 0; a < 4; a++) {
       const ang = (a / 4) * Math.PI * 2 + Math.PI / 4;
-      const spot = new THREE.PointLight(0xffd699, 0, 48, 1.4);
-      spot.position.set(thX + Math.cos(ang) * 11, 2.5, thZ + Math.sin(ang) * 11);
+      const spot = new THREE.PointLight(0xffd28a, 0, 52, 1.4);
+      spot.position.set(thX + Math.cos(ang) * 11.5, 2.6, thZ + Math.sin(ang) * 11.5);
       ntGroup.add(spot);
       this.towerFloodlights.push(spot);
     }
@@ -466,11 +475,12 @@ export class OpenWorldMap {
       });
     }
 
-    // 14 công trình biểu tượng 3D Nha Trang + 420 biển hiệu tên thật từ OSM
+    // 19 công trình biểu tượng 3D Nha Trang + 420 biển hiệu tên thật từ OSM + đời sống vỉa hè & giao thông AI
+    let poiData = null;
     try {
       const poiRes = await fetch('./assets/data/nt_real_pois.json?v=20261220tp9');
       if (poiRes.ok) {
-        const poiData = await poiRes.json();
+        poiData = await poiRes.json();
         this.realLandmarks = buildNhaTrangLandmarksAndPois({
           RAPIER: this.RAPIER,
           world: this.world,
@@ -480,6 +490,29 @@ export class OpenWorldMap {
       }
     } catch (e) {
       console.warn('Real landmarks/POIs load skipped:', e);
+    }
+
+    // Xe máy đỗ vỉa hè, bàn ghế quán cà phê/ăn, cột điện & dây điện phố cũ Nha Trang
+    try {
+      this.streetLife = buildNhaTrangStreetLife({
+        parent: ntGroup,
+        cityData: this.city.data,
+        poiData,
+        yPlaza: H_PLAZA,
+      });
+    } catch (e) {
+      console.warn('Street life build skipped:', e);
+    }
+
+    // Giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe khách, xe máy) & người đi bộ dạo Quảng trường 2/4
+    try {
+      this.trafficNT = buildNhaTrangTraffic({
+        parent: ntGroup,
+        cityData: this.city.data,
+        yPlaza: H_PLAZA,
+      });
+    } catch (e) {
+      console.warn('Traffic build skipped:', e);
     }
 
     // Hòn Tre & núi xa (nt_vista.glb): đúng tỉ lệ thật (xem VISTA_SCALE), tâm trùng gốc, không xoay → Hòn Tre ở phía
@@ -834,6 +867,10 @@ export class OpenWorldMap {
     const inNhaTrang = carPos.x > NT_WEST_LIMIT;
     // [HIỆU NĂNG] chỉ vẽ chi tiết các ô phố quanh camera, xa hơn dùng lưới rút gọn; va chạm chỉ nạp quanh xe
     if (this.city) this.city.update(inNhaTrang && camera ? camera.position : null, carPos);
+    if (inNhaTrang) {
+      if (this.tramHuongSquare) this.tramHuongSquare.update(timeSec);
+      if (this.trafficNT) this.trafficNT.update(timeSec, carPos);
+    }
     if (this.ntGroup) this.ntGroup.visible = inNhaTrang;
     if (this.otherRegion) this.otherRegion.visible = !inNhaTrang;
     if (this._osmAttrib === undefined) this._osmAttrib = typeof document !== 'undefined' ? document.getElementById('osm-attrib') : null;
