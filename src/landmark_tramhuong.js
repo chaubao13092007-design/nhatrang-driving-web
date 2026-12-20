@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq2';
 
-// Khu vực Tháp Trầm Hương & Quảng trường 2/4 Nha Trang (1:1 theo mặt bằng OSM)
-// - Tháp Trầm Hương: gốc (0, 0), bệ đá granite tròn 2 tầng, 5 bồn hoa xen 5 cánh sóng, bia đá, đèn đuốc/hải đăng đêm.
-// - Quảng trường 2/4: tâm (15.19, 138.97), lát đá hoa cương hoạ tiết, Cột Cờ Tổ quốc 20 m rung theo gió,
-//   cụm chữ check-in "I ♥ NHA TRANG", sân khấu + màn LED Festival Biển, ghế đá, bồn hoa giấy, đèn pha cao áp,
-//   lan can bờ kè bậc thang xuống bãi biển & dãy dù ghế bãi biển.
+// Khu vực Tháp Trầm Hương & Quảng trường 2/4 Nha Trang — Dựng chuẩn 1:1 theo 3 video flycam TikTok thực tế:
+// - Sân Tháp Trầm Hương: nền đá xám đậm (slate grey) hình đa giác vát góc vươn ra biển, 5 lối đi hình nan quạt
+//   xám nhạt xen 5 thảm cỏ tam giác giữa các cụm sóng trắng kem; bờ kè biển phía Đông vẽ tranh sóng biển xanh dương
+//   + cầu thang gạch nâu góc Đông Bắc xuống bãi cát.
+// - Tiền sảnh phía Nam tháp: 2 cổng vòm trắng nhiều nan đồng tâm trên bậc gạch nâu 2 bên sàn gỗ nâu rộng,
+//   dải cỏ gắn chữ nổi trắng "WELCOME TO NHA TRANG", dãy 6 vòm nan trắng dọc mép đường Trần Phú, 2 cột đèn pha cao đối xứng.
+// - Quảng trường 2/4: nền gạch vuông hồng đất nung chia ô bởi dải đá xám sáng, mỗi ô giữa khảm hoa văn ngôi sao 4 cánh cong
+//   + hình thoi vàng cát chuẩn thực tế; 2 dải cỏ xanh viền cây dọc hai bên Đông/Tây; Đài Cột Cờ Tổ quốc 20 m & sân khấu ở nửa Nam.
+// - Công viên phía Bắc tháp: lối dạo vòng tròn lát đỏ hồng bao bãi cỏ tròn + đài phun nước 3 tầng giữa rặng cây bóng mát & dừa biển.
 
 function makeCanvasTex(w, h, drawFn, repeatX = 1, repeatY = 1) {
   const cv = document.createElement('canvas');
@@ -24,108 +28,200 @@ function makeCanvasTex(w, h, drawFn, repeatX = 1, repeatY = 1) {
   return tex;
 }
 
-// Hoạ tiết sân đá hoa cương quanh Tháp Trầm Hương (hoa sen/la bàn hướng tâm)
-function makeTowerPlazaTex() {
+// Nền sân đá xám đậm quanh Tháp Trầm Hương với 5 lối vào xám sáng hướng tâm (chuẩn video @dinhlove79)
+function makeTowerTerraceTex() {
   return makeCanvasTex(512, 512, (ctx, w, h) => {
-    const cx = w / 2, cy = h / 2;
-    ctx.fillStyle = '#cfc9be';
+    const cx = w * 0.5, cy = h * 0.5;
+    // Nền đá granite xám đậm (slate grey)
+    ctx.fillStyle = '#5c6670';
     ctx.fillRect(0, 0, w, h);
 
-    // Lưới gạch đá granit nền
-    ctx.strokeStyle = 'rgba(95, 90, 82, 0.22)';
-    ctx.lineWidth = 1.5;
+    // Lưới đá lát mịn
+    ctx.strokeStyle = 'rgba(220, 226, 232, 0.14)';
+    ctx.lineWidth = 1;
     for (let i = 0; i <= w; i += 16) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
     }
 
-    // Các vòng tròn đồng tâm đá granit xám – kem – đỏ đô
-    const rings = [
-      [250, '#9c978e'],
-      [238, '#dad3c5'],
-      [212, '#8b4139'],
-      [200, '#dfd8cb'],
-      [158, '#b5afa4'],
-      [148, '#e3ddd2'],
-    ];
-    for (const [r, col] of rings) {
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 10 nan đá hướng tâm (khớp kiến trúc 5 cánh Tháp Trầm Hương)
-    ctx.strokeStyle = '#7e3b33';
-    ctx.lineWidth = 7;
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * 115, cy + Math.sin(a) * 115);
-      ctx.lineTo(cx + Math.cos(a) * 238, cy + Math.sin(a) * 238);
-      ctx.stroke();
-    }
-
-    // Viền ngoài mờ nhẹ để hòa mượt vào sân quảng trường OSM
-    const gr = ctx.createRadialGradient(cx, cy, 226, cx, cy, 256);
-    gr.addColorStop(0, 'rgba(207, 201, 190, 0)');
-    gr.addColorStop(1, 'rgba(207, 201, 190, 1)');
-    ctx.fillStyle = gr;
-    ctx.fillRect(0, 0, w, h);
-  });
-}
-
-// Hoạ tiết đá hoa cương Quảng trường 2/4 (trục lễ đài trung tâm + ô lát granit lớn)
-function makeMainSquareTex() {
-  return makeCanvasTex(512, 1024, (ctx, w, h) => {
-    ctx.fillStyle = '#d3cdc2';
-    ctx.fillRect(0, 0, w, h);
-
-    // Các mảng đá lớn xen kẽ 2 tông xám – kem
-    const cell = 32;
-    for (let y = 0; y < h; y += cell) {
-      for (let x = 0; x < w; x += cell) {
-        const alt = ((x / cell + y / cell) & 1) === 0;
-        ctx.fillStyle = alt ? '#d8d2c7' : '#c8c2b7';
-        ctx.fillRect(x, y, cell, cell);
-      }
-    }
-
-    // Đường biên đá xám đậm chạy quanh sân quảng trường
-    ctx.strokeStyle = '#7c7870';
-    ctx.lineWidth = 18;
-    ctx.strokeRect(12, 12, w - 24, h - 24);
-    ctx.strokeStyle = '#924038';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(28, 28, w - 56, h - 56);
-
-    // Trục lễ đài trung tâm chạy dọc từ Tháp Trầm Hương → Cột Cờ → Sân khấu
-    ctx.fillStyle = '#c5bcae';
-    ctx.fillRect(w * 0.5 - 58, 36, 116, h - 72);
-    ctx.fillStyle = '#8f3f37';
-    ctx.fillRect(w * 0.5 - 64, 36, 8, h - 72);
-    ctx.fillRect(w * 0.5 + 56, 36, 8, h - 72);
-
-    // Các ô hoa văn trang trí dọc trục trung tâm
-    ctx.strokeStyle = '#8f3f37';
-    ctx.lineWidth = 5;
-    for (let y = 96; y < h - 96; y += 128) {
+    // 5 lối đi lát đá xám sáng hình nan quạt dẫn từ sân vào 5 cửa Tháp Trầm Hương
+    ctx.fillStyle = '#aeb6be';
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.18;
       ctx.save();
-      ctx.translate(w * 0.5, y);
-      ctx.rotate(Math.PI * 0.25);
-      ctx.strokeRect(-26, -26, 52, 52);
+      ctx.translate(cx, cy);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(45, -18);
+      ctx.lineTo(235, -42);
+      ctx.lineTo(235, 42);
+      ctx.lineTo(45, 18);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
 
-    // Ron gạch tinh tế
-    ctx.strokeStyle = 'rgba(70, 66, 60, 0.20)';
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= w; x += 16) {
+    // Vòng đá sáng ôm quanh bệ chân tháp
+    ctx.fillStyle = '#c8cdd2';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 118, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#47505a';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // Viền bo đá sáng quanh mép sân tháp
+    ctx.strokeStyle = '#d4d8dc';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+  });
+}
+
+// Hoạ tiết mặt sân Quảng trường 2/4 CHUẨN 1:1 theo video flycam (@dinhlove79 & @flycamhenrycuong):
+// Nền gạch hồng đất nung (#c4928c) chia 3 cột bằng dải đá xám sáng (#dcded9), mỗi ô trung tâm khảm
+// hoa văn ngôi sao/hoa 4 cánh cong viền xám đậm + hình thoi vàng cát ở tâm!
+function makeRealSquare24Tex() {
+  return makeCanvasTex(1024, 2048, (ctx, w, h) => {
+    // 1) Nền hồng đất nung dịu mắt
+    ctx.fillStyle = '#c5928c';
+    ctx.fillRect(0, 0, w, h);
+
+    // Lưới gạch lát nhỏ tinh tế
+    ctx.strokeStyle = 'rgba(72, 56, 54, 0.14)';
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x <= w; x += 32) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
     }
-    for (let y = 0; y <= h; y += 16) {
+    for (let y = 0; y <= h; y += 32) {
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     }
+
+    // 2) Khung ô lưới dải đá xám sáng chạy dọc & ngang (giống hệt ảnh flycam!)
+    const bandW = 54;
+    const colLeft = 240;
+    const colRight = w - 240 - bandW;
+    const bayH = 340;
+    const topPad = 148; // dải sân hồng đất nung đầu quảng trường ngay trước "WELCOME TO NHA TRANG"
+
+    // 2 dải đá xám sáng chạy dọc
+    ctx.fillStyle = '#dadcd9';
+    ctx.fillRect(colLeft, topPad, bandW, h - topPad - 40);
+    ctx.fillRect(colRight, topPad, bandW, h - topPad - 40);
+
+    // Các dải đá xám sáng chạy ngang chia thành 5 ô hoa văn lớn
+    const nBays = 5;
+    for (let b = 0; b <= nBays; b++) {
+      const y = topPad + b * bayH;
+      ctx.fillStyle = '#dadcd9';
+      ctx.fillRect(24, y, w - 48, bandW);
+    }
+
+    // Vẽ hoa văn ngôi sao / hoa 4 cánh cong trong từng ô trung tâm (chuẩn ảnh @dinhlove79!)
+    const midX = w * 0.5;
+    const innerW = colRight - (colLeft + bandW);
+    for (let b = 0; b < nBays; b++) {
+      const topY = topPad + b * bayH + bandW;
+      const innerH = bayH - bandW;
+      const midY = topY + innerH * 0.5;
+
+      // Nền xám sáng bên trong ô trung tâm
+      ctx.fillStyle = '#e1e2df';
+      ctx.fillRect(colLeft + bandW, topY, innerW, innerH);
+
+      // 4 cánh hoa/sao cong xám ghi viền đậm vươn ra 4 góc ô
+      const rx = innerW * 0.44;
+      const ry = innerH * 0.44;
+      ctx.save();
+      ctx.translate(midX, midY);
+
+      ctx.fillStyle = '#a3a8ad';
+      ctx.strokeStyle = '#5a6068';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-rx, -ry);
+      ctx.quadraticCurveTo(0, -ry * 0.42, rx, -ry);
+      ctx.quadraticCurveTo(rx * 0.42, 0, rx, ry);
+      ctx.quadraticCurveTo(0, ry * 0.42, -rx, ry);
+      ctx.quadraticCurveTo(-rx * 0.42, 0, -rx, -ry);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Vòng cung mảnh bao 4 góc cánh hoa
+      ctx.strokeStyle = '#6d737a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx * 0.88, ry * 0.88, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Hình thoi/vuông xoay màu vàng cát ấm nổi bật chính giữa hoa văn
+      const dm = Math.min(rx, ry) * 0.62;
+      ctx.fillStyle = '#c8aa8a';
+      ctx.strokeStyle = '#756658';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -dm);
+      ctx.lineTo(dm, 0);
+      ctx.lineTo(0, dm);
+      ctx.lineTo(-dm, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // Lối dạo lát đá xám sáng chạy dọc 2 mép ngoài sân quảng trường
+    ctx.fillStyle = '#d4d6d3';
+    ctx.fillRect(0, 0, 26, h);
+    ctx.fillRect(w - 26, 0, 26, h);
+  });
+}
+
+// Tranh tường sóng biển xanh dương trên mặt bờ kè biển phía Đông Tháp Trầm Hương
+function makeSeawallMuralTex() {
+  return makeCanvasTex(512, 128, (ctx, w, h) => {
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#0ea5e9');
+    bg.addColorStop(0.55, '#0284c7');
+    bg.addColorStop(1, '#0369a1');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Sóng trắng & xanh nhạt cách điệu dọc bờ kè
+    for (let k = 0; k < 3; k++) {
+      ctx.strokeStyle = k === 0 ? '#e0f2fe' : (k === 1 ? '#7dd3fc' : '#bae6fd');
+      ctx.lineWidth = 7 - k * 1.5;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 8) {
+        const y = h * (0.34 + k * 0.22) + Math.sin(x * 0.045 + k * 1.4) * 14;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    // Viền nắp bê tông trắng phía trên
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(0, 0, w, 14);
+  }, 4, 1);
+}
+
+// Bảng chữ nổi trắng "WELCOME TO NHA TRANG" đặt trên dải cỏ trước sàn gỗ nâu (chuẩn ảnh @dinhlove79!)
+function makeWelcomeNhaTrangTex() {
+  return makeCanvasTex(1024, 192, (ctx, w, h) => {
+    ctx.fillStyle = '#2d5c2b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#d9e3d5';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 72px "Segoe UI", Arial, sans-serif';
+    // Bóng chữ nhẹ tạo chiều sâu 3D
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fillText('WELCOME TO NHA TRANG', w * 0.5 + 3, h * 0.54 + 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('WELCOME TO NHA TRANG', w * 0.5, h * 0.52);
   });
 }
 
@@ -134,7 +230,6 @@ function makeVietnamFlagTex() {
   return makeCanvasTex(512, 342, (ctx, w, h) => {
     ctx.fillStyle = '#da251d';
     ctx.fillRect(0, 0, w, h);
-    // Nếp vải nhẹ
     const g = ctx.createLinearGradient(0, 0, w, 0);
     g.addColorStop(0.0, 'rgba(0,0,0,0.12)');
     g.addColorStop(0.35, 'rgba(255,255,255,0.08)');
@@ -143,7 +238,6 @@ function makeVietnamFlagTex() {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
 
-    // Ngôi sao vàng 5 cánh giữa lá cờ
     const cx = w * 0.5, cy = h * 0.5, R = h * 0.30, r = R * 0.382;
     ctx.fillStyle = '#ffff00';
     ctx.beginPath();
@@ -159,94 +253,34 @@ function makeVietnamFlagTex() {
   });
 }
 
-// Màn hình LED sự kiện Quảng trường 2/4
+// Màn hình LED sân khấu cuối Quảng trường 2/4
 function makeStageLedTex() {
   return makeCanvasTex(1024, 384, (ctx, w, h) => {
     const bg = ctx.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0.0, '#072a54');
-    bg.addColorStop(0.5, '#0b4f8c');
-    bg.addColorStop(1.0, '#093463');
+    bg.addColorStop(0.0, '#7f1d1d');
+    bg.addColorStop(0.5, '#b91c1c');
+    bg.addColorStop(1.0, '#7f1d1d');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
-
-    // Sóng biển cách điệu
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.72);
-    ctx.bezierCurveTo(w * 0.28, h * 0.56, w * 0.62, h * 0.88, w, h * 0.66);
-    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
-    ctx.fill();
-
-    // Khung viền vàng rực rỡ
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 8;
     ctx.strokeRect(14, 14, w - 28, h - 28);
-
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fde047';
     ctx.font = '800 54px "Segoe UI", Arial, sans-serif';
-    ctx.fillText('QUẢNG TRƯỜNG 2/4 • NHA TRANG', w * 0.5, h * 0.36);
-
+    ctx.fillText('QUẢNG TRƯỜNG 2/4 • NHA TRANG', w * 0.5, h * 0.38);
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 34px "Segoe UI", Arial, sans-serif';
-    ctx.fillText('THÀNH PHỐ BIỂN XINH ĐẸP — KHÁNH HÒA', w * 0.5, h * 0.64);
-
-    ctx.fillStyle = '#7dd3fc';
-    ctx.font = '600 22px "Segoe UI", Arial, sans-serif';
-    ctx.fillText('FESTIVAL BIỂN NHA TRANG • CHÀO MỪNG QUÝ KHÁCH', w * 0.5, h * 0.82);
-  });
-}
-
-// Bảng chữ check-in "I ♥ NHA TRANG" & bia đá Tháp Trầm Hương
-function makeCheckinTex(title, sub, theme = 'checkin') {
-  return makeCanvasTex(1024, 256, (ctx, w, h) => {
-    if (theme === 'plaque') {
-      ctx.fillStyle = '#2d2926';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#d4af37';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(12, 12, w - 24, h - 24);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#facc15';
-      ctx.font = '800 66px "Segoe UI", Arial, sans-serif';
-      ctx.fillText(title, w * 0.5, h * 0.42);
-      ctx.fillStyle = '#e7e5e4';
-      ctx.font = '600 34px "Segoe UI", Arial, sans-serif';
-      ctx.fillText(sub, w * 0.5, h * 0.74);
-    } else {
-      const g = ctx.createLinearGradient(0, 0, w, 0);
-      g.addColorStop(0, '#0284c7');
-      g.addColorStop(0.5, '#0ea5e9');
-      g.addColorStop(1, '#0369a1');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(10, 10, w - 20, h - 20);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      // Vẽ "I ♥ NHA TRANG" với trái tim đỏ nổi bật
-      ctx.font = '900 94px "Segoe UI", Arial, sans-serif';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText('I', 130, h * 0.46);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillText('♥', 225, h * 0.48);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillText('NHA TRANG', 620, h * 0.46);
-      ctx.fillStyle = '#e0f2fe';
-      ctx.font = '700 30px "Segoe UI", Arial, sans-serif';
-      ctx.fillText(sub, w * 0.5, h * 0.82);
-    }
+    ctx.fillText('CHÀO MỪNG ĐẾN VỚI THÀNH PHỐ BIỂN KHÁNH HÒA', w * 0.5, h * 0.68);
   });
 }
 
 function makeSoftPoolTex() {
   return makeCanvasTex(128, 128, (ctx, w, h) => {
     const g = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
-    g.addColorStop(0.0, 'rgba(255, 232, 178, 0.92)');
-    g.addColorStop(0.4, 'rgba(255, 196, 102, 0.42)');
+    g.addColorStop(0.0, 'rgba(255, 232, 178, 0.90)');
+    g.addColorStop(0.42, 'rgba(255, 196, 102, 0.40)');
     g.addColorStop(1.0, 'rgba(255, 160, 60, 0.0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
@@ -307,7 +341,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   group.name = 'NT_TramHuong_And_Square24';
   parent.add(group);
 
-  // 1) Nâng cấp vật liệu Tháp Trầm Hương (để ban đêm kính lõi & búp sen phát sáng vàng ấm như ngọn đuốc/hải đăng!)
+  // 1) Vật liệu Tháp Trầm Hương chuẩn diện mạo sau trùng tu (trắng sáng + kính xanh coban đậm + lõi ấm ban đêm, KHÔNG gắn vòng vàng thừa trên đỉnh!)
   const glassCoreMats = [];
   const budWinMats = [];
   const petalMats = [];
@@ -316,12 +350,12 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
       if (!o.isMesh || !o.visible) return;
       if (o.name === 'TT_GlassCore') {
         o.material = new THREE.MeshPhysicalMaterial({
-          color: 0x0e679e,
-          metalness: 0.18,
-          roughness: 0.09,
+          color: 0x0b4878,
+          metalness: 0.22,
+          roughness: 0.08,
           reflectivity: 0.96,
           transparent: true,
-          opacity: 0.82,
+          opacity: 0.86,
           emissive: 0xffb347,
           emissiveIntensity: 0.0,
           side: THREE.DoubleSide,
@@ -329,9 +363,9 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
         glassCoreMats.push(o.material);
       } else if (o.name === 'TT_BudWindows') {
         o.material = new THREE.MeshStandardMaterial({
-          color: 0x1680bd,
-          roughness: 0.14,
-          metalness: 0.25,
+          color: 0x0f5a94,
+          roughness: 0.12,
+          metalness: 0.28,
           emissive: 0xffcf6b,
           emissiveIntensity: 0.0,
           side: THREE.DoubleSide,
@@ -339,8 +373,8 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
         budWinMats.push(o.material);
       } else if (o.name.includes('Petal') || o.name.includes('BudFrames')) {
         o.material = new THREE.MeshStandardMaterial({
-          color: 0xf4f0e8,
-          roughness: 0.52,
+          color: 0xf7f5f0,
+          roughness: 0.48,
           metalness: 0.04,
           emissive: 0xffd596,
           emissiveIntensity: 0.0,
@@ -350,9 +384,9 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
         petalMats.push(o.material);
       } else if (o.name.includes('Wave')) {
         o.material = new THREE.MeshStandardMaterial({
-          color: 0xf3ead8,
-          roughness: 0.58,
-          emissive: 0xffcc80,
+          color: 0xf1eadb,
+          roughness: 0.56,
+          emissive: 0xffd18a,
           emissiveIntensity: 0.0,
         });
         petalMats.push(o.material);
@@ -368,51 +402,157 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     });
   }
 
-  // Các vật liệu chung cho Quảng trường 2/4
-  const matGraniteLight = new THREE.MeshStandardMaterial({ color: 0xd8d1c5, roughness: 0.68 });
-  const matGraniteDark = new THREE.MeshStandardMaterial({ color: 0x67635d, roughness: 0.72 });
-  const matGraniteRed = new THREE.MeshStandardMaterial({ color: 0x8b3a34, roughness: 0.62 });
-  const matWhiteStone = new THREE.MeshStandardMaterial({ color: 0xebe8e1, roughness: 0.58 });
-  const matSteel = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.78, roughness: 0.24 });
-  const matGold = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.82, roughness: 0.26 });
-  const matSoil = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.96 });
-  const matLeaf = new THREE.MeshStandardMaterial({ color: 0x2a662b, roughness: 0.88, flatShading: true });
+  // Vật liệu chung
+  const matWhiteArch = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.42 });
+  const matSlate = new THREE.MeshStandardMaterial({ color: 0x5c6670, roughness: 0.78 });
+  const matLightStone = new THREE.MeshStandardMaterial({ color: 0xd5d8dc, roughness: 0.68 });
+  const matBrick = new THREE.MeshStandardMaterial({ color: 0x9e5847, roughness: 0.80 });
+  const matTimberDeck = new THREE.MeshStandardMaterial({ color: 0x8b6242, roughness: 0.76 });
+  const matGrass = new THREE.MeshStandardMaterial({ color: 0x3b7630, roughness: 0.92 });
+  const matLeafDark = new THREE.MeshStandardMaterial({ color: 0x225424, roughness: 0.88, flatShading: true });
+  const matLeafPine = new THREE.MeshStandardMaterial({ color: 0x2d6233, roughness: 0.90, flatShading: true });
+  const matTrunk = new THREE.MeshStandardMaterial({ color: 0x58402e, roughness: 0.94 });
   const matFlowerRed = new THREE.MeshStandardMaterial({ color: 0xdc2665, roughness: 0.82, flatShading: true });
   const matFlowerGold = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.80, flatShading: true });
-  const matBenchWood = new THREE.MeshStandardMaterial({ color: 0x8c5a34, roughness: 0.78 });
-  const matStageDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.52, metalness: 0.35 });
-  const matLampHead = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0xffe0a3, emissiveIntensity: 0.0, roughness: 0.32 });
-  const matBeacon = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffb703, emissiveIntensity: 0.15, roughness: 0.2 });
-  // Dù bãi biển nhiều màu
-  const matUmbBlue = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.75, side: THREE.DoubleSide });
-  const matUmbRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.75, side: THREE.DoubleSide });
-  const matUmbGold = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.75, side: THREE.DoubleSide });
-  const matUmbWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.75, side: THREE.DoubleSide });
+  const matPinkRing = new THREE.MeshStandardMaterial({ color: 0xc27b76, roughness: 0.78 });
+  const matWater = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.14, metalness: 0.25 });
+  const matSteel = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.78, roughness: 0.24 });
+  const matGold = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.82, roughness: 0.26 });
+  const matRedCarpet = new THREE.MeshStandardMaterial({ color: 0xa61e22, roughness: 0.72 });
+  const matLampHead = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0xffe0a3, emissiveIntensity: 0.0, roughness: 0.30 });
+  const matBenchWood = new THREE.MeshStandardMaterial({ color: 0x845534, roughness: 0.78 });
+  const matUmbCream = new THREE.MeshStandardMaterial({ color: 0xf6f4ee, roughness: 0.76, side: THREE.DoubleSide });
+  const matUmbBlue = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.76, side: THREE.DoubleSide });
 
   const B = makeBatcher();
 
-  // 2) Mặt sân lát đá hoa cương hoạ tiết quanh Tháp Trầm Hương & toàn bộ Quảng trường 2/4
-  const towerPlazaMesh = new THREE.Mesh(
-    new THREE.CircleGeometry(28.5, 48),
+  // 2) NỀN SÂN THÁP TRẦM HƯƠNG (đá xám đậm + 5 lối nan quạt xám sáng, bám sát góc nghiêng bờ biển)
+  const thYaw = 0.138;
+  const towerTerrace = new THREE.Mesh(
+    new THREE.PlaneGeometry(45.0, 52.0),
     new THREE.MeshStandardMaterial({
-      map: makeTowerPlazaTex(),
+      map: makeTowerTerraceTex(),
       roughness: 0.76,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -2,
     })
   );
-  towerPlazaMesh.rotation.x = -Math.PI * 0.5;
-  towerPlazaMesh.position.set(thX, yPlaza + 0.025, thZ);
-  towerPlazaMesh.receiveShadow = true;
-  group.add(towerPlazaMesh);
+  towerTerrace.rotation.order = 'YXZ';
+  towerTerrace.rotation.set(-Math.PI * 0.5, thYaw, 0);
+  towerTerrace.position.set(thX - 0.5, yPlaza + 0.026, thZ + 2.0);
+  towerTerrace.receiveShadow = true;
+  group.add(towerTerrace);
 
-  // Sân chính Quảng trường 2/4 khớp chính xác polygon OSM (tâm 15.19, 138.97, nghiêng ~0.138 rad theo bờ biển)
-  const sqX = 15.2, sqZ = 138.0, sqYaw = 0.138;
+  // Bệ chân thấp gọn ôm khít 5 cụm sóng trắng kem (đúng thực tế, không còn chồng bậc cao như bánh cưới!)
+  B.add(matLightStone, new THREE.CylinderGeometry(12.2, 12.6, 0.34, 30), thX, yPlaza + 0.17, thZ, 0, 0, 0, 1, 1, 1, false);
+  B.add(matSlate, new THREE.CylinderGeometry(11.3, 11.6, 0.38, 30), thX, yPlaza + 0.42, thZ, 0, 0, 0, 1, 1, 1, false);
+  B.add(matLightStone, new THREE.CylinderGeometry(10.6, 10.8, 0.32, 30), thX, yPlaza + 0.72, thZ, 0, 0, 0, 1, 1, 1, false);
+
+  // 5 thảm cỏ & bụi cây xanh cắt tỉa hình tam giác/hình thang xen giữa 5 cụm sóng quanh chân tháp (đúng ảnh @dinhlove79!)
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.44;
+    const gx = thX + Math.cos(a) * 13.8;
+    const gz = thZ + Math.sin(a) * 13.8;
+    B.addBox(matLightStone, 5.2, 0.24, 3.6, gx, yPlaza + 0.12, gz, -a, false);
+    B.addBox(matGrass, 4.7, 0.26, 3.1, gx, yPlaza + 0.16, gz, -a, false);
+    for (let k = -1; k <= 1; k++) {
+      const sx = gx - Math.sin(a) * k * 1.45;
+      const sz = gz + Math.cos(a) * k * 1.45;
+      B.add(matLeafDark, new THREE.DodecahedronGeometry(0.55, 0), sx, yPlaza + 0.56, sz, 0, i + k, 0, 1.15, 0.65, 1.15, false);
+    }
+  }
+
+  // Bờ kè biển phía Đông Tháp Trầm Hương có tranh tường sóng biển xanh dương + 5 ô cây xanh nhỏ + cầu thang gạch nâu góc Đông Bắc xuống cát!
+  const csT = Math.cos(thYaw), ssT = Math.sin(thYaw);
+  const toTh = (lx, lz) => [thX - 0.5 + lx * csT + lz * ssT, thZ + 2.0 - lx * ssT + lz * csT];
+  const muralMat = new THREE.MeshStandardMaterial({ map: makeSeawallMuralTex(), roughness: 0.62 });
+  const [mwX, mwZ] = toTh(22.6, 0);
+  const muralWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.15, 51.0), [muralMat, matWhiteArch, matWhiteArch, matSlate, matWhiteArch, matWhiteArch]);
+  muralWall.position.set(mwX, yPlaza - 0.18, mwZ);
+  muralWall.rotation.y = thYaw;
+  group.add(muralWall);
+  // Hàng 5 ô đất trồng cây nhỏ sát mép bờ kè phía Đông tháp
+  for (let i = 0; i < 5; i++) {
+    const [tx, tz] = toTh(19.6, -18 + i * 9.2);
+    B.addBox(matLightStone, 1.8, 0.16, 1.8, tx, yPlaza + 0.08, tz, thYaw, false);
+    B.add(matTrunk, new THREE.CylinderGeometry(0.08, 0.12, 1.7, 5), tx, yPlaza + 0.88, tz, 0, 0, 0, 1, 1, 1, false);
+    B.add(matLeafDark, new THREE.DodecahedronGeometry(1.15, 0), tx, yPlaza + 2.15, tz, 0, i * 0.9, 0, 1.1, 0.85, 1.1, false);
+  }
+  // Cầu thang gạch nâu rộng góc Đông Bắc sân tháp bước thẳng xuống bãi cát vàng
+  for (let st = 0; st < 5; st++) {
+    const [bx, bz] = toTh(23.2 + st * 0.55, -16.5);
+    B.addBox(matBrick, 0.58, 0.24, 9.5, bx, yPlaza - 0.05 - st * 0.18, bz, thYaw, false);
+  }
+
+  // 3) TIỀN SẢNH PHÍA NAM THÁP TRẦM HƯƠNG (y hệt ảnh flycam @dinhlove79!)
+  // Helper tạo 1 cổng vòm nan trắng đồng tâm (5 nan vòm xếp tầng trên bậc thang gạch nâu)
+  const addWhiteRibbedArchway = (lx, lz, yawLocal, width = 4.6, height = 5.4, ribs = 5) => {
+    const [ax, az] = toTh(lx, lz);
+    const ry = thYaw + yawLocal;
+    // Bậc gạch nâu dưới cổng vòm
+    B.addBox(matBrick, width + 0.9, 0.24, 4.2, ax, yPlaza + 0.12, az, ry, false);
+    for (let r = 0; r < ribs; r++) {
+      const f = (r - (ribs - 1) * 0.5) * 0.72;
+      const scale = 1.0 - Math.abs(r - (ribs - 1) * 0.5) * 0.07;
+      const rx = ax + Math.sin(ry) * f;
+      const rz = az + Math.cos(ry) * f;
+      const rad = width * 0.48 * scale;
+      // 2 chân vòm đứng + vòm cong nửa đường tròn trắng tinh
+      B.addBox(matWhiteArch, 0.34, height * 0.52, 0.28, rx - Math.cos(ry) * rad, yPlaza + height * 0.26, rz + Math.sin(ry) * rad, ry, true);
+      B.addBox(matWhiteArch, 0.34, height * 0.52, 0.28, rx + Math.cos(ry) * rad, yPlaza + height * 0.26, rz - Math.sin(ry) * rad, ry, true);
+      B.add(matWhiteArch, new THREE.TorusGeometry(rad, 0.19, 8, 20, Math.PI), rx, yPlaza + height * 0.52, rz, 0, ry, 0, 1, 1.12, 1, true);
+    }
+  };
+
+  // Hai cổng vòm trắng đối xứng bên Tây và bên Đông sân tiền sảnh phía Nam tháp!
+  addWhiteRibbedArchway(-13.8, 29.0, 0, 4.6, 5.4, 5);
+  addWhiteRibbedArchway(13.8, 29.0, 0, 4.6, 5.4, 5);
+
+  // Dãy 6 vòm nan trắng cong dọc mép Tây sân tháp sát đường Trần Phú (nhìn rõ trong cả 2 video!)
+  for (let i = 0; i < 6; i++) {
+    const [px, pz] = toTh(-21.2, 6.0 + i * 2.8);
+    const ry = thYaw + Math.PI * 0.5;
+    B.addBox(matWhiteArch, 0.26, 2.2, 0.22, px - Math.cos(ry) * 1.4, yPlaza + 1.1, pz + Math.sin(ry) * 1.4, ry, false);
+    B.addBox(matWhiteArch, 0.26, 2.2, 0.22, px + Math.cos(ry) * 1.4, yPlaza + 1.1, pz - Math.sin(ry) * 1.4, ry, false);
+    B.add(matWhiteArch, new THREE.TorusGeometry(1.4, 0.14, 6, 16, Math.PI), px, yPlaza + 2.2, pz, 0, ry, 0, 1, 1.05, 1, false);
+  }
+
+  // Sàn gỗ nâu rộng chính giữa hai cổng vòm trắng
+  const [dkX, dkZ] = toTh(0, 29.5);
+  B.addBox(matTimberDeck, 21.5, 0.36, 7.6, dkX, yPlaza + 0.18, dkZ, thYaw, false);
+  B.addBox(matBrick, 22.2, 0.16, 8.2, dkX, yPlaza + 0.08, dkZ, thYaw, false);
+
+  // Dải cỏ xanh trước sàn gỗ nâu & dòng chữ nổi trắng "WELCOME TO NHA TRANG" quay về Quảng trường 2/4!
+  const [wlX, wlZ] = toTh(0, 34.4);
+  B.addBox(matGrass, 22.8, 0.28, 2.5, wlX, yPlaza + 0.14, wlZ, thYaw, false);
+  const welcomeTex = makeWelcomeNhaTrangTex();
+  const welcomeMat = new THREE.MeshStandardMaterial({
+    map: welcomeTex,
+    roughness: 0.40,
+    emissive: 0xffffff,
+    emissiveMap: welcomeTex,
+    emissiveIntensity: 0.06,
+  });
+  const [wSignX, wSignZ] = toTh(0, 34.9);
+  const wSignMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(11.6, 1.65, 0.36),
+    [matGrass, matGrass, matGrass, matGrass, welcomeMat, welcomeMat]
+  );
+  wSignMesh.position.set(wSignX, yPlaza + 1.05, wSignZ);
+  wSignMesh.rotation.y = thYaw;
+  wSignMesh.castShadow = true;
+  group.add(wSignMesh);
+
+  // 4) QUẢNG TRƯỜNG 2/4 — LÁT GẠCH HỒNG ĐẤT NUNG + Ô XÁM SÁNG + HOA VĂN NGÔI SAO 4 CÁNH CONG CHUẨN 1:1
+  const sqX = 15.2, sqZ = 140.0, sqYaw = 0.138;
+  const cs = Math.cos(sqYaw), ss = Math.sin(sqYaw);
+  const toSq = (lx, lz) => [sqX + lx * cs + lz * ss, sqZ - lx * ss + lz * cs];
+
   const sqPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(45.0, 198.0),
     new THREE.MeshStandardMaterial({
-      map: makeMainSquareTex(),
+      map: makeRealSquare24Tex(),
       roughness: 0.78,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -425,70 +565,49 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   sqPlane.receiveShadow = true;
   group.add(sqPlane);
 
-  // Helper chuyển toạ độ cục bộ trên trục Quảng trường 2/4 (+lx = hướng Đông ra biển, +lz = hướng Nam dọc quảng trường)
-  const cs = Math.cos(sqYaw), ss = Math.sin(sqYaw);
-  const toSq = (lx, lz) => [sqX + lx * cs + lz * ss, sqZ - lx * ss + lz * cs];
-
-  // 3) Bệ đá hoa cương tròn 5 bậc + 5 bồn hoa rực rỡ ôm sát chân Tháp Trầm Hương
-  for (let s = 0; s < 5; s++) {
-    const r = 14.3 - s * 0.62;
-    const mat = s % 2 === 0 ? matGraniteLight : matGraniteDark;
-    B.add(mat, new THREE.CylinderGeometry(r, r + 0.28, 0.22, 40), thX, yPlaza + 0.11 + s * 0.21, thZ, 0, 0, 0, 1, 1, 1, false);
-  }
-  // Vành đá đỏ đô trên mặt bậc đỉnh & 10 trụ đá tròn bao quanh quảng trường tháp
-  B.add(matGraniteRed, new THREE.CylinderGeometry(11.95, 12.1, 0.08, 40), thX, yPlaza + 1.09, thZ, 0, 0, 0, 1, 1, 1, false);
-  for (let i = 0; i < 15; i++) {
-    const a = (i / 15) * Math.PI * 2;
-    B.add(matGraniteDark, new THREE.CylinderGeometry(0.18, 0.22, 0.68, 8), thX + Math.cos(a) * 16.4, yPlaza + 0.34, thZ + Math.sin(a) * 16.4, 0, 0, 0, 1, 1, 1, false);
-  }
-  // 5 bồn hoa hình cánh hoa đặt xen kẽ giữa 5 cánh sóng Tháp Trầm Hương
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + 0.32;
-    const fx = thX + Math.cos(a) * 14.9;
-    const fz = thZ + Math.sin(a) * 14.9;
-    B.add(matWhiteStone, new THREE.CylinderGeometry(2.35, 2.5, 0.48, 12), fx, yPlaza + 0.24, fz, 0, a, 0, 1, 1, 1, false);
-    B.add(matSoil, new THREE.CylinderGeometry(2.05, 2.05, 0.44, 10), fx, yPlaza + 0.28, fz, 0, a, 0, 1, 1, 1, false);
-    for (let k = 0; k < 5; k++) {
-      const ka = a + (k / 5) * Math.PI * 2;
-      const kr = k === 0 ? 0 : 1.15;
-      const bx = fx + Math.cos(ka) * kr, bz = fz + Math.sin(ka) * kr;
-      B.add(matLeaf, new THREE.DodecahedronGeometry(0.68, 0), bx, yPlaza + 0.72, bz, 0, k, 0, 1.1, 0.75, 1.1, false);
-      B.add(k % 2 === 0 ? matFlowerRed : matFlowerGold, new THREE.DodecahedronGeometry(0.42, 0), bx, yPlaza + 1.05, bz, 0, k * 1.3, 0, 1.1, 0.65, 1.1, false);
+  // Hai dải cỏ xanh chữ nhật liên tục dọc mép Tây (giáp Trần Phú) và mép Đông (giáp biển) của Quảng trường 2/4 (như ảnh @dinhlove79!)
+  for (const sideX of [-19.4, 19.6]) {
+    for (let seg = 0; seg < 5; seg++) {
+      const lz = -72 + seg * 34;
+      const [gx, gz] = toSq(sideX, lz);
+      B.addBox(matLightStone, 3.6, 0.14, 27.5, gx, yPlaza + 0.07, gz, sqYaw, false);
+      B.addBox(matGrass, 3.1, 0.18, 26.8, gx, yPlaza + 0.10, gz, sqYaw, false);
+      // Cây xanh & ghế đá dọc bờ cỏ
+      for (const offZ of [-8.0, 8.0]) {
+        const [tx, tz] = toSq(sideX, lz + offZ);
+        B.add(matTrunk, new THREE.CylinderGeometry(0.11, 0.16, 2.2, 5), tx, yPlaza + 1.15, tz, 0, 0, 0, 1, 1, 1, false);
+        B.add(matLeafDark, new THREE.DodecahedronGeometry(1.55, 0), tx, yPlaza + 2.85, tz, 0, seg + offZ, 0, 1.15, 0.85, 1.15, false);
+      }
+      // Ghế đá công viên quay vào sân quảng trường
+      const [bx, bz] = toSq(sideX + (sideX < 0 ? 2.4 : -2.4), lz);
+      B.addBox(matBenchWood, 0.55, 0.10, 2.2, bx, yPlaza + 0.46, bz, sqYaw, false);
+      B.addBox(matSlate, 0.50, 0.42, 0.16, bx, yPlaza + 0.21, bz - 0.82, sqYaw, false);
+      B.addBox(matSlate, 0.50, 0.42, 0.16, bx, yPlaza + 0.21, bz + 0.82, sqYaw, false);
     }
   }
-  // Lồng đèn vàng tinh tế đặt gọn trong đỉnh búp sen Tháp Trầm Hương (y ≈ 28.8 m)
-  B.add(matBeacon, new THREE.CylinderGeometry(0.62, 0.85, 1.35, 12), thX, yPlaza + 28.8, thZ, 0, 0, 0, 1, 1, 1, false);
-  B.add(matGold, new THREE.TorusGeometry(0.98, 0.075, 8, 20), thX, yPlaza + 28.7, thZ, Math.PI * 0.5, 0, 0, 1, 1, 1, false);
 
-  // Bia đá "THÁP TRẦM HƯƠNG • NHA TRANG" phía Tây hướng ra đường Trần Phú
-  const plaqueTex = makeCheckinTex('THÁP TRẦM HƯƠNG', 'BIỂU TƯỢNG THÀNH PHỐ BIỂN NHA TRANG', 'plaque');
-  const plaqueMat = new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.42, emissive: 0xffffff, emissiveMap: plaqueTex, emissiveIntensity: 0.04 });
-  B.addBox(matGraniteDark, 0.55, 1.65, 4.4, thX - 18.2, yPlaza + 0.82, thZ, 0, true);
-  const plaquePlate = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 1.05), plaqueMat);
-  plaquePlate.position.set(thX - 18.50, yPlaza + 1.02, thZ);
-  plaquePlate.rotation.y = -Math.PI * 0.5;
-  group.add(plaquePlate);
-
-  // 4) KHU VỰC CỘT CỜ QUẢNG TRƯỜNG 2/4 (trục trung tâm quảng trường, phía Nam Tháp Trầm Hương)
-  const [fcX, fcZ] = toSq(-1.5, -62.0); // ~(5.1, 76.2)
-  B.addBox(matGraniteDark, 12.6, 0.32, 12.6, fcX, yPlaza + 0.16, fcZ, sqYaw, false);
-  B.addBox(matGraniteLight, 10.4, 0.32, 10.4, fcX, yPlaza + 0.48, fcZ, sqYaw, false);
-  B.addBox(matGraniteRed, 8.0, 0.34, 8.0, fcX, yPlaza + 0.81, fcZ, sqYaw, true);
-  // Bệ đá trung tâm + trụ cột cờ cao 20 m + quả cầu vàng đỉnh cột
-  B.add(matGraniteRed, new THREE.CylinderGeometry(1.15, 1.55, 1.45, 8), fcX, yPlaza + 1.68, fcZ, 0, sqYaw, 0, 1, 1, 1, true);
-  B.add(matGold, new THREE.CylinderGeometry(1.22, 1.22, 0.14, 16), fcX, yPlaza + 2.42, fcZ, 0, 0, 0, 1, 1, 1, false);
-  B.add(matSteel, new THREE.CylinderGeometry(0.11, 0.24, 19.5, 12), fcX, yPlaza + 12.15, fcZ, 0, 0, 0, 1, 1, 1, true);
-  B.add(matGold, new THREE.SphereGeometry(0.32, 12, 10), fcX, yPlaza + 22.05, fcZ, 0, 0, 0, 1, 1, 1, false);
-  // 4 bồn hoa 4 góc đài cột cờ
-  for (const sx of [-4.4, 4.4]) {
-    for (const sz of [-4.4, 4.4]) {
-      const [bx, bz] = toSq(-1.5 + sx, -62.0 + sz);
-      B.addBox(matWhiteStone, 1.5, 0.55, 1.5, bx, yPlaza + 0.62, bz, sqYaw, false);
-      B.add(matLeaf, new THREE.DodecahedronGeometry(0.62, 0), bx, yPlaza + 1.05, bz, 0, sx + sz, 0, 1.1, 0.72, 1.1, false);
-      B.add(matFlowerRed, new THREE.DodecahedronGeometry(0.38, 0), bx, yPlaza + 1.32, bz, 0, sx, 0, 1.0, 0.7, 1.0, false);
+  // Bờ kè biển trắng thấp & 3 bậc thang gạch nâu xuống bãi cát dọc mép Đông Quảng trường 2/4
+  for (let lz = -90; lz <= 92; lz += 10.0) {
+    if (Math.abs(lz + 40) < 6 || Math.abs(lz - 20) < 6 || Math.abs(lz - 70) < 6) {
+      for (let st = 0; st < 4; st++) {
+        const [bx, bz] = toSq(22.6 + st * 0.58, lz);
+        B.addBox(matBrick, 0.60, 0.22, 6.8, bx, yPlaza - 0.08 - st * 0.16, bz, sqYaw, false);
+      }
+      continue;
     }
+    const [bx, bz] = toSq(22.1, lz);
+    B.addBox(matWhiteArch, 0.45, 0.62, 9.4, bx, yPlaza + 0.31, bz, sqYaw, false);
   }
-  // Lá cờ Tổ quốc Việt Nam khổ lớn (có hoạt ảnh bay phấp phới nhẹ trong gió biển!)
+
+  // 5) ĐÀI CỘT CỜ TỔ QUỐC 20 m & SÂN KHẤU SỰ KIỆN ĐẶT Ở NỬA NAM QUẢNG TRƯỜNG (giữ thông thoáng toàn bộ nửa Bắc trước Tháp!)
+  const [fcX, fcZ] = toSq(7.5, 42.0); // phía Đông-Nam quảng trường đúng theo video @flycamhenrycuong & @nhadatkhanhhoa!
+  B.addBox(matSlate, 11.4, 0.30, 11.4, fcX, yPlaza + 0.15, fcZ, sqYaw, false);
+  B.addBox(matLightStone, 9.2, 0.30, 9.2, fcX, yPlaza + 0.45, fcZ, sqYaw, false);
+  B.addBox(matBrick, 7.0, 0.32, 7.0, fcX, yPlaza + 0.76, fcZ, sqYaw, true);
+  B.add(matLightStone, new THREE.CylinderGeometry(1.05, 1.42, 1.35, 8), fcX, yPlaza + 1.60, fcZ, 0, sqYaw, 0, 1, 1, 1, true);
+  B.add(matSteel, new THREE.CylinderGeometry(0.11, 0.24, 19.5, 12), fcX, yPlaza + 12.0, fcZ, 0, 0, 0, 1, 1, 1, true);
+  B.add(matGold, new THREE.SphereGeometry(0.30, 12, 10), fcX, yPlaza + 21.9, fcZ, 0, 0, 0, 1, 1, 1, false);
+
   const flagW = 4.8, flagH = 3.2;
   const flagGeo = new THREE.PlaneGeometry(flagW, flagH, 16, 4);
   flagGeo.translate(flagW * 0.5 + 0.14, 0, 0);
@@ -502,59 +621,36 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     emissiveIntensity: 0.0,
   });
   const flagMesh = new THREE.Mesh(flagGeo, flagMat);
-  flagMesh.position.set(fcX, yPlaza + 20.1, fcZ);
-  flagMesh.rotation.y = sqYaw - 0.35; // hướng gió biển thổi nhẹ vào đất liền
+  flagMesh.position.set(fcX, yPlaza + 19.9, fcZ);
+  flagMesh.rotation.y = sqYaw - 0.35;
   flagMesh.castShadow = true;
   group.add(flagMesh);
 
-  // Collider đài cột cờ
   if (RAPIER && world) {
     const rb = world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed()
         .setTranslation(fcX, yPlaza + 1.0, fcZ)
         .setRotation({ x: 0, y: Math.sin(sqYaw * 0.5), z: 0, w: Math.cos(sqYaw * 0.5) })
     );
-    world.createCollider(RAPIER.ColliderDesc.cuboid(4.8, 1.0, 4.8), rb);
+    world.createCollider(RAPIER.ColliderDesc.cuboid(4.5, 1.0, 4.5), rb);
   }
 
-  // 5) CỤM BIỂU TƯỢNG CHECK-IN "I ♥ NHA TRANG" mép Tây Quảng trường 2/4 hướng ra Trần Phú
-  const [ckX, ckZ] = toSq(-15.5, -34.0);
-  const ckTex = makeCheckinTex('I ♥ NHA TRANG', 'QUẢNG TRƯỜNG 2/4 • KHÁNH HÒA', 'checkin');
-  const ckMat = new THREE.MeshStandardMaterial({ map: ckTex, roughness: 0.35, emissive: 0xffffff, emissiveMap: ckTex, emissiveIntensity: 0.08 });
-  B.addBox(matWhiteStone, 1.6, 0.85, 11.4, ckX, yPlaza + 0.42, ckZ, sqYaw, true);
-  B.addBox(matGraniteRed, 1.8, 0.14, 11.6, ckX, yPlaza + 0.88, ckZ, sqYaw, false);
-  const ckBox = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.55, 10.4), [ckMat, ckMat, matWhiteStone, matWhiteStone, matWhiteStone, matWhiteStone]);
-  ckBox.position.set(ckX, yPlaza + 2.22, ckZ);
-  ckBox.rotation.y = sqYaw;
-  ckBox.castShadow = true;
-  group.add(ckBox);
-  if (RAPIER && world) {
-    const rb = world.createRigidBody(
-      RAPIER.RigidBodyDesc.fixed()
-        .setTranslation(ckX, yPlaza + 1.5, ckZ)
-        .setRotation({ x: 0, y: Math.sin(sqYaw * 0.5), z: 0, w: Math.cos(sqYaw * 0.5) })
-    );
-    world.createCollider(RAPIER.ColliderDesc.cuboid(1.0, 1.5, 5.8), rb);
+  // Sân khấu ngoài trời thảm đỏ & màn hình LED ở cuối Nam Quảng trường 2/4 (đúng video @flycamhenrycuong!)
+  const [stX, stZ] = toSq(-1.0, 78.0);
+  B.addBox(matSlate, 22.0, 1.05, 9.6, stX, yPlaza + 0.52, stZ, sqYaw, true);
+  B.addBox(matRedCarpet, 21.6, 0.12, 9.2, stX, yPlaza + 1.10, stZ, sqYaw, false);
+  for (const sx of [-10.2, 10.2]) {
+    const [px, pz] = toSq(-1.0 + sx, 81.2);
+    B.addBox(matSteel, 0.50, 7.8, 0.50, px, yPlaza + 5.0, pz, sqYaw, true);
   }
-
-  // 6) SÂN KHẤU NGOÀI TRỜI & MÀN HÌNH LED FESTIVAL BIỂN phía Nam Quảng trường 2/4
-  const [stX, stZ] = toSq(0, 62.0); // ~(23.7, 199.4)
-  B.addBox(matStageDark, 24.0, 1.15, 10.5, stX, yPlaza + 0.58, stZ, sqYaw, true);
-  B.addBox(matGraniteRed, 24.4, 0.16, 10.9, stX, yPlaza + 1.20, stZ, sqYaw, false);
-  // Khung trụ giàn không gian 2 bên & mái vòm nhẹ
-  for (const sx of [-11.2, 11.2]) {
-    const [px, pz] = toSq(sx, 65.2);
-    B.addBox(matSteel, 0.55, 8.6, 0.55, px, yPlaza + 5.5, pz, sqYaw, true);
-  }
-  const [topX, topZ] = toSq(0, 65.2);
-  B.addBox(matStageDark, 23.2, 0.85, 1.2, topX, yPlaza + 9.6, topZ, sqYaw, false);
-  // Màn hình LED khổ lớn hướng về phía Bắc (nhìn thẳng ra toàn sân Quảng trường & Cột Cờ)
+  const [topX, topZ] = toSq(-1.0, 81.2);
+  B.addBox(matRedCarpet, 21.8, 0.85, 1.4, topX, yPlaza + 8.9, topZ, sqYaw, false);
   const ledTex = makeStageLedTex();
-  const ledMat = new THREE.MeshStandardMaterial({ map: ledTex, roughness: 0.25, emissive: 0xffffff, emissiveMap: ledTex, emissiveIntensity: 0.20 });
-  const [ledX, ledZ] = toSq(0, 64.5);
-  const ledMesh = new THREE.Mesh(new THREE.PlaneGeometry(18.5, 6.8), ledMat);
-  ledMesh.position.set(ledX, yPlaza + 5.4, ledZ);
-  ledMesh.rotation.y = sqYaw + Math.PI; // quay mặt về phía Bắc (-Z)
+  const ledMat = new THREE.MeshStandardMaterial({ map: ledTex, roughness: 0.25, emissive: 0xffffff, emissiveMap: ledTex, emissiveIntensity: 0.18 });
+  const [ledX, ledZ] = toSq(-1.0, 80.5);
+  const ledMesh = new THREE.Mesh(new THREE.PlaneGeometry(17.5, 6.2), ledMat);
+  ledMesh.position.set(ledX, yPlaza + 5.1, ledZ);
+  ledMesh.rotation.y = sqYaw + Math.PI;
   group.add(ledMesh);
   if (RAPIER && world) {
     const rb = world.createRigidBody(
@@ -562,59 +658,41 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
         .setTranslation(stX, yPlaza + 1.0, stZ)
         .setRotation({ x: 0, y: Math.sin(sqYaw * 0.5), z: 0, w: Math.cos(sqYaw * 0.5) })
     );
-    world.createCollider(RAPIER.ColliderDesc.cuboid(12.2, 1.2, 5.5), rb);
+    world.createCollider(RAPIER.ColliderDesc.cuboid(11.2, 1.1, 5.0), rb);
   }
 
-  // 7) GHẾ ĐÁ CÔNG VIÊN, BỒN HOA GIẤY, LAN CAN BỜ KÈ BIỂN & CỘT ĐÈN PHA QUẢNG TRƯỜNG
-  // Hàng ghế đá & bồn hoa dọc mép Đông (nhìn ra biển) và mép Tây quảng trường
-  for (let i = 0; i < 8; i++) {
-    const lz = -80 + i * 21.5;
-    // Bồn hoa giấy + ghế đá phía Đông (nhìn ra vịnh Nha Trang)
-    const [ex, ez] = toSq(17.2, lz);
-    B.addBox(matBenchWood, 0.58, 0.10, 2.2, ex, yPlaza + 0.48, ez, sqYaw, false);
-    B.addBox(matBenchWood, 0.10, 0.45, 2.2, ex - 0.24, yPlaza + 0.72, ez, sqYaw, false);
-    B.addBox(matGraniteDark, 0.52, 0.44, 0.16, ex, yPlaza + 0.22, ez - 0.85, sqYaw, false);
-    B.addBox(matGraniteDark, 0.52, 0.44, 0.16, ex, yPlaza + 0.22, ez + 0.85, sqYaw, false);
-
-    // Bồn hoa tròn xen kẽ giữa các ghế
-    if (i < 7) {
-      const [px, pz] = toSq(17.8, lz + 10.8);
-      B.add(matWhiteStone, new THREE.CylinderGeometry(1.35, 1.48, 0.55, 10), px, yPlaza + 0.27, pz, 0, 0, 0, 1, 1, 1, false);
-      B.add(matLeaf, new THREE.DodecahedronGeometry(0.95, 0), px, yPlaza + 0.92, pz, 0, i, 0, 1.05, 0.85, 1.05, false);
-      B.add(i % 2 === 0 ? matFlowerRed : matFlowerGold, new THREE.DodecahedronGeometry(0.58, 0), px, yPlaza + 1.28, pz, 0, i * 1.7, 0, 1.1, 0.68, 1.1, false);
-    }
-
-    // Ghế đá mép Tây quảng trường (hướng vào sân quảng trường)
-    if (i !== 2) { // chừa chỗ cho cụm chữ I ♥ NHA TRANG
-      const [wx, wz] = toSq(-17.5, lz);
-      B.addBox(matBenchWood, 0.58, 0.10, 2.2, wx, yPlaza + 0.48, wz, sqYaw, false);
-      B.addBox(matBenchWood, 0.10, 0.45, 2.2, wx + 0.24, yPlaza + 0.72, wz, sqYaw, false);
-      B.addBox(matGraniteDark, 0.52, 0.44, 0.16, wx, yPlaza + 0.22, wz - 0.85, sqYaw, false);
-      B.addBox(matGraniteDark, 0.52, 0.44, 0.16, wx, yPlaza + 0.22, wz + 0.85, sqYaw, false);
+  // 6) CÔNG VIÊN ĐÀI PHUN NƯỚC VÒNG TRÒN PHÍA BẮC THÁP TRẦM HƯƠNG (y hệt video @dinhlove79 & @nhadatkhanhhoa!)
+  const [pkX, pkZ] = toTh(-6.5, -49.0);
+  // Lối đi vòng tròn lát gạch đỏ hồng bao quanh bãi cỏ tròn + đài phun nước 3 tầng trắng
+  B.add(matPinkRing, new THREE.CylinderGeometry(13.2, 13.4, 0.08, 32), pkX, yPlaza + 0.04, pkZ, 0, 0, 0, 1, 1, 1, false);
+  B.add(matGrass, new THREE.CylinderGeometry(8.6, 8.8, 0.14, 28), pkX, yPlaza + 0.09, pkZ, 0, 0, 0, 1, 1, 1, false);
+  B.add(matWhiteArch, new THREE.CylinderGeometry(3.4, 3.6, 0.65, 20), pkX, yPlaza + 0.42, pkZ, 0, 0, 0, 1, 1, 1, false);
+  B.add(matWater, new THREE.CylinderGeometry(3.05, 3.05, 0.12, 20), pkX, yPlaza + 0.72, pkZ, 0, 0, 0, 1, 1, 1, false);
+  B.add(matWhiteArch, new THREE.CylinderGeometry(1.7, 0.6, 1.4, 16), pkX, yPlaza + 1.45, pkZ, 0, 0, 0, 1, 1, 1, false);
+  B.add(matWhiteArch, new THREE.CylinderGeometry(0.95, 0.35, 1.1, 14), pkX, yPlaza + 2.55, pkZ, 0, 0, 0, 1, 1, 1, false);
+  // 4 bồn hoa vàng/đỏ nhỏ quanh vòng tròn công viên + cụm cây bóng mát & phi lao rậm rạp ven biển phía Bắc tháp!
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const rad = 14.5 + (i % 3) * 4.5;
+    const [tx, tz] = toTh(-4.5 + Math.cos(a) * rad * 1.15, -49.0 + Math.sin(a) * rad * 0.95);
+    // Tránh đè lên sân tháp & đường Trần Phú
+    if (tx < -26) continue;
+    const sc = 0.9 + (i % 4) * 0.22;
+    B.add(matTrunk, new THREE.CylinderGeometry(0.18, 0.28, 3.6 * sc, 6), tx, yPlaza + 1.8 * sc, tz, 0, 0, 0, 1, 1, 1, false);
+    if (i % 3 === 0) {
+      // Cây phi lao/tùng dáng tháp xanh đậm dọc bờ biển (đúng ảnh @nhadatkhanhhoa)
+      B.add(matLeafPine, new THREE.ConeGeometry(1.8 * sc, 5.2 * sc, 7), tx, yPlaza + 4.4 * sc, tz, 0, i, 0, 1, 1, 1, false);
+    } else {
+      B.add(matLeafDark, new THREE.DodecahedronGeometry(2.8 * sc, 0), tx, yPlaza + 4.2 * sc, tz, 0, i * 0.7, 0, 1.15, 0.82, 1.15, false);
     }
   }
 
-  // Lan can bờ kè đá thấp mép Đông quảng trường (chừa 3 lối bậc thang xuống bãi cát)
-  for (let lz = -92; lz <= 92; lz += 9.5) {
-    if (Math.abs(lz + 45) < 6 || Math.abs(lz - 12) < 6 || Math.abs(lz - 68) < 6) {
-      // Bậc thang đá xuống bãi biển
-      for (let st = 0; st < 3; st++) {
-        const [bx, bz] = toSq(22.6 + st * 0.65, lz);
-        B.addBox(matGraniteLight, 0.65, 0.22, 6.4, bx, yPlaza - 0.10 - st * 0.14, bz, sqYaw, false);
-      }
-      continue;
-    }
-    const [bx, bz] = toSq(22.1, lz);
-    B.addBox(matWhiteStone, 0.45, 0.72, 8.8, bx, yPlaza + 0.36, bz, sqYaw, false);
-    B.addBox(matGraniteDark, 0.54, 0.10, 8.9, bx, yPlaza + 0.74, bz, sqYaw, false);
-  }
-
-  // 6 cột đèn pha cao 14 m kiểu Quảng trường 2/4 + quầng sáng mặt sân ban đêm
+  // 7) 2 CỘT ĐÈN PHA CAO ĐỐI XỨNG NGAY TRƯỚC "WELCOME TO NHA TRANG" + 4 CỘT DỌC QUẢNG TRƯỜNG & ĐÈN ĐÊM
   const poolTex = makeSoftPoolTex();
   const poolMat = new THREE.MeshBasicMaterial({
     map: poolTex,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.50,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     polygonOffset: true,
@@ -623,36 +701,33 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   poolMat.userData.keepBasic = true;
   const plazaNightGroup = new THREE.Group();
   plazaNightGroup.name = 'NT_Square24_NightPools';
-  const mastCoords = [
-    [-19.0, -88], [19.0, -88],
-    [-19.0, -10], [19.0, -10],
-    [-19.0, 74],  [19.0, 74],
+
+  const mastWorldPts = [
+    toTh(-13.8, 39.5), // cột đèn pha trái ngay trước "WELCOME TO NHA TRANG" (đúng ảnh @dinhlove79!)
+    toTh(13.8, 39.5),  // cột đèn pha phải đối xứng
+    toSq(-18.5, -10),
+    toSq(18.5, -10),
+    toSq(-18.5, 65),
+    toSq(18.5, 65),
   ];
-  for (const [mx, mz] of mastCoords) {
-    const [wx, wz] = toSq(mx, mz);
-    B.add(matSteel, new THREE.CylinderGeometry(0.14, 0.26, 13.8, 8), wx, yPlaza + 6.9, wz, 0, 0, 0, 1, 1, 1, false);
-    B.add(matSteel, new THREE.TorusGeometry(0.85, 0.08, 6, 12), wx, yPlaza + 13.7, wz, Math.PI * 0.5, 0, 0, 1, 1, 1, false);
+  for (const [wx, wz] of mastWorldPts) {
+    B.add(matSteel, new THREE.CylinderGeometry(0.13, 0.24, 15.2, 8), wx, yPlaza + 7.6, wz, 0, 0, 0, 1, 1, 1, false);
+    B.add(matSteel, new THREE.TorusGeometry(0.85, 0.08, 6, 12), wx, yPlaza + 15.1, wz, Math.PI * 0.5, 0, 0, 1, 1, 1, false);
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2;
-      B.addBox(matLampHead, 0.48, 0.22, 0.32, wx + Math.cos(a) * 0.85, yPlaza + 13.6, wz + Math.sin(a) * 0.85, a, false);
+      B.addBox(matLampHead, 0.46, 0.20, 0.30, wx + Math.cos(a) * 0.85, yPlaza + 15.0, wz + Math.sin(a) * 0.85, a, false);
     }
     const pm = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), poolMat);
     pm.rotation.x = -Math.PI * 0.5;
     pm.position.set(wx, yPlaza + 0.06, wz);
     plazaNightGroup.add(pm);
   }
-  // Quầng sáng vàng ấm bao quanh chân Tháp Trầm Hương & Đài Cột Cờ ban đêm
   const thPool = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), poolMat);
   thPool.rotation.x = -Math.PI * 0.5;
   thPool.position.set(thX, yPlaza + 0.06, thZ);
   plazaNightGroup.add(thPool);
 
-  const fcPool = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), poolMat);
-  fcPool.rotation.x = -Math.PI * 0.5;
-  fcPool.position.set(fcX, yPlaza + 0.06, fcZ);
-  plazaNightGroup.add(fcPool);
-
-  // 5 chùm tia sáng kiến trúc dịu nhẹ hắt đứng lên 5 cánh Tháp Trầm Hương ban đêm (không dùng PointLight!)
+  // 5 chùm tia sáng kiến trúc dịu nhẹ hắt đứng lên 5 cánh Tháp Trầm Hương ban đêm
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xffd27a,
     transparent: true,
@@ -673,18 +748,16 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   plazaNightGroup.visible = false;
   group.add(plazaNightGroup);
 
-  // 8) DÃY DÙ CHE NẮNG & GHẾ NẰM BÃI BIỂN trên bãi cát phía Đông Quảng trường 2/4
-  const umbMats = [matUmbBlue, matUmbWhite, matUmbRed, matUmbGold];
+  // 8) DÃY DÙ BÃI BIỂN TRẮNG KEM & XANH BIỂN THANH LỊCH (chuẩn clip Flycam Henry Cường & Nhà đất Khánh Hoà!)
   for (let i = 0; i < 16; i++) {
-    const lz = -105 + i * 16.0;
-    const rowOff = (i % 2) * 7.5;
-    const [ux, uz] = toSq(33.5 + rowOff, lz);
+    const lz = -95 + i * 16.5;
+    const rowOff = (i % 2) * 7.0;
+    const [ux, uz] = toSq(33.0 + rowOff, lz);
     const uy = 0.0;
-    B.add(matSteel, new THREE.CylinderGeometry(0.04, 0.04, 2.45, 6), ux, uy + 1.22, uz, 0, 0, 0, 1, 1, 1, false);
-    B.add(umbMats[i % umbMats.length], new THREE.ConeGeometry(1.75, 0.65, 8, 1, true), ux, uy + 2.42, uz, 0, i * 0.5, 0, 1, 1, 1, true);
-    // 2 ghế nằm bãi biển đặt dưới tán dù
-    B.addBox(matUmbWhite, 1.75, 0.24, 0.68, ux + 0.2, uy + 0.26, uz - 0.72, sqYaw, false);
-    B.addBox(matUmbWhite, 1.75, 0.24, 0.68, ux + 0.2, uy + 0.26, uz + 0.72, sqYaw, false);
+    B.add(matSteel, new THREE.CylinderGeometry(0.038, 0.038, 2.4, 6), ux, uy + 1.2, uz, 0, 0, 0, 1, 1, 1, false);
+    B.add(i % 4 === 0 ? matUmbBlue : matUmbCream, new THREE.ConeGeometry(1.75, 0.62, 8, 1, true), ux, uy + 2.38, uz, 0, i * 0.5, 0, 1, 1, 1, true);
+    B.addBox(matUmbCream, 1.75, 0.22, 0.66, ux + 0.2, uy + 0.24, uz - 0.72, sqYaw, false);
+    B.addBox(matUmbCream, 1.75, 0.22, 0.66, ux + 0.2, uy + 0.24, uz + 0.72, sqYaw, false);
   }
 
   const built = B.build(group, 'NT_Square24_Merged');
@@ -692,22 +765,19 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
 
   return {
     group,
-    draws: built.draws + 5,
+    draws: built.draws + 6,
     setNight(isNight) {
       const k = isNight ? 1 : 0;
-      for (const m of glassCoreMats) m.emissiveIntensity = 0.05 + 0.75 * k;
-      for (const m of budWinMats) m.emissiveIntensity = 0.08 + 1.35 * k;
-      for (const m of petalMats) m.emissiveIntensity = 0.16 * k;
+      for (const m of glassCoreMats) m.emissiveIntensity = 0.04 + 0.72 * k;
+      for (const m of budWinMats) m.emissiveIntensity = 0.06 + 1.25 * k;
+      for (const m of petalMats) m.emissiveIntensity = 0.14 * k;
       matLampHead.emissiveIntensity = 2.0 * k;
-      matBeacon.emissiveIntensity = 0.15 + 1.85 * k;
-      plaqueMat.emissiveIntensity = 0.04 + 0.55 * k;
-      ckMat.emissiveIntensity = 0.08 + 0.78 * k;
-      ledMat.emissiveIntensity = 0.22 + 0.85 * k;
+      welcomeMat.emissiveIntensity = 0.06 + 0.85 * k;
+      ledMat.emissiveIntensity = 0.18 + 0.88 * k;
       flagMat.emissiveIntensity = 0.28 * k;
       plazaNightGroup.visible = !!isNight;
     },
     update(timeSec) {
-      // Hoạt ảnh lá cờ Tổ quốc tung bay nhẹ nhàng theo gió biển Nha Trang
       const pos = flagGeo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const bx = flagBaseX[i * 3];

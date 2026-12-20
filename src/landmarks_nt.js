@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq2';
 
 // Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
 const SIGN_STYLES = {
@@ -497,21 +497,28 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       addLocalBoxCollider(RAPIER, world, cx, y0 + 6, cz, rad * 1.6, 12, rad * 1.6, yaw);
 
     } else if (style === 'panorama') {
-      // Panorama Nha Trang: tháp oval/elip trắng 39 tầng (~156,6 m) + hồ bơi vô cực đỉnh tháp
+      // Panorama Nha Trang (chuẩn video @nhadatkhanhhoa): khối đế xám đậm + thân oval lưới bê tông trắng/kính tối + hồ bơi vô cực xanh ngọc + giàn lam trắng cong trên mái!
       const rx = Math.max(16, w * 0.42), rz = Math.max(12, d * 0.44);
-      // Khối đế 4 tầng
-      addM(matWhite, new THREE.CylinderGeometry(rx * 1.06, rx * 1.08, 16, 24), 0, y0 + 8, 0, 0, 0, 0, 1, 1, rz / rx);
-      // Lõi kính xanh cong + dải ban công trắng ngang mỗi ~12 m
-      addM(matGlassBlue, new THREE.CylinderGeometry(rx * 0.92, rx * 0.96, h - 22, 24), 0, y0 + 16 + (h - 22) * 0.5, 0, 0, 0, 0, 1, 1, rz / rx, false);
-      for (let fy = 20; fy < h - 8; fy += 9.5) {
-        addM(matWhite, new THREE.CylinderGeometry(rx * 0.99, rx * 0.99, 1.5, 24), 0, y0 + fy, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      // Khối đế 4 tầng màu xám than hiện đại
+      addM(matSlate, new THREE.CylinderGeometry(rx * 1.06, rx * 1.08, 16, 24), 0, y0 + 8, 0, 0, 0, 0, 1, 1, rz / rx);
+      // Lõi oval lưới trắng + ô kính tối (đúng mặt đứng thật trong clip!)
+      addM(matMtGrid, new THREE.CylinderGeometry(rx * 0.94, rx * 0.97, h - 20, 24), 0, y0 + 16 + (h - 20) * 0.5, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      // Vành sân thượng & hồ bơi vô cực xanh ngọc (turquoise)
+      addM(matWhite, new THREE.CylinderGeometry(rx * 1.03, rx * 0.96, 4.2, 24), 0, y0 + h - 2.1, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      addM(matGlowCyan, new THREE.CylinderGeometry(rx * 0.82, rx * 0.82, 0.6, 20), 0, y0 + h + 0.15, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      // Giàn lam trắng cong (open pergola ribs) đặc trưng trên đỉnh mái Panorama
+      addM(matWhite, new THREE.TorusGeometry(rx * 0.98, 0.55, 6, 24), 0, y0 + h + 4.8, 0, Math.PI * 0.5, 0, 0, 1, rz / rx, 1, false);
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        addBox(matWhite, 0.75, 5.2, 0.75, Math.cos(a) * rx * 0.98, y0 + h + 2.3, Math.sin(a) * rz * 0.98, 0, false);
       }
-      // Vành đỉnh hồ bơi vô cực phát sáng xanh dương–tím (đúng video flycam đêm)
-      addM(matWhite, new THREE.CylinderGeometry(rx * 1.05, rx * 0.95, 6.5, 24), 0, y0 + h - 3.2, 0, 0, 0, 0, 1, 1, rz / rx, false);
-      addM(matGlowCyan, new THREE.CylinderGeometry(rx * 1.06, rx * 1.06, 1.3, 24), 0, y0 + h - 0.8, 0, 0, 0, 0, 1, 1, rz / rx, false);
-      addM(matGlowViolet, new THREE.CylinderGeometry(rx * 1.07, rx * 1.07, 1.1, 24), 0, y0 + h - 5.4, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      // 2 tum kỹ thuật/thang máy trắng nhô trên mái (giống hệt ảnh @nhadatkhanhhoa)
+      addBox(matWhite, 9.5, 6.5, 8.0, -rx * 0.25, y0 + h + 3.2, -rz * 0.15, 0, false);
+      addBox(matWhite, 7.5, 5.2, 6.5, rx * 0.22, y0 + h + 2.6, rz * 0.10, 0, false);
+      addM(matGlowCyan, new THREE.CylinderGeometry(rx * 1.05, rx * 1.05, 0.9, 24), 0, y0 + h - 0.6, 0, 0, 0, 0, 1, 1, rz / rx, false);
+      addM(matGlowViolet, new THREE.CylinderGeometry(rx * 1.05, rx * 1.05, 0.9, 24), 0, y0 + h - 4.0, 0, 0, 0, 0, 1, 1, rz / rx, false);
       addSign('lm_pano', rx + 0.5, y0 + 10.5, 0, Math.PI * 0.5, 13.5, 3.0, false);
-      addSign('lm_pano', 0, y0 + h - 3.2, rz + 0.8, 0, 18, 4.2, false);
+      addSign('lm_pano', 0, y0 + h - 2.2, rz + 0.8, 0, 18, 4.2, false);
       addLocalBoxCollider(RAPIER, world, cx, y0 + 20, cz, rx * 1.9, 40, rz * 1.9, yaw);
 
     } else if (style === 'muongthanh') {

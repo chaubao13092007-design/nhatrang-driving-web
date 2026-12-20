@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq2';
 
 // Đời sống đường phố Nha Trang (tối ưu 60 FPS: toàn bộ dùng InstancedMesh + 1 LineSegments duy nhất):
 // 1. Xe máy đỗ vỉa hè (Honda Wave/Vision/SH) xếp hàng trước các cửa hàng, quán ăn, khách sạn thật từ OSM.

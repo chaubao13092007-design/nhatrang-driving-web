@@ -12,12 +12,12 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq1';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq2';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220sq1';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220sq1';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261220sq1';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220sq1';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220sq2';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220sq2';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261220sq2';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220sq2';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
