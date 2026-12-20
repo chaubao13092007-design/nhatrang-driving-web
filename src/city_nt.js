@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
 const V = '20261220fix2';
+const V_JSON = '20261220signs';
 const UV_SCALE = 0.12;
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
@@ -99,9 +100,12 @@ function makePropKit() {
   bsPostL.dispose(); bsPostR.dispose(); bsBench.dispose();
   const bsRoof = new THREE.BoxGeometry(3.8, 0.12, 1.45);
   bsRoof.translate(0, 2.48, -0.05);
+  // Cột biển tên đường (ống thép mạ kẽm Ø52–68 mm cao 3,35 m đặt trên vỉa hè y = 0,15 m)
+  const signPole = new THREE.CylinderGeometry(0.026, 0.034, 3.35, 6);
+  signPole.translate(0, 1.675, 0);
   return {
     palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead,
-    sigPole, sigBox, sigLensR, sigLensY, sigLensG, bsFrame, bsRoof,
+    sigPole, sigBox, sigLensR, sigLensY, sigLensG, bsFrame, bsRoof, signPole,
     palmTrunkMat: new THREE.MeshStandardMaterial({ color: 0x7a593f, roughness: 0.9 }),
     palmFrondMat: new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.72 }),
     treeTrunkMat: new THREE.MeshStandardMaterial({ color: 0x5d4636, roughness: 0.92 }),
@@ -114,7 +118,135 @@ function makePropKit() {
     sigLensYMat: new THREE.MeshStandardMaterial({ color: 0x3b2f06, emissive: 0xf59e0b, emissiveIntensity: 0.15, roughness: 0.3 }),
     sigLensGMat: new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.8, roughness: 0.3 }),
     bsRoofMat: new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.25 }),
+    signPlateMat: null,
   };
+}
+
+// Tạo một ảnh atlas duy nhất cho toàn bộ biển tên đường chuẩn Việt Nam (nền xanh dương #0b4da2, viền trắng bo góc, chữ in hoa đậm)
+function makeStreetSignAtlas(signs) {
+  const names = [];
+  const uvMap = new Map();
+  for (const s of signs) {
+    for (const nm of (s.length >= 6 ? [s[3], s[5]] : [s[3]])) {
+      if (nm && !uvMap.has(nm)) { uvMap.set(nm, null); names.push(nm); }
+    }
+  }
+  if (!names.length) return null;
+  const COLS = 4, SLOT_W = 512, SLOT_H = 128;
+  const ROWS = Math.max(1, Math.ceil(names.length / COLS));
+  const W = COLS * SLOT_W, H = ROWS * SLOT_H;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#0b4da2';
+  ctx.fillRect(0, 0, W, H);
+  const rr = (x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  };
+  const padU = 1.5 / W, padV = 1.5 / H;
+  names.forEach((nm, idx) => {
+    const c = idx % COLS, r = Math.floor(idx / COLS);
+    const x0 = c * SLOT_W, y0 = r * SLOT_H;
+    // viền ngoài thép/trắng mảnh + nền xanh + khung trắng bo góc kiểu QCVN 41:2019/BGTVT
+    ctx.fillStyle = '#0b4da2';
+    ctx.fillRect(x0, y0, SLOT_W, SLOT_H);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 6;
+    rr(x0 + 10, y0 + 10, SLOT_W - 20, SLOT_H - 20, 12);
+    ctx.stroke();
+    const label = nm.toLocaleUpperCase('vi-VN');
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 58px "Roboto Condensed", "Arial Narrow", "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width;
+    ctx.save();
+    ctx.translate(x0 + SLOT_W * 0.5, y0 + SLOT_H * 0.5 + 3);
+    ctx.scale(Math.min(1, 444 / Math.max(1, tw)), 1);
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+    // Toạ độ UV (flipY=true mặc định của Three.js: v=1 là đỉnh ảnh)
+    uvMap.set(nm, {
+      u0: c / COLS + padU,
+      u1: (c + 1) / COLS - padU,
+      v1: 1 - r / ROWS - padV,
+      v0: 1 - (r + 1) / ROWS + padV,
+      bu: (x0 + 4) / W,
+      bv: 1 - (y0 + 4) / H,
+    });
+  });
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.36,
+    metalness: 0.08,
+    emissive: 0xffffff,
+    emissiveMap: tex,
+    emissiveIntensity: 0,
+  });
+  return { mat, uvMap };
+}
+
+// Dựng biển tên đường theo ô 500 m: 1 InstancedMesh cho cột thép + 1 lưới gộp (1 lệnh vẽ) cho toàn bộ bảng 2 mặt không ngược chữ
+function buildStreetSigns(kit, uvMap, parent, list) {
+  if (!list.length || !kit.signPlateMat) return;
+  const poles = new THREE.InstancedMesh(kit.signPole, kit.steel, list.length);
+  poles.castShadow = true;
+  const d = new THREE.Object3D();
+  const pos = [], nor = [], uv = [], idx = [];
+  const pushQuad = (px, py, pz, cy, sy, p0, p1, p2, p3, nx, ny, nz, uvs) => {
+    const base = pos.length / 3;
+    const wnx = nx * cy + nz * sy, wnz = -nx * sy + nz * cy;
+    for (const [lx, ly, lz] of [p0, p1, p2, p3]) {
+      pos.push(px + lx * cy + lz * sy, py + ly, pz - lx * sy + lz * cy);
+      nor.push(wnx, ny, wnz);
+    }
+    for (let k = 0; k < 4; k++) uv.push(uvs[k * 2], uvs[k * 2 + 1]);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  const addPlate = (px, py, pz, yaw, w, h, rect) => {
+    if (!rect) return;
+    const hw = w * 0.5, hh = h * 0.5, hz = 0.032; // > bán kính cột 0,026 m để cột không xuyên qua mặt chữ
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const { u0, u1, v0, v1, bu, bv } = rect;
+    // Mặt trước (+Z) và mặt sau (-Z): đều đọc trái → phải, không bị lật ngược chữ
+    pushQuad(px, py, pz, cy, sy, [-hw, -hh, hz], [hw, -hh, hz], [hw, hh, hz], [-hw, hh, hz], 0, 0, 1, [u0, v0, u1, v0, u1, v1, u0, v1]);
+    pushQuad(px, py, pz, cy, sy, [hw, -hh, -hz], [-hw, -hh, -hz], [-hw, hh, -hz], [hw, hh, -hz], 0, 0, -1, [u0, v0, u1, v0, u1, v1, u0, v1]);
+    // 4 cạnh mép mỏng lấy màu xanh nền
+    const bUv = [bu, bv, bu, bv, bu, bv, bu, bv];
+    pushQuad(px, py, pz, cy, sy, [-hw, hh, hz], [hw, hh, hz], [hw, hh, -hz], [-hw, hh, -hz], 0, 1, 0, bUv);
+    pushQuad(px, py, pz, cy, sy, [-hw, -hh, -hz], [hw, -hh, -hz], [hw, -hh, hz], [-hw, -hh, hz], 0, -1, 0, bUv);
+    pushQuad(px, py, pz, cy, sy, [hw, -hh, hz], [hw, -hh, -hz], [hw, hh, -hz], [hw, hh, hz], 1, 0, 0, bUv);
+    pushQuad(px, py, pz, cy, sy, [-hw, -hh, -hz], [-hw, -hh, hz], [-hw, hh, hz], [-hw, hh, -hz], -1, 0, 0, bUv);
+  };
+  list.forEach((s, i) => {
+    const [x, z] = s;
+    d.position.set(x, 0.15, z);
+    d.rotation.set(0, 0, 0);
+    d.updateMatrix();
+    poles.setMatrixAt(i, d.matrix);
+    if (s.length >= 6) {
+      addPlate(x, 0.15 + 3.06, z, s[2], 1.24, 0.31, uvMap.get(s[3]));
+      addPlate(x, 0.15 + 2.68, z, s[4], 1.24, 0.31, uvMap.get(s[5]));
+    } else {
+      addPlate(x, 0.15 + 2.95, z, s[2], 1.60, 0.40, uvMap.get(s[3]));
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  const plates = new THREE.Mesh(geo, kit.signPlateMat);
+  plates.name = 'NT_StreetSigns';
+  plates.castShadow = true;
+  parent.add(poles, plates);
 }
 
 // Cọ dừa: thân cong nhẹ + 8 tàu lá (giữ kiểu dừa instanced của bản cũ). i0 = số thứ tự toàn cục (giữ góc xoay như cũ)
@@ -475,7 +607,7 @@ const POST_CELL = 125, PHYS_POST_IN = 220, PHYS_POST_OUT = 320;
 const DRAW_HYST = 150, PROP_HYST = 80; // vùng đệm chống nhấp nháy khi chạy qua ranh giới
 
 export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphaltMat, sunDir, waterMaterials, onProgress = () => {} }) {
-  const res = await fetch(`./assets/data/nt_city.json?v=${V}`);
+  const res = await fetch(`./assets/data/nt_city.json?v=${V_JSON}`);
   const data = await res.json();
   const group = new THREE.Group();
   group.name = 'NT_City_OSM';
@@ -611,13 +743,16 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
   water.updateMatrixWorld(true);
   for (const o of farLand) if (addTrimeshCollider(RAPIER, world, o.geometry, o.matrixWorld)) stats.colliders++; // vĩnh viễn (1 lưới)
 
-  // Cây, đèn, đèn tín hiệu theo ô (instanced: vài lệnh vẽ mỗi ô)
+  // Cây, đèn, đèn tín hiệu, biển tên đường theo ô (instanced: vài lệnh vẽ mỗi ô)
   const kit = makePropKit();
+  const streetSigns = data.street_signs || [];
+  const signAtlas = makeStreetSignAtlas(streetSigns);
+  if (signAtlas) kit.signPlateMat = signAtlas.mat;
   const perTile = new Map();
   const bucket = (x, z) => {
     const f = tileOf(x, z);
     let b = perTile.get(f);
-    if (!b) perTile.set(f, (b = { palms: [], trees: [], park: [], lamps: [], signals: [], busStops: [] }));
+    if (!b) perTile.set(f, (b = { palms: [], trees: [], park: [], lamps: [], signals: [], busStops: [], signs: [] }));
     return b;
   };
   data.palms.forEach(([x, z, s], i) => bucket(x, z).palms.push([x, z, s, i]));
@@ -626,6 +761,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
   data.lamps.forEach((l) => bucket(l[0], l[1]).lamps.push(l));
   data.signals.forEach((s) => { const p = signalPos(s); bucket(p[0], p[1]).signals.push(p); });
   (data.bus_stops || []).forEach((bs) => bucket(bs[0], bs[1]).busStops.push(bs));
+  streetSigns.forEach((sg) => bucket(sg[0], sg[1]).signs.push(sg));
   for (const [file, b] of perTile) {
     const t = getTile(file);
     const g = new THREE.Group();
@@ -637,6 +773,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
     buildLamps(kit, g, b.lamps);
     buildSignals(kit, g, b.signals);
     buildBusStops(kit, g, b.busStops);
+    if (signAtlas && b.signs.length) buildStreetSigns(kit, signAtlas.uvMap, g, b.signs);
     props.add(g);
     t.props = g;
   }
@@ -654,6 +791,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
   data.lamps.forEach(([x, z, , y]) => { if (y === undefined || y < 1.0) addPost(x, z, 0.1, 6); });
   data.signals.forEach((s) => { const [x, z] = signalPos(s); addPost(x, z, 0.11, 5.2); });
   (data.bus_stops || []).forEach(([x, z]) => addPost(x, z, 0.25, 2.2));
+  streetSigns.forEach(([x, z]) => addPost(x, z, 0.06, 3.0));
 
   // Thành phố đứng yên: tính ma trận một lần rồi khỏi duyệt lại mỗi khung hình
   group.updateMatrixWorld(true);
@@ -806,6 +944,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
     nearestRoad,
     setNight(isNight) {
       kit.lampHeadMat.emissiveIntensity = isNight ? 2.2 : 0;
+      if (kit.signPlateMat) kit.signPlateMat.emissiveIntensity = isNight ? 0.18 : 0;
     },
     // [HIỆU NĂNG] gọi mỗi khung hình: ẩn/hiện ô theo camera, nạp/gỡ va chạm theo xe
     update(camPos, carPos) {
