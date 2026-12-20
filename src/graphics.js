@@ -1,0 +1,211 @@
+// =====================================================================================
+// [HIỆU NĂNG] CHẾ ĐỘ ĐỒ HOẠ (Thấp / Vừa / Cao) + BẢNG HIỆU NĂNG (F3)
+// -------------------------------------------------------------------------------------
+// Chế độ đồ hoạ chỉ đổi những thứ ở XA hoặc phụ (bán kính vẽ phố chi tiết, bán kính vẽ cây/đèn, tầm nhìn và độ phân
+// giải gương, độ nét bóng đổ, tỉ lệ điểm ảnh). Vật lý, cảm giác lái và va chạm giống hệt nhau ở mọi chế độ.
+// Lựa chọn được nhớ trong trình duyệt (localStorage). "Tự hạ khi giật": FPS trung bình < 45 trong 5 giây thì tự hạ
+// một bậc (không tự nâng lại, không lưu lại lần tự hạ).
+// =====================================================================================
+
+export const GFX_PRESETS = {
+  Thap: {
+    label: 'Thấp', drawRadius: 600, propRadius: 300, parkTrees: false,
+    mirrorFar: 150, mirrorBudget: 2, mirrorScale: 0.7, mirrorSamples: 0, shadowSize: 1024, pixelRatioMax: 1, realGlass: false,
+  },
+  Vua: {
+    label: 'Vừa', drawRadius: 1000, propRadius: 500, parkTrees: true,
+    mirrorFar: 220, mirrorBudget: 2, mirrorScale: 1, mirrorSamples: 4, shadowSize: 2048, pixelRatioMax: 1.5, realGlass: false,
+  },
+  Cao: {
+    label: 'Cao', drawRadius: 1600, propRadius: 800, parkTrees: true,
+    mirrorFar: 400, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 4, shadowSize: 2048, pixelRatioMax: 2, realGlass: true,
+  },
+};
+const ORDER = ['Thap', 'Vua', 'Cao'];
+const LS_KEY = 'vios.gfx';
+const LS_AUTO = 'vios.gfxAuto';
+
+export class GraphicsQuality {
+  constructor({ renderer, map, mirrors, onChange = () => {} }) {
+    this.renderer = renderer;
+    this.map = map;
+    this.mirrors = mirrors;
+    this.onChange = onChange;
+    this.name = 'Vua';
+    // Kính cửa xe: vật liệu "transmission" của mô hình bắt three.js vẽ lại TOÀN BỘ vật đục của cảnh thêm một lượt
+    // (độ phân giải đầy đủ, khử răng cưa 4×, kèm chuỗi mipmap) mỗi khung hình — gần gấp đôi chi phí cảnh chính.
+    // Chế độ Vừa/Thấp dùng kính trong suốt thường chỉnh cho cùng độ sáng/màu nhìn qua kính (đo: lệch ≤ 2/255 nhìn từ
+    // ghế lái, ≤ 5/255 nhìn từ ngoài); chế độ Cao giữ nguyên kính gốc.
+    this.glassMesh = mirrors.windowMesh || null;
+    this.glassReal = this.glassMesh ? this.glassMesh.material : null;
+    this.glassLite = null;
+    if (this.glassReal && this.glassReal.transmission > 0) {
+      const m = this.glassReal.clone();
+      m.transmission = 0;
+      m.opacity = 0.2;
+      m.color.set(0x8fa3ad);
+      m.depthWrite = false;
+      m.name = (this.glassReal.name || 'glass') + '_lite';
+      this.glassLite = m;
+    }
+    this.auto = true;
+    let saved = null;
+    try {
+      saved = globalThis.localStorage?.getItem(LS_KEY);
+      if (globalThis.localStorage?.getItem(LS_AUTO) === '0') this.auto = false;
+    } catch (_) { /* trình duyệt chặn bộ nhớ: dùng mặc định */ }
+    this._win = 0; // thời gian đã gom (s)
+    this._frames = 0;
+    this._cool = 0; // chờ sau khi đổi chế độ rồi mới xét tiếp
+    this.set(GFX_PRESETS[saved] ? saved : 'Vua', { persist: false });
+  }
+
+  get preset() { return GFX_PRESETS[this.name]; }
+  get label() { return this.preset.label; }
+
+  set(name, { persist = true, reason = null } = {}) {
+    const P = GFX_PRESETS[name];
+    if (!P) return;
+    this.name = name;
+    const dpr = globalThis.devicePixelRatio || 1;
+    this.renderer.setPixelRatio(Math.min(dpr, P.pixelRatioMax));
+    this.map.setQuality(P);
+    this.mirrors.setQuality({ far: P.mirrorFar, maxBudget: P.mirrorBudget, rtScale: P.mirrorScale, samples: P.mirrorSamples });
+    if (this.glassMesh && this.glassLite) this.glassMesh.material = P.realGlass ? this.glassReal : this.glassLite;
+    if (persist) {
+      try { globalThis.localStorage?.setItem(LS_KEY, name); } catch (_) { /* bỏ qua */ }
+    }
+    this._win = 0; this._frames = 0; this._cool = 3;
+    this.onChange(name, reason);
+  }
+
+  setAuto(on) {
+    this.auto = !!on;
+    try { globalThis.localStorage?.setItem(LS_AUTO, this.auto ? '1' : '0'); } catch (_) { /* bỏ qua */ }
+    this._win = 0; this._frames = 0;
+  }
+
+  // Gọi mỗi khung hình. Bỏ qua khi tạm dừng/ẩn tab, và khi FPS < 10 (đang nạp, máy không có card đồ hoạ...).
+  update(frameDt, paused = false) {
+    if (!this.auto || paused || (typeof document !== 'undefined' && document.hidden)) { this._win = 0; this._frames = 0; return; }
+    if (this._cool > 0) { this._cool -= frameDt; return; }
+    this._win += frameDt;
+    this._frames++;
+    if (this._win < 5) return;
+    const fps = this._frames / this._win;
+    this._win = 0; this._frames = 0;
+    if (fps >= 45 || fps < 10) return;
+    const i = ORDER.indexOf(this.name);
+    if (i <= 0) return;
+    this.set(ORDER[i - 1], { persist: false, reason: `FPS trung bình ${Math.round(fps)}` });
+    this._cool = 8;
+  }
+}
+
+// Bảng hiệu năng: FPS, ms khung hình, ms vật lý, ms vẽ (phần JavaScript), lệnh vẽ và tam giác của từng lượt vẽ.
+export class PerfPanel {
+  constructor({ renderer, mirrors, map, gfx, world }) {
+    this.renderer = renderer;
+    this.mirrors = mirrors;
+    this.map = map;
+    this.gfx = gfx;
+    this.world = world;
+    this.visible = false;
+    this.el = null;
+    this.hooked = false;
+    this.acc = this._blank();
+    this.t = 0;
+    this.pass = {};
+  }
+
+  _blank() {
+    return { n: 0, frame: 0, frameMax: 0, phys: 0, steps: 0, draw: 0, passes: {} };
+  }
+
+  // Bọc renderer.render và lượt vẽ bóng để đếm lệnh vẽ/tam giác theo từng lượt (chỉ khi bảng được mở lần đầu)
+  _hook() {
+    if (this.hooked) return;
+    this.hooked = true;
+    const R = this.renderer, self = this;
+    const orig = R.render.bind(R);
+    let sc = 0, st = 0;
+    R.render = function (scene, cam) {
+      sc = 0; st = 0;
+      orig(scene, cam);
+      if (!self.visible) return;
+      const tgt = R.getRenderTarget();
+      let label = 'chính';
+      if (tgt) { const m = self.mirrors.mirrors.find((mm) => mm.rt === tgt); if (m) label = 'gương ' + ({ left: 'trái', right: 'phải', center: 'giữa' }[m.name] || m.name); } // [GHÉP] các lượt hậu kỳ (postfx: cảnh vào RT, GTAO, bloom) gộp vào "chính"
+      const p = self.acc.passes[label] || (self.acc.passes[label] = { n: 0, calls: 0, tris: 0, sCalls: 0, sTris: 0 });
+      p.n++;
+      p.calls += R.info.render.calls - sc;
+      p.tris += R.info.render.triangles - st;
+      p.sCalls += sc;
+      p.sTris += st;
+    };
+    const sm = R.shadowMap, origSM = sm.render.bind(sm);
+    sm.render = function (lights, scene, camera) {
+      const c0 = R.info.render.calls, t0 = R.info.render.triangles;
+      origSM(lights, scene, camera);
+      sc = R.info.render.calls - c0;
+      st = R.info.render.triangles - t0;
+    };
+  }
+
+  _ensureEl() {
+    if (this.el || typeof document === 'undefined') return;
+    const el = document.createElement('pre');
+    el.id = 'perf-panel';
+    el.style.cssText = 'position:fixed;left:8px;top:64px;z-index:40;margin:0;padding:6px 9px;font:11px/1.45 Consolas,monospace;' +
+      'color:#e2e8f0;background:rgba(2,6,23,0.78);border:1px solid rgba(56,189,248,0.4);border-radius:6px;pointer-events:none;white-space:pre;';
+    document.body.appendChild(el);
+    this.el = el;
+  }
+
+  toggle() {
+    this.visible = !this.visible;
+    this._hook();
+    this._ensureEl();
+    if (this.el) this.el.style.display = this.visible ? '' : 'none';
+    this.acc = this._blank();
+    this.t = 0;
+    return this.visible;
+  }
+
+  // frameDt (s); physMs/drawMs: thời gian JavaScript của vật lý và của phần vẽ (gương + cảnh chính) trong khung này
+  frame(frameDt, physMs, steps, drawMs) {
+    if (!this.visible) return;
+    const a = this.acc;
+    a.n++;
+    a.frame += frameDt * 1000;
+    a.frameMax = Math.max(a.frameMax, frameDt * 1000);
+    a.phys += physMs;
+    a.steps += steps;
+    a.draw += drawMs;
+    this.t += frameDt;
+    if (this.t < 0.5) return;
+    const n = a.n;
+    const k = (v) => (v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(Math.round(v)));
+    const P = a.passes;
+    const per = (p) => p ? { calls: p.calls / p.n, tris: p.tris / p.n, sCalls: p.sCalls / p.n, sTris: p.sTris / p.n, rate: p.n / n } : null;
+    // [GHÉP] cảnh chính giờ gồm nhiều lượt (hậu kỳ) mỗi khung → tính trung bình theo KHUNG, không theo lượt
+    const main = P['chính'] ? { calls: P['chính'].calls / n, tris: P['chính'].tris / n, sCalls: P['chính'].sCalls / n, sTris: P['chính'].sTris / n, rate: 1 } : null;
+    const mir = ['gương trái', 'gương giữa', 'gương phải'].map((l) => [l, per(P[l])]).filter(([, p]) => p);
+    const st = this.map.city && this.map.city.streamStats ? this.map.city.streamStats() : null;
+    const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : '—';
+    const lines = [
+      `FPS ${(1000 * n / a.frame).toFixed(0)}  •  khung ${(a.frame / n).toFixed(1)} ms (chậm nhất ${a.frameMax.toFixed(1)})`,
+      `Vật lý ${(a.phys / n).toFixed(2)} ms/khung (${(a.steps / n).toFixed(1)} bước)  •  Vẽ (JS) ${(a.draw / n).toFixed(2)} ms`,
+      main ? `Cảnh chính: ${k(main.calls)} lệnh vẽ, ${k(main.tris)} tam giác` : 'Cảnh chính: —',
+      main ? `Bóng đổ:    ${k(main.sCalls)} lệnh vẽ, ${k(main.sTris)} tam giác` : '',
+      ...mir.map(([l, p]) => `${l.padEnd(11)} ${k(p.calls)} lệnh vẽ, ${k(p.tris)} tam giác (${Math.round(p.rate * 100)}% số khung)`),
+      `Đồ hoạ: ${this.gfx.label}${this.gfx.auto ? ' (tự hạ: bật)' : ''}  •  tỉ lệ điểm ảnh ${this.renderer.getPixelRatio().toFixed(2)}`,
+      st ? `Ô phố chi tiết ${st.near}/${st.tiles}  •  ô có cây/đèn ${st.propsOn}  •  nạp ô lâu nhất ${Math.max(st.colBuildMaxMs, st.genBuildMaxMs)} ms` : '',
+      `Va chạm ${this.world.colliders.len()}${st ? ` (ô ${st.colTiles}, trụ ${st.posts})` : ''}  •  bộ nhớ JS ${mem}`,
+      'F3: ẩn bảng',
+    ].filter(Boolean);
+    if (this.el) this.el.textContent = lines.join('\n');
+    this.acc = this._blank();
+    this.t = 0;
+  }
+}

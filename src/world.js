@@ -12,7 +12,7 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity } from './city_nt.js?v=20261220city';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220perf';
 import { SkyLayers } from './sky_clouds.js';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -496,7 +496,8 @@ export class OpenWorldMap {
     this.vistaGroup.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     const vistaMesh = new THREE.Mesh(merged, vistaMat);
     vistaMesh.name = 'NT_Vista';
-    vistaMesh.receiveShadow = true;
+    vistaMesh.receiveShadow = false; // [HIỆU NĂNG] núi xa luôn ngoài vùng bóng ±42 m quanh xe: khỏi tra bản đồ bóng từng điểm ảnh
+    vistaMesh.layers.set(LAYER_MAIN_ONLY); // [HIỆU NĂNG] núi xa 26 km: không vẽ lại trong 3 gương (gương chỉ nhìn ~220 m)
     this.vistaGroup = new THREE.Group();
     this.vistaGroup.name = 'NT_VistaGroup';
     this.vistaGroup.add(vistaMesh);
@@ -737,6 +738,25 @@ export class OpenWorldMap {
     northGroup.add(hnBanner);
   }
 
+  // [HIỆU NĂNG] Nạp sẵn va chạm + lưới gần quanh điểm (x, z) trước khi đặt xe tới đó (dịch chuyển, cứu xe)
+  prepareAt(x, z) {
+    if (this.city) this.city.prepareAt(x, z);
+  }
+
+  // [HIỆU NĂNG] Nạp/gỡ va chạm theo vị trí (bộ thử tự động gọi mỗi bước vật lý)
+  streamPhysics(pos, budget = 1) {
+    if (this.city) this.city.streamPhysics(pos, budget);
+  }
+
+  // [HIỆU NĂNG] Chế độ đồ họa: bán kính vẽ phố/cây và độ phân giải bóng đổ
+  setQuality(q) {
+    if (this.city) this.city.setQuality({ drawRadius: q.drawRadius, propRadius: q.propRadius, parkTrees: q.parkTrees });
+    if (q.shadowSize && this.sun.shadow.mapSize.x !== q.shadowSize) {
+      this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
+  }
+
   update(timeSec, carPos, camera = null) {
     this.waterMaterials.forEach((wm) => {
       wm.uniforms.uTime.value = timeSec;
@@ -769,6 +789,8 @@ export class OpenWorldMap {
 
     // [MỚI khuôn thành phố] Ở Nha Trang thì ẩn nhóm 3 bản đồ đã dời (cách ≥ 10 km) và ngược lại — đỡ lệnh vẽ thừa
     const inNhaTrang = carPos.x > NT_WEST_LIMIT;
+    // [HIỆU NĂNG] chỉ vẽ chi tiết các ô phố quanh camera, xa hơn dùng lưới rút gọn; va chạm chỉ nạp quanh xe
+    if (this.city) this.city.update(inNhaTrang && camera ? camera.position : null, carPos);
     if (this.ntGroup) this.ntGroup.visible = inNhaTrang;
     if (this.otherRegion) this.otherRegion.visible = !inNhaTrang;
     if (this._osmAttrib === undefined) this._osmAttrib = typeof document !== 'undefined' ? document.getElementById('osm-attrib') : null;

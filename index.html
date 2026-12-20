@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mô Phỏng Lái Xe Toyota Vios 1.5E MT — Nha Trang • Đà Lạt • Hà Nội (Web 3D)</title>
-  <link rel="stylesheet" href="./styles.css?v=20261220city" />
+  <link rel="stylesheet" href="./styles.css?v=20261220perf" />
   <script type="importmap">
   {
     "imports": {
@@ -56,11 +56,12 @@
         <option value="sunset">🌇 Hoàng hôn (17:40)</option>
         <option value="night">🌙 Đêm phố đèn (20:30)</option>
       </select>
-      <select id="quality-select" title="Chất lượng ánh sáng & đổ bóng">
-        <option value="ultra" selected>✨ RT Ultra (GTAO)</option>
-        <option value="high">🌟 Cao (Bloom)</option>
-        <option value="low">⚡ Nhanh</option>
+      <select id="gfx-select" title="Chế độ đồ hoạ: Thấp / Vừa / Cao (máy nhớ lựa chọn). Chỉ đổi phần ở xa, gương, bóng đổ, độ nét — không đổi vật lý">
+        <option value="Thap">🖥️ Đồ hoạ: Thấp</option>
+        <option value="Vua" selected>🖥️ Đồ hoạ: Vừa</option>
+        <option value="Cao">🖥️ Đồ hoạ: Cao</option>
       </select>
+      <button id="btn-gfx-auto" class="ctrl-btn active" title="FPS trung bình dưới 45 trong 5 giây thì tự hạ đồ hoạ một bậc">⚡ Tự hạ khi giật: BẬT</button>
       <button id="btn-cam" class="ctrl-btn">🎥 Góc nhìn: Khoang lái (V)</button>
       <button id="btn-trans" class="ctrl-btn active">⚙️ Số sàn 5MT (M)</button>
       <button id="btn-autoclutch" class="ctrl-btn">🦶 Hỗ trợ côn: TẮT (U)</button>
@@ -103,6 +104,7 @@
       <li><kbd>Z/C</kbd> Xi-nhan trái/phải (tự tắt khi trả lái) • <kbd>H</kbd> Khẩn cấp • <kbd>L</kbd> Đèn • <kbd>J</kbd> Pha ↔ cốt • <kbd>Giữ F</kbd> Nháy pha • <kbd>G</kbd> Còi</li>
       <li><kbd>, / .</kbd> Nhìn hai bên (xem gương cửa) • Giữ <kbd>chuột phải</kbd> kéo để quay đầu • <kbd>[ / ]</kbd> Góc nhìn rộng/hẹp • <kbd>1–4</kbd> Dịch chuyển</li>
       <li><kbd>N</kbd> Hiện/ẩn bảng đồng hồ phụ (khi ngồi trong xe, đồng hồ thật nằm trên táp-lô) • <kbd>/</kbd> Mở/đóng bảng này</li>
+      <li><kbd>F3</kbd> Bảng hiệu năng (FPS, ms khung hình, ms vật lý, ms vẽ, lệnh vẽ & tam giác từng lượt vẽ, chế độ đồ hoạ) • Ô <b>Đồ hoạ Thấp/Vừa/Cao</b> ở thanh trên (máy nhớ lựa chọn; nút <b>Tự hạ khi giật</b>: FPS dưới 45 trong 5 giây thì tự hạ một bậc)</li>
     </ul>
   </aside>
 
@@ -172,6 +174,6 @@
 
   <!-- [MỚI khuôn thành phố] Ghi công dữ liệu OSM (giấy phép ODbL) — nhỏ, góc dưới phải, chỉ hiện ở bản đồ Nha Trang -->
   <div id="osm-attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
-  <script type="module" src="./src/main.js?v=20261220city"></script>
+  <script type="module" src="./src/main.js?v=20261220merge"></script>
 </body>
 </html>

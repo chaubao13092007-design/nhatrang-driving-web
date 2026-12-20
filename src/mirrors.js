@@ -143,6 +143,12 @@ export class RealMirrorSystem {
     this._lastT = 0;
     this._avgDt = 1 / 60;
     this.eyeModel = opts.eyeModel ? opts.eyeModel.clone() : new THREE.Vector3(0.34, 1.19, 0.08);
+    // [HIỆU NĂNG] theo chế độ đồ họa (setQuality): tầm nhìn trong gương (m), số gương vẽ tối đa mỗi khung,
+    // tỉ lệ độ phân giải ảnh gương, số mẫu khử răng cưa. Mặc định = chế độ Vừa.
+    this.far = 220;
+    this.maxBudget = 2;
+    this.rtScale = 1;
+    this.samples = 4;
 
     const ext = renderer.extensions;
     this.rtType = ext && (ext.has('EXT_color_buffer_half_float') || ext.has('EXT_color_buffer_float')) ? THREE.HalfFloatType : THREE.UnsignedByteType;
@@ -161,7 +167,7 @@ export class RealMirrorSystem {
     });
 
     this._tmp = {
-      E: new THREE.Vector3(), Ep: new THREE.Vector3(), c: new THREE.Vector3(), n: new THREE.Vector3(),
+      E: new THREE.Vector3(), Ep: new THREE.Vector3(), dE: new THREE.Vector3(), c: new THREE.Vector3(), n: new THREE.Vector3(),
       vr: new THREE.Vector3(), vu: new THREE.Vector3(), vn: new THREE.Vector3(),
       pa: new THREE.Vector3(), pb: new THREE.Vector3(), pc: new THREE.Vector3(),
       va: new THREE.Vector3(), vb: new THREE.Vector3(), vc: new THREE.Vector3(),
@@ -267,16 +273,7 @@ export class RealMirrorSystem {
       }
       const wM = rmax - rmin, hM = umax - umin;
 
-      const rtW = spec.rtWidth;
-      const rtH = Math.max(64, Math.round((rtW * hM) / wM / 8) * 8);
-      const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
-        type: this.rtType,
-        samples: 4,
-        minFilter: THREE.LinearFilter,
-        magFilter: THREE.LinearFilter,
-        generateMipmaps: false,
-        depthBuffer: true,
-      });
+      const rt = this._makeRT(spec.rtWidth, hM / wM);
 
       const mat = new THREE.ShaderMaterial({
         uniforms: {
@@ -326,6 +323,8 @@ export class RealMirrorSystem {
       this.mirrors.push({
         name: spec.name,
         widen: spec.widen,
+        baseW: spec.rtWidth,
+        aspect: hM / wM,
         rt,
         mat,
         glass,
@@ -340,6 +339,37 @@ export class RealMirrorSystem {
     this.ready = this.mirrors.length > 0;
     if (this.ready) {
       console.info('[Gương] Đã dựng gương trên xe:', this.mirrors.map((m) => `${m.name} (chỉnh ${m.aimDeg.toFixed(1)}°, ${m.rt.width}x${m.rt.height})`).join(', '));
+    }
+  }
+
+  _makeRT(baseW, aspect) {
+    const rtW = Math.max(96, Math.round((baseW * this.rtScale) / 8) * 8);
+    const rtH = Math.max(48, Math.round((rtW * aspect) / 8) * 8);
+    return new THREE.WebGLRenderTarget(rtW, rtH, {
+      type: this.rtType,
+      samples: this.samples,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: false,
+      depthBuffer: true,
+    });
+  }
+
+  // [HIỆU NĂNG] Chế độ đồ họa. Gương vẫn là gương phẳng/lồi thật (cùng phép dựng mắt ảo), chỉ đổi tầm nhìn xa,
+  // độ phân giải và nhịp vẽ lại.
+  setQuality({ far, maxBudget, rtScale, samples }) {
+    if (far) this.far = far;
+    if (maxBudget) this.maxBudget = maxBudget;
+    const scale = rtScale || this.rtScale, smp = samples ?? this.samples;
+    if (scale !== this.rtScale || smp !== this.samples) {
+      this.rtScale = scale;
+      this.samples = smp;
+      for (const m of this.mirrors) {
+        m.rt.dispose();
+        m.rt = this._makeRT(m.baseW, m.aspect);
+        m.mat.uniforms.tMirror.value = m.rt.texture;
+        m.age = 1000;
+      }
     }
   }
 
@@ -364,6 +394,8 @@ export class RealMirrorSystem {
     T.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     T.frustum.setFromProjectionMatrix(T.projScreen);
     T.m3.setFromMatrix4(wrap.matrixWorld);
+    // [HIỆU NĂNG] số điểm ảnh màn hình trên 1 m ở khoảng cách 1 m (để biết gương hiện to hay nhỏ trên màn hình)
+    const pxPerRad = this.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov || 60) / 2));
 
     // Chọn gương cần vẽ: gương đang lọt vào khung hình, mặt kính quay về phía mắt, lâu chưa vẽ nhất trước
     const cands = [];
@@ -376,11 +408,15 @@ export class RealMirrorSystem {
       T.sphere.center.copy(T.c);
       T.sphere.radius = m.radius;
       if (!T.frustum.intersectsSphere(T.sphere)) continue;
+      // [HIỆU NĂNG] gương chỉ còn vài chục điểm ảnh trên màn hình (camera đuổi sau xe): vẽ lại thưa hơn (mỗi 4 khung)
+      const px = (m.radius / Math.max(0.05, T.E.distanceTo(T.c))) * pxPerRad;
+      if (px < 18 && m.age < 4) continue;
       cands.push(m);
     }
     if (!cands.length) return;
     // máy khoẻ (>55 khung/giây): vẽ cả 3 gương mỗi khung; vừa: 2; yếu: 1 (luân phiên)
-    const budget = this._avgDt < 1 / 55 ? 3 : this._avgDt < 1 / 38 ? 2 : 1;
+    // [HIỆU NĂNG] chế độ Vừa/Thấp: tối đa 2 gương/khung → gương giữa mỗi khung, 2 gương cửa luân phiên
+    const budget = Math.min(this.maxBudget, this._avgDt < 1 / 55 ? 3 : this._avgDt < 1 / 38 ? 2 : 1);
     cands.sort((a, b) => b.age * (b.name === 'center' ? 1.3 : 1) - a.age * (a.name === 'center' ? 1.3 : 1));
 
     const r = this.renderer;
@@ -416,7 +452,9 @@ export class RealMirrorSystem {
     T.vu.copy(m.vuM).applyMatrix3(T.m3).normalize();
     T.vn.copy(T.n).negate(); // pháp tuyến khung nhìn hướng về mắt ảo (phía sau gương)
 
-    const d = T.E.copy(eyeWorld).sub(T.c).dot(T.n);
+    // [SỬA] trước đây dùng chính T.E (= eyeWorld) làm biến tạm nên vị trí mắt bị ghi đè thành (mắt − tâm gương): gần gốc
+    // toạ độ thì gần đúng, nhưng thành phố 1:1 đặt xe cách gốc hàng trăm mét → mắt ảo sai, gương vẽ sai hoặc không vẽ
+    const d = T.dE.copy(eyeWorld).sub(T.c).dot(T.n);
     if (d < 0.01) return;
     T.Ep.copy(eyeWorld).addScaledVector(T.n, -2 * d); // mắt ảo = mắt đối xứng qua mặt gương
 
@@ -429,7 +467,7 @@ export class RealMirrorSystem {
     const dist = -T.va.dot(T.vn);
     if (dist < 0.01) return;
     const near = dist; // cắt đúng tại mặt kính: không thấy vỏ gương, cửa xe sau kính
-    const far = 1500;
+    const far = Math.max(near + 1, this.far); // [HIỆU NĂNG] tầm nhìn trong gương theo chế độ đồ họa (trước 1500 m)
     const l = T.vr.dot(T.va), rr = T.vr.dot(T.vb), b = T.vu.dot(T.va), t = T.vu.dot(T.vc);
 
     // ma trận chiếu để dán ảnh lên kính (gương phẳng khớp đúng 4 góc)

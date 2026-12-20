@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261220mat';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220city';
-import { RealMirrorSystem } from './mirrors.js?v=20261219e';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220perf';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220perf';
+import { RealMirrorSystem } from './mirrors.js?v=20261220perf';
+import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220merge';
 import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261219aud';
 import { VehicleHUD } from './hud.js?v=20261220city';
@@ -50,6 +52,8 @@ async function boot() {
     // độ sâu gần như chỉ phụ thuộc mặt phẳng gần (0,12 m) nên không đổi.
     const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.12, 26000);
     const postfx = new PostFX(renderer, scene, camera);
+    // [HIỆU NĂNG] camera chính thấy thêm lớp 1 (núi xa, phố rút gọn ở xa, cây công viên); gương và bóng đổ thì không
+    camera.layers.enable(LAYER_MAIN_ONLY);
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -69,6 +73,7 @@ async function boot() {
     const car = new ViosVehicle(RAPIER, world, scene);
     const viosGltf = await map.loadGLB('./assets/models/vios_15emt.glb?v=20261220mat'); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số
     car.attachGLB(viosGltf.scene);
+    map.prepareAt(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.z); // [HIỆU NĂNG] nạp va chạm quanh điểm xuất phát trước khi đặt xe
     car.teleport(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
 
     // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
@@ -80,6 +85,38 @@ async function boot() {
     const dash = new DashCluster(car);
     const audio = new VehicleAudio();
     const hud = new VehicleHUD();
+    // [HIỆU NĂNG] chế độ đồ hoạ Thấp/Vừa/Cao (nhớ lựa chọn) + bảng hiệu năng F3
+    const elGfx = document.getElementById('gfx-select');
+    const elGfxAuto = document.getElementById('btn-gfx-auto');
+    const gfx = new GraphicsQuality({
+      renderer, map, mirrors,
+      onChange: (name, reason) => {
+        // [GHÉP] Hậu kỳ của Antigravity (postfx.js) đi theo chế độ đồ hoạ: Thấp = tắt hậu kỳ, Vừa = bloom + chỉnh màu,
+        // Cao = thêm GTAO (bóng góc khuất, tốn thêm một lượt vẽ cảnh). Gộp làm một ô chọn duy nhất.
+        const pq = { Thap: 'low', Vua: 'high', Cao: 'ultra' }[name] || 'high';
+        postfx.setQuality(pq);
+        map.setShadowQuality(pq);
+        postfx.setSize(window.innerWidth, window.innerHeight);
+        if (elGfx && elGfx.value !== name) elGfx.value = name;
+        if (reason) hud.showToast(`Đã tự hạ đồ hoạ xuống ${gfx.label} (${reason}) — chỉnh lại ở thanh trên`, 4200);
+      },
+    });
+    if (elGfx) {
+      elGfx.value = gfx.name;
+      elGfx.addEventListener('change', (e) => {
+        gfx.set(e.target.value);
+        hud.showToast(`Đồ hoạ: ${gfx.label}`);
+        e.target.blur(); // để phím lái không đổi lựa chọn trong ô chọn
+      });
+    }
+    const updateGfxAutoBtn = () => {
+      if (!elGfxAuto) return;
+      elGfxAuto.textContent = `⚡ Tự hạ khi giật: ${gfx.auto ? 'BẬT' : 'TẮT'}`;
+      elGfxAuto.classList.toggle('active', gfx.auto);
+    };
+    updateGfxAutoBtn();
+    elGfxAuto?.addEventListener('click', () => { gfx.setAuto(!gfx.auto); updateGfxAutoBtn(); });
+    const perf = new PerfPanel({ renderer, mirrors, map, gfx, world });
     // [MỚI khuôn thành phố] HUD: tên đường thật (OSM) khi ở Nha Trang; 3 bản đồ kia tính vùng theo toạ độ trước khi dời
     hud.otherOffset = OFS;
     hud.inNhaTrang = (p) => p.x > NT_WEST_LIMIT;
@@ -88,7 +125,7 @@ async function boot() {
     // Expose debug handle for automated browser verification & quick inspection
     // [SỬA chân thật] Đầu người lái có lò xo-giảm chấn, bù nghiêng chân trời, FOV nới theo tốc độ (cockpitcam.js)
     const head = new CockpitHead();
-    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head };
+    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
@@ -285,12 +322,14 @@ async function boot() {
       chaseCamPos.copy(car.carGroup.position).add(new THREE.Vector3(0, 2.3, 6.5).applyQuaternion(car.carGroup.quaternion));
     };
     const teleportTo = (tp) => {
+      map.prepareAt(tp.x, tp.z); // [HIỆU NĂNG] nạp ô đích (va chạm + lưới gần) trước khi đặt xe để xe không rơi
       car.teleport(tp.x, tp.y, tp.z, tp.yaw);
       rememberSafePose(tp.x, tp.y, tp.z, tp.yaw);
       snapChaseCam();
       hud.showToast(tp.label);
     };
     const backToSafePose = (msg) => {
+      map.prepareAt(safePose.x, safePose.z);
       car.teleport(safePose.x, safePose.y + 1.0, safePose.z, safePose.yaw);
       snapChaseCam();
       hud.showToast(msg);
@@ -397,10 +436,13 @@ async function boot() {
     window.addEventListener('keydown', (e) => {
       audio.init();
       const code = e.code;
+      if (code === 'F3') e.preventDefault(); // cả khi giữ phím (lặp phím) cũng không mở ô tìm kiếm của Chrome
       if (keys[code]) return;
       keys[code] = true;
 
-      if (code === 'Space') {
+      if (code === 'F3') {
+        perf.toggle(); // [HIỆU NĂNG] bảng hiệu năng (Chrome: F3 vốn là "tìm tiếp", đã chặn ở trên)
+      } else if (code === 'Space') {
         e.preventDefault();
         parkingBrakePress();
       } else if (code === 'KeyE') {
@@ -531,15 +573,6 @@ async function boot() {
       postfx.setTimeProfile(mode);
       car.headlightsOn = isNight;
     });
-    document.getElementById('quality-select')?.addEventListener('change', (e) => {
-      const q = e.target.value;
-      postfx.setQuality(q);
-      map.setShadowQuality(q);
-      const pr = q === 'ultra' ? Math.min(window.devicePixelRatio, 1.5) : (q === 'high' ? Math.min(window.devicePixelRatio, 1.25) : 1);
-      renderer.setPixelRatio(pr);
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      postfx.setSize(window.innerWidth, window.innerHeight);
-    });
 
     // Hide loading screen
     setProgress(100, 'Sẵn sàng!');
@@ -624,7 +657,10 @@ async function boot() {
       const paused = !!elHelpPanel && !elHelpPanel.classList.contains('hidden');
       if (paused) accumulator = 0;
       else accumulator += frameDt;
+      const tPhys0 = performance.now();
+      let nSteps = 0;
       while (accumulator >= FIXED_DT) {
+        nSteps++;
         car.step(FIXED_DT, {
           throttle: thr,
           brake: brk,
@@ -637,6 +673,7 @@ async function boot() {
         head.step(FIXED_DT, car); // [SỬA chân thật] đầu người lái theo gia tốc xe (đứng yên khi tạm dừng)
         accumulator -= FIXED_DT;
       }
+      const physMs = performance.now() - tPhys0;
       // đèn pha nháy (giữ F = sáng pha liên tục), xi-nhan tự tắt
       if (keys['KeyF'] || gp.flashHeld) car.flashTimer = Math.max(car.flashTimer, 0.05);
       car.flashTimer = Math.max(0, car.flashTimer - frameDt);
@@ -697,9 +734,12 @@ async function boot() {
 
       map.update(now / 1000, carPos, camera); // [SỬA chân thật] camera: vùng bóng lệch về phía đang nhìn
       dash.update(frameDt);
+      const tDraw0 = performance.now();
       mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
       postfx.updateSunGlare(map.sunDir, map.sunColor);
       postfx.render(frameDt);
+      perf.frame(frameDt, physMs, nSteps, performance.now() - tDraw0);
+      gfx.update(frameDt, paused);
 
       audio.update(car, camMode === 'Cockpit'); // [SỬA chân thật] trong khoang lái nghe khác ngoài xe
       hud.update(car, carPos, yawRad, steerMode);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
 import { createWaterShaderMaterial } from './textures.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
 // Dữ liệu sinh offline bằng tools/city/build_city.py:
@@ -10,7 +11,9 @@ import { createWaterShaderMaterial } from './textures.js';
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
 const V = '20261220city';
-const UV_SCALE = 0.12; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
+const UV_SCALE = 0.12;
+// [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
+export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
 
 // Nhựa đường + vạch sơn trong CÙNG một lưới: vạch được cắt sẵn khỏi mặt nhựa (không chồng hình → không nhấp nháy).
 // COLOR_0.a = 1 ở vạch sơn (màu sơn trong rgb), 0 ở mặt nhựa. Toạ độ texture lấy theo vị trí thế giới (không cần UV).
@@ -46,27 +49,63 @@ function makeRoadMaterial(asphaltMat) {
   return m;
 }
 
-// Cọ dừa: thân cong nhẹ + 8 tàu lá (giữ kiểu dừa instanced của bản cũ)
-function buildPalms(parent, list) {
-  if (!list.length) return [];
-  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.23, 7.2, 8);
-  trunkGeo.translate(0, 3.6, 0);
-  const frondGeo = new THREE.BoxGeometry(0.62, 0.08, 3.1);
-  frondGeo.translate(0, 0, 1.45);
+// [HIỆU NĂNG] Cây, dừa, đèn, đèn tín hiệu được chia theo ô 500 m (mỗi ô vài InstancedMesh) thay vì một khối cho cả thành
+// phố: máy chỉ vẽ ô gần xe và trong khung nhìn; lượt vẽ bóng chỉ còn 1–4 ô quanh xe. Hình dạng/màu giữ y như cũ.
+// Bộ hình + vật liệu dùng chung cho mọi ô.
+function makePropKit() {
+  const palmTrunk = new THREE.CylinderGeometry(0.11, 0.23, 7.2, 8);
+  palmTrunk.translate(0, 3.6, 0);
+  const palmFrond = new THREE.BoxGeometry(0.62, 0.08, 3.1);
+  palmFrond.translate(0, 0, 1.45);
+  const treeTrunk = new THREE.CylinderGeometry(0.16, 0.26, 3.4, 5, 1, true);
+  treeTrunk.translate(0, 1.7, 0);
+  const treeCrown = new THREE.IcosahedronGeometry(2.4, 0); // 20 mặt — khung cây tạm, sẽ thay mô hình cây thật
+  treeCrown.scale(1, 0.78, 1);
+  treeCrown.translate(0, 4.6, 0);
+  // cột đèn 8 m + tay vươn: cùng vật liệu thép → gộp một hình (bớt 1 lệnh vẽ mỗi ô)
+  const lampPole = new THREE.CylinderGeometry(0.07, 0.11, 8, 6);
+  lampPole.translate(0, 4, 0);
+  const lampArm = new THREE.BoxGeometry(0.08, 0.08, 1.8);
+  lampArm.translate(0, 7.85, -0.9);
+  const lampPoleArm = mergeGeometries([lampPole.toNonIndexed(), lampArm.toNonIndexed()], false);
+  lampPole.dispose();
+  lampArm.dispose();
+  const lampHead = new THREE.BoxGeometry(0.32, 0.12, 0.6);
+  lampHead.translate(0, 7.78, -1.7);
+  const sigPole = new THREE.CylinderGeometry(0.07, 0.08, 3.4, 6);
+  sigPole.translate(0, 1.7, 0);
+  const sigBox = new THREE.BoxGeometry(0.34, 0.95, 0.26);
+  sigBox.translate(0, 3.1, 0.2);
+  return {
+    palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead, sigPole, sigBox,
+    palmTrunkMat: new THREE.MeshStandardMaterial({ color: 0x7a593f, roughness: 0.9 }),
+    palmFrondMat: new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.72 }),
+    treeTrunkMat: new THREE.MeshStandardMaterial({ color: 0x5d4636, roughness: 0.92 }),
+    treeCrownMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, flatShading: true }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x8f969c, metalness: 0.5, roughness: 0.45 }),
+    lampHeadMat: new THREE.MeshStandardMaterial({ color: 0xd7d7d2, roughness: 0.4, emissive: 0xffc77a, emissiveIntensity: 0 }),
+    sigPoleMat: new THREE.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.6 }),
+    sigBoxMat: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.5 }),
+  };
+}
+
+// Cọ dừa: thân cong nhẹ + 8 tàu lá (giữ kiểu dừa instanced của bản cũ). i0 = số thứ tự toàn cục (giữ góc xoay như cũ)
+function buildPalms(kit, parent, list) {
+  if (!list.length) return;
   const n = list.length;
-  const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x7a593f, roughness: 0.9 }), n);
-  const fronds = new THREE.InstancedMesh(frondGeo, new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.72 }), n * 8);
+  const trunks = new THREE.InstancedMesh(kit.palmTrunk, kit.palmTrunkMat, n);
+  const fronds = new THREE.InstancedMesh(kit.palmFrond, kit.palmFrondMat, n * 8);
   trunks.castShadow = fronds.castShadow = true;
   const d = new THREE.Object3D();
   const f = new THREE.Object3D();
   const top = new THREE.Vector3();
   let k = 0;
-  list.forEach(([x, z, s], i) => {
+  list.forEach(([x, z, s, i], li) => {
     d.position.set(x, 0.15, z);
     d.rotation.set(0.05, i * 0.9, (i % 2 ? 1 : -1) * 0.08);
     d.scale.setScalar(s);
     d.updateMatrix();
-    trunks.setMatrixAt(i, d.matrix);
+    trunks.setMatrixAt(li, d.matrix);
     top.set(0, 7.1, 0).applyMatrix4(d.matrix);
     for (let j = 0; j < 8; j++) {
       f.position.copy(top);
@@ -77,21 +116,15 @@ function buildPalms(parent, list) {
     }
   });
   parent.add(trunks, fronds);
-  return [trunks, fronds];
 }
 
 // Cây tán (bàng, phượng, sao...): thân + tán khối 20 mặt, màu lá dao động theo vị trí
-// castShadow: cây đường phố đổ bóng; cây công viên/rừng (hàng nghìn cây xa đường) thì không, để lượt vẽ bóng nhẹ
-function buildTrees(parent, list, castShadow = true) {
+// castShadow: cây đường phố đổ bóng; cây công viên/rừng thì không (và không vẽ trong gương: lớp LAYER_MAIN_ONLY)
+function buildTrees(kit, parent, list, castShadow = true) {
   if (!list.length) return [];
-  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 3.4, 5, 1, true);
-  trunkGeo.translate(0, 1.7, 0);
-  const crownGeo = new THREE.IcosahedronGeometry(2.4, 0); // 20 mặt (trước 80) — khung cây tạm, sẽ thay mô hình cây thật
-  crownGeo.scale(1, 0.78, 1);
-  crownGeo.translate(0, 4.6, 0);
   const n = list.length;
-  const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x5d4636, roughness: 0.92 }), n);
-  const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, flatShading: true }), n);
+  const trunks = new THREE.InstancedMesh(kit.treeTrunk, kit.treeTrunkMat, n);
+  const crowns = new THREE.InstancedMesh(kit.treeCrown, kit.treeCrownMat, n);
   trunks.castShadow = crowns.castShadow = castShadow;
   const d = new THREE.Object3D();
   const c = new THREE.Color();
@@ -106,63 +139,52 @@ function buildTrees(parent, list, castShadow = true) {
     c.setRGB(0.16 + 0.08 * t, 0.3 + 0.1 * t, 0.12 + 0.04 * t, THREE.SRGBColorSpace);
     crowns.setColorAt(i, c);
   });
+  if (!castShadow) { trunks.layers.set(LAYER_MAIN_ONLY); crowns.layers.set(LAYER_MAIN_ONLY); }
   parent.add(trunks, crowns);
   return [trunks, crowns];
 }
 
 // Cột đèn đường (cột 8 m + tay vươn + chao đèn tự sáng ban đêm)
-function buildLamps(parent, list) {
-  if (!list.length) return { meshes: [], headMat: null };
-  const poleGeo = new THREE.CylinderGeometry(0.07, 0.11, 8, 6);
-  poleGeo.translate(0, 4, 0);
-  const armGeo = new THREE.BoxGeometry(0.08, 0.08, 1.8);
-  armGeo.translate(0, 7.85, -0.9);
-  const headGeo = new THREE.BoxGeometry(0.32, 0.12, 0.6);
-  headGeo.translate(0, 7.78, -1.7);
-  const steel = new THREE.MeshStandardMaterial({ color: 0x8f969c, metalness: 0.5, roughness: 0.45 });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xd7d7d2, roughness: 0.4, emissive: 0xffc77a, emissiveIntensity: 0 });
+function buildLamps(kit, parent, list) {
+  if (!list.length) return;
   const n = list.length;
-  const poles = new THREE.InstancedMesh(poleGeo, steel, n);
-  const arms = new THREE.InstancedMesh(armGeo, steel, n);
-  const heads = new THREE.InstancedMesh(headGeo, headMat, n);
-  poles.castShadow = arms.castShadow = true;
+  const poles = new THREE.InstancedMesh(kit.lampPoleArm, kit.steel, n);
+  const heads = new THREE.InstancedMesh(kit.lampHead, kit.lampHeadMat, n);
+  poles.castShadow = true;
   const d = new THREE.Object3D();
   list.forEach(([x, z, yaw], i) => {
     d.position.set(x, 0.15, z);
     d.rotation.set(0, yaw, 0);
     d.updateMatrix();
     poles.setMatrixAt(i, d.matrix);
-    arms.setMatrixAt(i, d.matrix);
     heads.setMatrixAt(i, d.matrix);
   });
-  parent.add(poles, arms, heads);
-  return { meshes: [poles, arms, heads], headMat };
+  parent.add(poles, heads);
 }
 
 // Đèn tín hiệu giao thông tại nút OSM highway=traffic_signals (cột + hộp đèn, đặt bên phải mép đường)
-function buildSignals(parent, list) {
-  if (!list.length) return [];
-  const poleGeo = new THREE.CylinderGeometry(0.07, 0.08, 3.4, 6);
-  poleGeo.translate(0, 1.7, 0);
-  const boxGeo = new THREE.BoxGeometry(0.34, 0.95, 0.26);
-  boxGeo.translate(0, 3.1, 0.2);
+// list: [x, z, yaw] đã lệch sẵn lên vỉa hè (xem signalPos)
+function buildSignals(kit, parent, list) {
+  if (!list.length) return;
   const n = list.length;
-  const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.6 }), n);
-  const boxes = new THREE.InstancedMesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.5 }), n);
+  const poles = new THREE.InstancedMesh(kit.sigPole, kit.sigPoleMat, n);
+  const boxes = new THREE.InstancedMesh(kit.sigBox, kit.sigBoxMat, n);
   poles.castShadow = boxes.castShadow = true;
   const d = new THREE.Object3D();
-  list.forEach(([x, z, yaw, w], i) => {
-    // lệch sang bên phải hướng đường một nửa bề rộng + 1 m (lên vỉa hè)
-    const off = w / 2 + 1.0;
-    d.position.set(x + Math.cos(yaw) * off, 0.15, z - Math.sin(yaw) * off);
+  list.forEach(([x, z, yaw], i) => {
+    d.position.set(x, 0.15, z);
     d.rotation.set(0, yaw, 0);
     d.updateMatrix();
     poles.setMatrixAt(i, d.matrix);
     boxes.setMatrixAt(i, d.matrix);
   });
   parent.add(poles, boxes);
-  return [poles, boxes];
 }
+// lệch sang bên phải hướng đường một nửa bề rộng + 1 m (lên vỉa hè)
+const signalPos = ([x, z, yaw, w]) => {
+  const off = w / 2 + 1.0;
+  return [x + Math.cos(yaw) * off, z - Math.sin(yaw) * off, yaw];
+};
 
 // Nhà ống phát sinh (assets/data/nt_gen_houses.bin, 24 byte/căn) → lưới khối hộp theo từng ô, cùng định dạng đỉnh với
 // NT_Bld trong GLB (vị trí float32 + màu RGBA8 tuyến tính) để gộp chung một lệnh vẽ mỗi ô.
@@ -251,6 +273,132 @@ function mergeInto(mesh, arrays) {
   return g;
 }
 
+// [HIỆU NĂNG] Mặt đất + khối nhà rút gọn cho ô ở xa (ngoài bán kính vẽ chi tiết): một lưới, một lệnh vẽ mỗi ô.
+//  - nhà thật OSM: chép nguyên (cả thành phố chỉ ~22 nghìn tam giác) → đường chân trời khách sạn ven biển giữ đúng
+//  - nhà ống phát sinh: gộp theo ô 25 m thành một khối hộp (cao = cao trung bình, diện tích = tổng diện tích nhà, hướng =
+//    hướng mặt tiền trung bình)
+//  - mặt đất: ô 25 m nào có ≥ 40 % diện tích là đường/vỉa hè/cỏ/cát thì đặt một ô vuông phẳng màu trung bình (biển,
+//    sông để trống cho mặt nước bên dưới lộ ra); bỏ qua mặt cầu cao và kè thấp
+const FAR_CELL = 25;
+const ROAD_FAR_LIN = [0.085, 0.085, 0.09]; // màu nhựa đường nhìn từ xa (tuyến tính, ước tính theo texture nhựa × 1,5)
+const LOT_FAR_LIN = [0.5, 0.48, 0.44]; // nền sân/vỉa hè dưới chân nhà (tuyến tính, ước tính)
+function farTileGeometry(t, T, geos, yGround) {
+  const N = Math.round(T / FAR_CELL);
+  const x0 = t.cx - T / 2, z0 = t.cz - T / 2;
+  const cellOf = (x, z) => {
+    const i = Math.min(N - 1, Math.max(0, Math.floor((x - x0) / FAR_CELL)));
+    const j = Math.min(N - 1, Math.max(0, Math.floor((z - z0) / FAR_CELL)));
+    return j * N + i;
+  };
+  // --- mặt đất ---
+  const area = new Float32Array(N * N), cr = new Float32Array(N * N), cg = new Float32Array(N * N), cb = new Float32Array(N * N);
+  const acc = (geo, fixed, yFilter = true) => {
+    if (!geo) return;
+    const pos = geo.attributes.position, col = geo.attributes.color, idx = geo.index;
+    const triN = idx ? idx.count / 3 : pos.count / 3;
+    for (let k = 0; k < triN; k++) {
+      const a = idx ? idx.getX(k * 3) : k * 3, b = idx ? idx.getX(k * 3 + 1) : k * 3 + 1, c = idx ? idx.getX(k * 3 + 2) : k * 3 + 2;
+      const ya = pos.getY(a), yb = pos.getY(b), yc = pos.getY(c);
+      const ym = (ya + yb + yc) / 3;
+      if (yFilter && (ym > 1.0 || ym < -0.5)) continue; // mặt cầu cao / kè thấp sát nước
+      const ax = pos.getX(a), az = pos.getZ(a), bx = pos.getX(b), bz = pos.getZ(b), qx = pos.getX(c), qz = pos.getZ(c);
+      const ar = Math.abs((bx - ax) * (qz - az) - (qx - ax) * (bz - az)) * 0.5;
+      if (ar <= 0) continue;
+      const ci = cellOf((ax + bx + qx) / 3, (az + bz + qz) / 3);
+      area[ci] += ar;
+      if (fixed || !col) {
+        const f = fixed || [0.3, 0.3, 0.28];
+        cr[ci] += f[0] * ar; cg[ci] += f[1] * ar; cb[ci] += f[2] * ar;
+      } else {
+        cr[ci] += ((col.getX(a) + col.getX(b) + col.getX(c)) / 3) * ar;
+        cg[ci] += ((col.getY(a) + col.getY(b) + col.getY(c)) / 3) * ar;
+        cb[ci] += ((col.getZ(a) + col.getZ(b) + col.getZ(c)) / 3) * ar;
+      }
+    }
+  };
+  acc(geos.road, ROAD_FAR_LIN);
+  acc(geos.ground, null);
+  // nền dưới chân nhà (lưới mặt đất không phủ chỗ có nhà): mái nhà OSM (diện tích chiếu bằng) + mặt bằng nhà ống
+  acc(geos.osm, LOT_FAR_LIN, false);
+  for (const h of t.gen || []) {
+    const [ox, oz, ux, uz, nx, nz, w, d] = h;
+    const ci = cellOf(ox + ux * w * 0.5 + nx * d * 0.5, oz + uz * w * 0.5 + nz * d * 0.5);
+    const a = w * d;
+    area[ci] += a; cr[ci] += LOT_FAR_LIN[0] * a; cg[ci] += LOT_FAR_LIN[1] * a; cb[ci] += LOT_FAR_LIN[2] * a;
+  }
+  const ground = [];
+  for (let ci = 0; ci < N * N; ci++) {
+    if (area[ci] < 0.4 * FAR_CELL * FAR_CELL) continue;
+    const i = ci % N, j = Math.floor(ci / N);
+    ground.push([x0 + i * FAR_CELL, z0 + j * FAR_CELL, cr[ci] / area[ci], cg[ci] / area[ci], cb[ci] / area[ci]]);
+  }
+  // --- khối nhà ống gộp ---
+  const blocks = new Map();
+  for (const h of t.gen || []) {
+    const [ox, oz, ux, uz, nx, nz, w, d, hh, c] = h;
+    const cx = ox + ux * w * 0.5 + nx * d * 0.5, cz = oz + uz * w * 0.5 + nz * d * 0.5;
+    const ci = cellOf(cx, cz);
+    let b = blocks.get(ci);
+    if (!b) blocks.set(ci, (b = { a: 0, h: 0, x: 0, z: 0, r: 0, g: 0, bl: 0, c2: 0, s2: 0 }));
+    const a = w * d;
+    b.a += a; b.h += hh * a; b.x += cx * a; b.z += cz * a;
+    b.r += c[0] * a; b.g += c[1] * a; b.bl += c[2] * a;
+    const ang = Math.atan2(uz, ux) * 2; // góc nhân đôi: mặt tiền hai bên phố (ngược chiều nhau) cộng dồn được
+    b.c2 += Math.cos(ang) * a; b.s2 += Math.sin(ang) * a;
+  }
+  const boxes = [];
+  for (const b of blocks.values()) {
+    const s = Math.min(FAR_CELL, Math.sqrt(b.a));
+    const ang = Math.atan2(b.s2, b.c2) / 2;
+    const ux = Math.cos(ang), uz = Math.sin(ang), nx = uz, nz = -ux;
+    const cx = b.x / b.a, cz = b.z / b.a;
+    boxes.push([cx - ux * s / 2 - nx * s / 2, cz - uz * s / 2 - nz * s / 2, ux, uz, nx, nz, s, s, b.h / b.a,
+      [b.r / b.a, b.g / b.a, b.bl / b.a]]);
+  }
+  const genArr = genHouseArrays(boxes, yGround);
+  // --- gộp: nhà OSM + mặt đất + khối nhà ống ---
+  const osm = geos.osm;
+  const nO = osm ? osm.attributes.position.count : 0, iO = osm && osm.index ? osm.index.count : 0;
+  const nG = ground.length * 4, nB = genArr.pos.length / 3;
+  const pos = new Float32Array((nO + nG + nB) * 3);
+  const col = new Uint8Array((nO + nG + nB) * 4);
+  const idx = new Uint32Array(iO + ground.length * 6 + genArr.idx.length);
+  let v = 0, ii = 0;
+  if (osm) {
+    const p0 = osm.attributes.position, c0 = osm.attributes.color;
+    for (let i = 0; i < nO; i++) { pos[i * 3] = p0.getX(i); pos[i * 3 + 1] = p0.getY(i); pos[i * 3 + 2] = p0.getZ(i); }
+    if (c0 && c0.array instanceof Uint8Array && c0.itemSize === 4) col.set(c0.array, 0);
+    else for (let i = 0; i < nO; i++) col.set([200, 190, 175, 255], i * 4);
+    if (osm.index) idx.set(osm.index.array, 0);
+    v = nO; ii = iO;
+  }
+  const yG = yGround - 0.07;
+  for (const [gx, gz, r, g, b] of ground) {
+    const c8 = [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), 255];
+    pos.set([gx, yG, gz, gx + FAR_CELL, yG, gz, gx + FAR_CELL, yG, gz + FAR_CELL, gx, yG, gz + FAR_CELL], v * 3);
+    for (let k = 0; k < 4; k++) col.set(c8, (v + k) * 4);
+    idx.set([v, v + 2, v + 1, v, v + 3, v + 2], ii); // mặt quay lên
+    v += 4; ii += 6;
+  }
+  pos.set(genArr.pos, v * 3);
+  col.set(genArr.col, v * 4);
+  for (let i = 0; i < genArr.idx.length; i++) idx[ii + i] = genArr.idx[i] + v;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 4, true));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// [HIỆU NĂNG] Bán kính nạp va chạm (m, tính tới mép ô). Không phụ thuộc chế độ đồ họa để vật lý luôn như nhau.
+//  - mặt đường/vỉa hè/nhà (trimesh theo ô 500 m): nạp khi mép ô cách xe < 450 m, gỡ khi > 650 m
+//  - thân cây/cột đèn (trụ tròn, ô 125 m): nạp < 220 m, gỡ > 320 m. Rapier tốn ~1 µs mỗi va chạm mỗi bước kể cả khi
+//    đứng yên: 6.690 trụ cả thành phố từng ngốn ~7 ms mỗi bước vật lý (120 bước/giây) — nguyên nhân giật chính.
+const PHYS_TILE_IN = 450, PHYS_TILE_OUT = 650;
+const POST_CELL = 125, PHYS_POST_IN = 220, PHYS_POST_OUT = 320;
+const DRAW_HYST = 150, PROP_HYST = 80; // vùng đệm chống nhấp nháy khi chạy qua ranh giới
+
 export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphaltMat, sunDir, waterMaterials, onProgress = () => {} }) {
   const res = await fetch(`./assets/data/nt_city.json?v=${V}`);
   const data = await res.json();
@@ -268,24 +416,54 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
   mats.NT_Building.name = 'NT_Building';
 
   const stats = { tiles: 0, tris: 0, colliders: 0, genHouses: 0, osmBuildings: data.stats.osm_buildings };
-  const tileRoots = new Map();
+  const T = data.tile_size;
+  const bx0 = data.bbox.x0 - data.bbox.ring, bz1 = data.bbox.z1 + data.bbox.ring; // góc tây–nam của lưới ô
+  const tileOf = (x, z) => `nt_city_${String(Math.floor((x - bx0) / T)).padStart(2, '0')}_${String(Math.floor((bz1 - z) / T)).padStart(2, '0')}.glb`;
+
+  // Bảng ô: mỗi ô giữ lưới gần (chi tiết), lưới xa (rút gọn), nhóm cây/đèn, danh sách va chạm đang nạp
+  const tiles = new Map();
+  const nearGroup = new THREE.Group(); nearGroup.name = 'NT_Tiles';
+  const farGroup = new THREE.Group(); farGroup.name = 'NT_TilesFar';
+  const props = new THREE.Group(); props.name = 'NT_Props';
+  group.add(nearGroup, farGroup, props);
+  const getTile = (file) => {
+    let t = tiles.get(file);
+    if (t) return t;
+    const m = /nt_city_(\d+)_(\d+)\.glb/.exec(file);
+    const ix = +m[1], iz = +m[2];
+    const cx = bx0 + (ix + 0.5) * T, cz = bz1 - (iz + 0.5) * T;
+    const root = new THREE.Group();
+    root.name = file;
+    root.visible = false;
+    nearGroup.add(root);
+    t = { file, cx, cz, x0: cx - T / 2, x1: cx + T / 2, z0: cz - T / 2, z1: cz + T / 2, root, road: null, ground: null, bld: null,
+      gen: null, genBuilt: false, far: null, props: null, park: [], near: false, propsOn: false, colliders: null };
+    tiles.set(file, t);
+    return t;
+  };
+  const rectDist = (t, x, z) => Math.hypot(Math.max(t.x0 - x, 0, x - t.x1), Math.max(t.z0 - z, 0, z - t.z1));
+
   let done = 0;
-  const loadOne = (t) =>
+  const loadOne = (td) =>
     new Promise((resolve, reject) => {
-      loader.load(`./assets/models/${t.file}?v=${V}`, (gltf) => {
-        const root = gltf.scene;
-        root.name = t.file;
-        root.updateMatrixWorld(true);
-        root.traverse((o) => {
-          if (!o.isMesh) return;
+      loader.load(`./assets/models/${td.file}?v=${V}`, (gltf) => {
+        const t = getTile(td.file);
+        const meshes = [];
+        gltf.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+        for (const o of meshes) {
           const kind = o.name;
           o.material = kind === 'NT_Road' ? mats.NT_Road : kind === 'NT_Ground' ? mats.NT_Ground : mats.NT_Building;
           o.receiveShadow = true;
           o.castShadow = kind === 'NT_Bld' || kind === 'NT_Gen';
-          o.userData.osmKind = kind; // NT_Bld = nhà thật OSM, NT_Gen = nhà phát sinh
-        });
-        tileRoots.set(t.file, root);
-        group.add(root);
+          o.userData.osmKind = kind; // NT_Bld = nhà thật OSM (+ nhà ống phát sinh gộp vào khi ô được nạp gần)
+          o.removeFromParent();
+          o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); // toạ độ đỉnh đã là toạ độ thế giới
+          t.root.add(o);
+          if (kind === 'NT_Road') t.road = o;
+          else if (kind === 'NT_Ground') t.ground = o;
+          else t.bld = o;
+          stats.tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
+        }
         stats.tiles++;
         done++;
         if (done % 8 === 0) onProgress(18 + Math.round((done / data.tiles.length) * 30), `Đang nạp khuôn phố Nha Trang (OSM) ${done}/${data.tiles.length} ô...`);
@@ -295,43 +473,42 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
   const genReq = fetch(`./assets/data/${data.gen_houses.file}?v=${V}`).then((r) => r.arrayBuffer());
   await Promise.all(data.tiles.map(loadOne));
 
-  // Nhà ống phát sinh: dựng theo ô 500 m rồi gộp vào lưới NT_Bld của ô đó
-  onProgress(48, 'Đang dựng dãy nhà ống (lấp chỗ OSM chưa vẽ nhà)...');
-  const T = data.tile_size;
-  const bx0 = data.bbox.x0 - data.bbox.ring, bz1 = data.bbox.z1 + data.bbox.ring; // góc tây–nam của lưới ô
-  const tileOf = (x, z) => `nt_city_${String(Math.floor((x - bx0) / T)).padStart(2, '0')}_${String(Math.floor((bz1 - z) / T)).padStart(2, '0')}.glb`;
+  // Nhà ống phát sinh: chỉ đọc danh sách theo ô. Lưới chi tiết dựng khi ô lần đầu vào bán kính vẽ gần (dàn ra từng ô
+  // một mỗi khung hình) thay vì dựng cả 53 nghìn căn lúc mở game.
+  onProgress(48, 'Đang chia dãy nhà ống theo ô (lấp chỗ OSM chưa vẽ nhà)...');
   const gen = parseGenHouses(await genReq, data.gen_houses.palette_srgb, tileOf);
   stats.genHouses = gen.count;
-  for (const [file, list] of gen.perTile) {
-    let root = tileRoots.get(file);
-    if (!root) {
-      root = new THREE.Group();
-      root.name = file;
-      group.add(root);
-      tileRoots.set(file, root);
-    }
-    let bld = root.getObjectByName('NT_Bld');
-    const arrays = genHouseArrays(list, data.heights.ground);
-    if (bld && bld.isMesh) {
-      bld.geometry = mergeInto(bld, arrays);
+  for (const [file, list] of gen.perTile) getTile(file).gen = list;
+  const ensureNear = (t) => {
+    if (t.genBuilt) return;
+    t.genBuilt = true;
+    if (!t.gen || !t.gen.length) return;
+    const arrays = genHouseArrays(t.gen, data.heights.ground);
+    if (t.bld) {
+      t.bld.geometry = mergeInto(t.bld, arrays);
     } else {
-      bld = new THREE.Mesh(mergeInto(null, arrays), mats.NT_Building);
-      bld.name = 'NT_Bld';
-      bld.receiveShadow = true;
-      bld.castShadow = true;
-      root.add(bld);
+      t.bld = new THREE.Mesh(mergeInto(null, arrays), mats.NT_Building);
+      t.bld.name = 'NT_Bld';
+      t.bld.receiveShadow = true;
+      t.bld.castShadow = true;
+      t.root.add(t.bld);
+      t.bld.updateMatrixWorld(true);
     }
-    bld.userData.genHouses = list.length; // số nhà phát sinh đã gộp vào ô này
-  }
+    t.bld.userData.genHouses = t.gen.length; // số nhà phát sinh đã gộp vào ô này
+    t.gen = null;
+  };
 
-  // Va chạm: mặt đường / vỉa hè / bó vỉa / cầu / khối nhà đều là trimesh theo từng ô (như cách cũ)
-  group.updateMatrixWorld(true);
-  for (const root of tileRoots.values()) {
-    root.traverse((o) => {
-      if (!o.isMesh) return;
-      stats.tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
-      if (addTrimeshCollider(RAPIER, world, o.geometry, o.matrixWorld)) stats.colliders++;
-    });
+  // Lưới xa của từng ô (dựng sẵn lúc mở game: rẻ, cần ngay cho đường chân trời)
+  for (const t of tiles.values()) {
+    const geo = farTileGeometry(t, T, { road: t.road?.geometry, ground: t.ground?.geometry, osm: t.bld?.geometry }, data.heights.ground);
+    if (!geo.index.count) { geo.dispose(); continue; }
+    const far = new THREE.Mesh(geo, mats.NT_Building);
+    far.name = 'NT_Far_' + t.file;
+    far.castShadow = false;
+    far.receiveShadow = false;
+    far.layers.set(LAYER_MAIN_ONLY); // không vẽ trong gương, không đổ bóng
+    farGroup.add(far);
+    t.far = far;
   }
 
   // Mặt biển + sông hồ (một lưới, shader nước sẵn có; toạ độ cục bộ x/bắc như PlaneGeometry cũ)
@@ -357,29 +534,156 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
   water.name = 'NT_Water';
   group.add(water);
   water.updateMatrixWorld(true);
-  for (const o of farLand) if (addTrimeshCollider(RAPIER, world, o.geometry, o.matrixWorld)) stats.colliders++;
+  for (const o of farLand) if (addTrimeshCollider(RAPIER, world, o.geometry, o.matrixWorld)) stats.colliders++; // vĩnh viễn (1 lưới)
 
-  // Cây, đèn, đèn tín hiệu (instanced: vài lệnh vẽ cho hàng nghìn vật)
-  const props = new THREE.Group();
-  props.name = 'NT_Props';
-  group.add(props);
-  buildPalms(props, data.palms);
-  buildTrees(props, data.trees, true);
-  buildTrees(props, data.trees_park || [], false);
-  const lamps = buildLamps(props, data.lamps);
-  buildSignals(props, data.signals);
-  // va chạm thân cây/cột đèn (trụ tròn tĩnh)
+  // Cây, đèn, đèn tín hiệu theo ô (instanced: vài lệnh vẽ mỗi ô)
+  const kit = makePropKit();
+  const perTile = new Map();
+  const bucket = (x, z) => {
+    const f = tileOf(x, z);
+    let b = perTile.get(f);
+    if (!b) perTile.set(f, (b = { palms: [], trees: [], park: [], lamps: [], signals: [] }));
+    return b;
+  };
+  data.palms.forEach(([x, z, s], i) => bucket(x, z).palms.push([x, z, s, i]));
+  data.trees.forEach((tr) => bucket(tr[0], tr[1]).trees.push(tr));
+  (data.trees_park || []).forEach((tr) => bucket(tr[0], tr[1]).park.push(tr));
+  data.lamps.forEach((l) => bucket(l[0], l[1]).lamps.push(l));
+  data.signals.forEach((s) => { const p = signalPos(s); bucket(p[0], p[1]).signals.push(p); });
+  for (const [file, b] of perTile) {
+    const t = getTile(file);
+    const g = new THREE.Group();
+    g.name = 'NT_Props_' + file;
+    g.visible = false;
+    buildPalms(kit, g, b.palms);
+    buildTrees(kit, g, b.trees, true);
+    t.park = buildTrees(kit, g, b.park, false);
+    buildLamps(kit, g, b.lamps);
+    buildSignals(kit, g, b.signals);
+    props.add(g);
+    t.props = g;
+  }
+  // va chạm thân cây/cột đèn (trụ tròn tĩnh): chỉ ghi danh sách theo ô 125 m, tạo khi xe tới gần (xem streamPhysics)
+  const postCells = new Map();
   const addPost = (x, z, r, h) => {
-    world.createCollider(RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, 0.15 + h / 2, z).setFriction(0.8));
+    const key = `${Math.floor(x / POST_CELL)},${Math.floor(z / POST_CELL)}`;
+    let c = postCells.get(key);
+    if (!c) postCells.set(key, (c = { i: Math.floor(x / POST_CELL), j: Math.floor(z / POST_CELL), list: [], colliders: null }));
+    c.list.push([x, z, r, h]);
   };
   data.palms.forEach(([x, z, s]) => addPost(x, z, 0.2 * s, 6));
   data.trees.forEach(([x, z, s]) => addPost(x, z, 0.24 * s, 3));
   (data.trees_park || []).forEach(([x, z, s]) => addPost(x, z, 0.24 * s, 3));
   data.lamps.forEach(([x, z]) => addPost(x, z, 0.1, 6));
-  data.signals.forEach(([x, z, yaw, w]) => {
-    const off = w / 2 + 1.0;
-    addPost(x + Math.cos(yaw) * off, z - Math.sin(yaw) * off, 0.08, 3);
-  });
+  data.signals.forEach((s) => { const [x, z] = signalPos(s); addPost(x, z, 0.08, 3); });
+
+  // Thành phố đứng yên: tính ma trận một lần rồi khỏi duyệt lại mỗi khung hình
+  group.updateMatrixWorld(true);
+  group.matrixWorldAutoUpdate = false;
+
+  // ---------------- [HIỆU NĂNG] nạp/ẩn theo vị trí ----------------
+  const cfg = { drawRadius: 1000, propRadius: 500, parkTrees: true };
+  const nearQueue = [];
+  let genMaxMs = 0; // lâu nhất một lần dựng lưới nhà ống của một ô (ms), để theo dõi giật
+  const tileList = [...tiles.values()];
+  const applyVis = (t) => {
+    const showNear = t.near && t.genBuilt;
+    t.root.visible = showNear;
+    if (t.far) t.far.visible = !showNear;
+    if (t.props) t.props.visible = showNear && t.propsOn;
+    for (const m of t.park) m.visible = cfg.parkTrees;
+  };
+  // camPos: vị trí camera (xz). Gọi mỗi khung hình: rẻ (93 ô).
+  const updateVisibility = (camPos, flush = false) => {
+    const R = cfg.drawRadius, PR = cfg.propRadius;
+    for (const t of tileList) {
+      const d = rectDist(t, camPos.x, camPos.z);
+      const near = t.near ? d < R + DRAW_HYST : d < R;
+      const propsOn = t.propsOn ? d < PR + PROP_HYST : d < PR;
+      if (near !== t.near || propsOn !== t.propsOn) {
+        t.near = near;
+        t.propsOn = propsOn;
+        if (near && !t.genBuilt && !nearQueue.includes(t)) nearQueue.push(t);
+        applyVis(t);
+      }
+      t._d = d;
+    }
+    // dựng lưới nhà ống chi tiết: ô gần nhất trước, mỗi khung một ô (flush: dựng hết ngay, dùng khi dịch chuyển)
+    if (nearQueue.length) {
+      nearQueue.sort((a, b) => a._d - b._d);
+      let n = flush ? nearQueue.length : 1;
+      while (n-- > 0 && nearQueue.length) {
+        const t = nearQueue.shift();
+        if (!t.near) continue;
+        const t0 = performance.now();
+        ensureNear(t);
+        genMaxMs = Math.max(genMaxMs, performance.now() - t0);
+        applyVis(t);
+      }
+    }
+  };
+
+  // Va chạm theo vị trí xe. budget: số ô trimesh được tạo trong một lần gọi (dàn ra nhiều khung để không giật).
+  const phys = { tiles: 0, posts: 0, lastX: Infinity, lastZ: Infinity, pending: false, lastMs: 0, maxMs: 0 };
+  const loadedPosts = new Set();
+  const buildTileColliders = (t) => {
+    const t0 = performance.now();
+    ensureNear(t); // va chạm nhà cần lưới nhà ống chi tiết
+    applyVis(t);
+    t.colliders = [];
+    for (const o of [t.road, t.ground, t.bld]) {
+      if (!o) continue;
+      const c = addTrimeshCollider(RAPIER, world, o.geometry, o.matrixWorld);
+      if (c) t.colliders.push(c);
+    }
+    phys.tiles++;
+    phys.lastMs = performance.now() - t0;
+    phys.maxMs = Math.max(phys.maxMs, phys.lastMs);
+  };
+  const dropTileColliders = (t) => {
+    for (const c of t.colliders) world.removeCollider(c, false);
+    t.colliders = null;
+    phys.tiles--;
+  };
+  const streamPhysics = (pos, budget = 1) => {
+    const x = pos.x, z = pos.z;
+    if (!phys.pending && Math.abs(x - phys.lastX) < 4 && Math.abs(z - phys.lastZ) < 4) return;
+    phys.lastX = x; phys.lastZ = z;
+    const want = [];
+    for (const t of tileList) {
+      if (!t.road && !t.ground && !t.bld && !t.gen) continue;
+      const d = rectDist(t, x, z);
+      if (t.colliders) { if (d > PHYS_TILE_OUT) dropTileColliders(t); }
+      else if (d < PHYS_TILE_IN) want.push([d, t]);
+    }
+    want.sort((a, b) => a[0] - b[0]);
+    for (let k = 0; k < Math.min(budget, want.length); k++) buildTileColliders(want[k][1]);
+    phys.pending = want.length > budget;
+    // trụ cây/cột đèn: tạo/gỡ cả ô 125 m một lúc (vài chục trụ, không cần BVH nên rất nhanh)
+    for (const key of loadedPosts) {
+      const c = postCells.get(key);
+      const dx = Math.max(c.i * POST_CELL - x, 0, x - (c.i + 1) * POST_CELL), dz = Math.max(c.j * POST_CELL - z, 0, z - (c.j + 1) * POST_CELL);
+      if (Math.hypot(dx, dz) > PHYS_POST_OUT) {
+        for (const col of c.colliders) world.removeCollider(col, false);
+        phys.posts -= c.colliders.length;
+        c.colliders = null;
+        loadedPosts.delete(key);
+      }
+    }
+    const i0 = Math.floor((x - PHYS_POST_IN) / POST_CELL), i1 = Math.floor((x + PHYS_POST_IN) / POST_CELL);
+    const j0 = Math.floor((z - PHYS_POST_IN) / POST_CELL), j1 = Math.floor((z + PHYS_POST_IN) / POST_CELL);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const key = `${i},${j}`;
+      const c = postCells.get(key);
+      if (!c || c.colliders) continue;
+      const dx = Math.max(i * POST_CELL - x, 0, x - (i + 1) * POST_CELL), dz = Math.max(j * POST_CELL - z, 0, z - (j + 1) * POST_CELL);
+      if (Math.hypot(dx, dz) > PHYS_POST_IN) continue;
+      c.colliders = c.list.map(([px, pz, r, h]) =>
+        world.createCollider(RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(px, 0.15 + h / 2, pz).setFriction(0.8)));
+      phys.posts += c.colliders.length;
+      loadedPosts.add(key);
+    }
+  };
 
   // Tra tên đường gần nhất (cho HUD): lưới băm 50 m các đoạn đường chính
   const segGrid = new Map();
@@ -423,7 +727,33 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
     contains: (x, z) => x > bb.x0 - bb.ring - 4000 && x < bb.x1 + 30000 && z > bb.z0 - bb.ring - 30000 && z < bb.z1 + bb.ring + 30000,
     nearestRoad,
     setNight(isNight) {
-      if (lamps.headMat) lamps.headMat.emissiveIntensity = isNight ? 2.2 : 0;
+      kit.lampHeadMat.emissiveIntensity = isNight ? 2.2 : 0;
+    },
+    // [HIỆU NĂNG] gọi mỗi khung hình: ẩn/hiện ô theo camera, nạp/gỡ va chạm theo xe
+    update(camPos, carPos) {
+      if (camPos) updateVisibility(camPos);
+      if (carPos) streamPhysics(carPos, 1);
+    },
+    streamPhysics,
+    // dịch chuyển: nạp đủ va chạm + lưới gần quanh điểm đích NGAY (trước khi đặt xe) để xe không rơi
+    prepareAt(x, z) {
+      const p = { x, z };
+      updateVisibility(p, true);
+      phys.pending = true;
+      streamPhysics(p, Infinity);
+      if (world.updateSceneQueries) world.updateSceneQueries();
+    },
+    setQuality({ drawRadius, propRadius, parkTrees }) {
+      if (drawRadius) cfg.drawRadius = drawRadius;
+      if (propRadius) cfg.propRadius = propRadius;
+      if (parkTrees !== undefined) cfg.parkTrees = parkTrees;
+      for (const t of tileList) applyVis(t);
+    },
+    streamStats() {
+      let near = 0, propsOn = 0;
+      for (const t of tileList) { if (t.near) near++; if (t.near && t.propsOn) propsOn++; }
+      return { tiles: tileList.length, near, propsOn, colTiles: phys.tiles, posts: phys.posts,
+        colBuildMaxMs: +phys.maxMs.toFixed(1), genBuildMaxMs: +genMaxMs.toFixed(1) };
     },
   };
 }

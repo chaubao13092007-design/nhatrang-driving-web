@@ -151,7 +151,7 @@ body, html {
   flex-wrap: wrap;
 }
 
-.tp-btn, .ctrl-btn, #time-select, #quality-select {
+.tp-btn, .ctrl-btn, #time-select, #gfx-select {
   padding: 4px 9px;
   border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.25);
