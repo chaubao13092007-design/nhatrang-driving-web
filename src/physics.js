@@ -70,7 +70,7 @@ export const VIOS_CONFIG = {
   peakSlipAngleDegRear: 7.0, // [SỬA chân thật] 5.8 → 7.0 (ước tính): cùng loại lốp với trước (8,4°), thấp hơn ~17% để thay cho độ chụm tự sinh của dầm xoắn khi chịu lực ngang;
   // 5,8° làm cầu sau 'cứng' hơn lốp thật ~30%, góc trượt thân gần như không đổi khi nhả ga. Độ thiếu lái còn ~2,9 °/g (vẫn trong 2–4). Lịch sử: [SỬA vòng kiểm tra 3] 7.0 → 5.8 (giữ độ thiếu lái ~2 °/g, đuôi xe 'đầm' hơn khi đánh lái gấp); [SỬA vòng kiểm tra 1] 8.0 → 7.0: lốp sau 'cứng' hơn lốp trước, trước đây độ thiếu lái chỉ 1,2 °/g
   corneringLoadExp: 0.35, // [MỚI] bánh chịu tải nặng đạt bám đỉnh ở góc trượt lớn hơn -> đầu xe ì như sedan cầu trước
-  tyreRelaxLength: 0.35, // [SỬA vòng kiểm tra 3] 0.6 → 0.35: thành lốp cần lăn ~0,35 m mới sinh đủ lực ngang (lốp trễ một chút khi đánh lái)
+  tyreRelaxLength: 0.22, // [SỬA tay cầm] 0.35 → 0.22: giảm trễ thành lốp khi đánh lái, nhất là lúc chạy chậm
   gripLongFactor: 1.01, // [SỬA vòng kiểm tra 4] 1.08 → 1.01: lốp xe phổ thông bám dọc gần bằng bám ngang (trước phanh 38 m, Vios đo thật 43 m)
   shapeLong: 1.35, // [SỬA vòng kiểm tra 1] Roblox 1.5 làm lốp mất bám quá nhiều khi quay trơn (còn ~71%), nhả côn gấp bánh quay trơn 2 s.
   // 1.35: khi trượt hẳn lốp còn ~85% độ bám tốt nhất (lốp thật trên đường khô 80–90%); bánh quay trơn ~0,8 s.
@@ -105,7 +105,8 @@ export const VIOS_CONFIG = {
   // có cả hai (bảng thông số bonbanh.com). TRC bật sẵn khi nổ máy như xe thật, phím T để tắt/bật.
   // [MỚI vòng kiểm tra 3] Cân bằng điện tử VSC: thân xe xoay nhanh hơn tay lái yêu cầu (văng đuôi) thì phanh bánh trước phía ngoài,
   // xoay chậm hơn nhiều (trượt đầu) thì phanh bánh sau phía trong và giảm ga. Bật/tắt chung với TRC (phím T).
-  vscDeadband: 0.05, // rad/s, sai lệch tốc độ xoay nhỏ hơn mức này thì không can thiệp (lái bình thường không bị phanh)
+  vscDeadband: 0.09, // [SỬA tay cầm] 0.05 → 0.09 rad/s: không bóp nhầm phanh sau khi đánh lái bình thường
+  vscRefTau: 0.14, // [MỚI tay cầm] s, lọc tốc độ xoay tham chiếu theo quán tính thân xe để tránh kích hoạt giả lúc vừa vào cua
   vscGainOver: 9000, // N phanh mỗi rad/s sai lệch khi văng đuôi
   vscGainUnder: 5000, // N phanh mỗi rad/s sai lệch khi trượt đầu
   vscMaxBrake: 3500, // N lực phanh tối đa VSC bóp vào một bánh
@@ -164,8 +165,8 @@ export const VIOS_CONFIG = {
   rollingResistanceSpeed: 0.45, // [SỬA] cản lăn × (1 + 0,45·(v / 100 km/h)²) như Roblox
   maxSteerDeg: 34.5,
   steeringRatio: 15.2, // [SỬA tay cầm] Vios thật ~2,9 vòng vô lăng từ hết lái trái sang hết lái phải (34,5° x 15,2 x 2 ≈ 1050°)
-  steerComplianceDegPerKN: 0.2, // [MỚI] lực ngang ép bánh trước làm bánh quay ít hơn vô lăng một chút
-  steerLagS: 0.06, // [MỚI] bánh xe theo vô lăng trễ ~0,06 s (trục lái, trợ lực điện)
+  steerComplianceDegPerKN: 0.10, // [SỬA tay cầm] 0.2 → 0.10: bớt cảm giác đầu xe mềm/cao su khi vào cua
+  steerLagS: 0.025, // [SỬA tay cầm] 0.06 → 0.025: bánh xe bám theo vô lăng nhanh hơn, giảm cảm giác trễ
   // [SỬA chân thật] Mô-men tự cân bằng (SAT) truyền lên vô lăng. Chỉ để XUẤT RA (cảm giác tay cầm), không đổi lực lốp.
   // Mọi số dưới đây là ƯỚC TÍNH (không có số đo riêng của Vios):
   satTrail0: 0.026, // m, vệt bánh khí nén khi góc trượt ~0 (≈ 1/6 vết tiếp xúc ~0,15 m của lốp 185/60R15)
@@ -1105,6 +1106,7 @@ export class ViosVehicle {
       w.lastFy = 0;
     }
     this.steerCompliance = 0; // [MỚI]
+    this.vscRefYaw = 0;
     // [MỚI chân thật va chạm] xoá trạng thái va chạm; bỏ qua điểm chạm cũ của bước Rapier trước (ở chỗ cũ)
     if (this.crushPairs) this.crushPairs.clear();
     this.scrapeLevel = 0; this.crushDepth = 0; this.crushZone = null; this.visCrushF = 0; this.visCrushR = 0;
@@ -1628,9 +1630,11 @@ export class ViosVehicle {
     if (this.tcs && this.speedMS > C.vscMinSpeed) {
       const v = this.speedMS;
       const yaw = angVel.dot(up);
-      let rRef = (v * this.rackAngle) / (C.wheelbase + C.vscUndersteerK * v * v);
       const rMax = (0.85 * C.grip * 9.81) / v;
-      rRef = clamp(rRef, -rMax, rMax);
+      const rRefRaw = clamp((v * this.rackAngle) / (C.wheelbase + C.vscUndersteerK * v * v), -rMax, rMax);
+      if (this.vscRefYaw === undefined) this.vscRefYaw = 0;
+      this.vscRefYaw += (rRefRaw - this.vscRefYaw) * (1 - Math.exp(-dt / C.vscRefTau));
+      const rRef = this.vscRefYaw;
       const e = yaw - rRef;
       const db = C.vscDeadband + 0.15 * Math.abs(rRef);
       if (Math.abs(e) > db) {
@@ -1643,6 +1647,8 @@ export class ViosVehicle {
         if (!over) this.vscCut = Math.max(0.3, this.vscCut - dt * 4 * Math.min(1, ex / 0.1));
         this.vscActive = true;
       }
+    } else {
+      this.vscRefYaw = 0;
     }
 
     // 3. Brake torques (per-wheel ABS modulator)

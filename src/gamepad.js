@@ -20,8 +20,8 @@
 //   View/Select (btn 8): Tap = ngoái nhìn sau (số lùi: giữ nguyên; số tiến: 1,2 s), Hold 1.0s = Reset Car
 //   R3 (btn 11): Intentionally Unbound (prevents accidental press while pulling right stick for clutch!)
 
-const STICK_DEADZONE = 0.07;
-const STICK_CURVE = 1.35;
+const STICK_DEADZONE = 0.05;
+const STICK_CURVE = 1.12;
 const TRIGGER_DEADZONE = 0.04;
 const TRIGGER_FULL = 0.97;
 const LOOK_MAX_DEG = 110;
@@ -74,15 +74,15 @@ function stickValue(x) {
 //    đang cua thì về mạnh; đứng yên không về; bánh trước trượt (SAT tụt) thì về yếu hẳn; xe văng đuôi thì vô lăng tự
 //    xoay theo hướng bánh đang lăn (tự bẻ lái ngược) như xe thật buông tay.
 const DEG = Math.PI / 180;
-const STEER_KNEE = 0.85; // cần (sau đường cong cần) tới đây là hết vùng lái mịn
+const STEER_KNEE = 0.78; // cần (sau đường cong cần) tới đây là hết vùng lái mịn
 const STEER_KNEE_END = 0.98; // cần từ đây trở lên = hết lái (bỏ 2% mép cho cần mòn)
 
 export class SteerController {
   // cản của trục lái + mô-tơ trợ lực khi buông tay (Nm ở trục lái cho mỗi rad/s ở bánh): RET_DAMP0 + RET_DAMP_V·v —
   // trợ lực điện thật tăng cản theo tốc độ cho vô lăng khỏi lắc khi buông tay ở tốc độ cao (ước tính)
-  static RET_DAMP0 = 4;
-  static RET_DAMP_V = 1.5;
-  static RET_MAX = 1.2; // rad/s bánh (~1050°/s vô lăng): tự về nhanh nhất
+  static RET_DAMP0 = 2.6;
+  static RET_DAMP_V = 1.35;
+  static RET_MAX = 1.8; // rad/s bánh: tự về nhanh nhất khi buông cần/phím
 
   constructor() {
     this.angle = 0; // rad ở bánh, + = trái
@@ -90,14 +90,14 @@ export class SteerController {
     this.wheelFrac = 0; // góc hiện tại quy ra độ đẩy cần (cho giữ góc lái khi bấm D-pad)
   }
 
-  // góc biên vùng lái mịn (rad) — đúng bằng giới hạn cứng cũ, để cần 0–85% cho cảm giác y như trước
+  // góc biên vùng lái mịn (rad): giảm dần theo tốc độ để nửa–3/4 cần khớp vùng bám đỉnh, dễ kiểm soát
   static fineRad(C, v) {
-    return (C.maxSteerDeg * DEG) / (1 + Math.max(0, v - 6) * 0.18);
+    return (C.maxSteerDeg * DEG) / (1 + Math.max(0, v - 7) * 0.15);
   }
 
-  // tốc độ quay bánh tối đa ngoài vùng lái mịn (rad/s ở bánh): 0,6 (~34°/s) ở 22 km/h -> 0,26 (~15°/s) ở 120 km/h
+  // tốc độ quay bánh tối đa ngoài vùng lái mịn (rad/s ở bánh): 1,10 (~63°/s) ở 22 km/h -> 0,52 (~30°/s) ở 120 km/h
   static extRate(v) {
-    return 0.6 + (0.26 - 0.6) * clamp((v - 6) / 27.3, 0, 1);
+    return 1.1 + (0.52 - 1.1) * clamp((v - 6) / 27.3, 0, 1);
   }
 
   // độ đẩy cần (đã qua đường cong cần, -1..1) -> góc bánh mục tiêu
@@ -107,7 +107,7 @@ export class SteerController {
     if (a <= STEER_KNEE) return sg * Math.min(a * fine, full);
     const u = clamp((a - STEER_KNEE) / (STEER_KNEE_END - STEER_KNEE), 0, 1);
     // nối trơn (cùng độ dốc) với vùng mịn, rồi tăng dần tới hết lái ở 98% cần
-    return sg * (STEER_KNEE * fine + (STEER_KNEE_END - STEER_KNEE) * fine * u + Math.max(0, full - STEER_KNEE_END * fine) * u * u * u);
+    return sg * (STEER_KNEE * fine + (STEER_KNEE_END - STEER_KNEE) * fine * u + Math.max(0, full - STEER_KNEE_END * fine) * u * u);
   }
 
   // ngược lại: góc bánh -> độ đẩy cần tương ứng
@@ -147,10 +147,10 @@ export class SteerController {
       const target = this.lastSrc === 'pad' ? SteerController.mapStick(cmd, fine, full) : Math.sign(cmd) * full;
       const outward = a === 0 || (Math.sign(target - a) === Math.sign(a) && Math.sign(target) === Math.sign(a));
       if (this.lastSrc === 'pad') {
-        // [giữ từ SỬA tay cầm] thời gian đi từ giữa tới mép vùng mịn: đứng yên 0,9 s, ~21 km/h 0,62 s, từ ~72 km/h 0,30 s
+        // thời gian đi từ giữa tới mép vùng mịn: đứng yên 0,36 s, ~21 km/h 0,26 s, từ ~72 km/h 0,14 s
         const k = clamp((v - 6) / 14, 0, 1);
         const kLow = clamp((v - 2.8) / 3.2, 0, 1);
-        const T = v < 6 ? 0.9 + (0.62 - 0.9) * kLow : 0.62 + (0.30 - 0.62) * k;
+        const T = v < 6 ? 0.36 + (0.26 - 0.36) * kLow : 0.26 + (0.14 - 0.26) * k;
         if (outward) a = moveOut(target, fine / T, ext);
         else a += Math.sign(target - a) * Math.min(Math.abs(target - a), (Math.max(fine, Math.min(full, Math.abs(a))) / T) * dt);
       } else {
@@ -181,6 +181,14 @@ export class SteerController {
       if (this.lastSrc === 'kb' && mode === 'Pad') {
         const floor = (1.45 * clamp(1 - v / 8, 0, 1) + 0.6) * dt;
         a -= Math.sign(a) * Math.min(Math.abs(a), floor);
+      } else if (this.lastSrc === 'pad' && mode === 'Pad' && v > 0.5) {
+        // Tay cầm: đứng yên vẫn giữ nguyên góc lái như xe thật; khi xe đang lăn thì thêm sàn tự trả nhẹ
+        // (và hỗ trợ khi lốp trượt nặng mất SAT) để thoát cua chậm / hết lết tốc độ cao không bị treo vô lăng.
+        const rollIn = clamp((v - 0.5) / 2.5, 0, 1);
+        const base = (0.45 + 0.35 * clamp(v / 20, 0, 1)) * rollIn;
+        const pull = base * clamp(Math.abs(a) / (15 * DEG), 0.25, 1.4);
+        const plowBoost = (car.satDrop || 0) > 0.3 ? (car.satDrop - 0.3) * 1.1 * rollIn : 0;
+        a -= Math.sign(a) * Math.min(Math.abs(a), (pull + plowBoost) * dt);
       }
       if (Math.abs(a) < 2e-4 && v > 1) a = 0;
     }
@@ -749,10 +757,10 @@ export class RobloxGamepadController {
       return this.steerHoldFrom + (this.steerHold - this.steerHoldFrom) * this.steerHoldT;
     }
     if (this.snapT >= 0) {
-      const since = t - this.snapT;
-      if (since > 0.25) { this.snapT = -1; return steer; }
-      // [vòng 6] 0,25 s đầu: tự trả chậm như buông tay lái (về thẳng trong ~0,8 s)
-      return this.snapVal * Math.max(0, 1 - since / 0.8);
+      if (t - this.snapT > 0.25) this.snapT = -1;
+      // [SỬA delay tay cầm] Không giữ cưỡng bức góc lái khi người chơi buông cần bình thường (không bấm D-pad);
+      // chỉ lưu snapT/snapVal để nếu bấm D-pad trong 0,25 s tới thì vô lăng vẫn quay lại góc cũ.
+      return steer;
     }
     return steer;
   }

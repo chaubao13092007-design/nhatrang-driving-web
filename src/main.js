@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261220mat';
+import { ViosVehicle } from './physics.js?v=20261220steer2';
 import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220merge2';
 import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220fix2';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf';
@@ -8,7 +8,7 @@ import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220merge2';
 import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261219aud';
 import { VehicleHUD } from './hud.js?v=20261220city';
-import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261219col';
+import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
 import { PostFX } from './postfx.js?v=20261220merge2';
 
@@ -718,7 +718,7 @@ async function boot() {
         const offset = new THREE.Vector3(Math.sin(yawLookRad) * 6.4, 2.25 - lookPitch * 0.04, Math.cos(yawLookRad) * 6.4);
         offset.applyQuaternion(carQuat);
         const desired = carPos.clone().add(offset);
-        chaseCamPos.lerp(desired, 1 - Math.exp(-8.5 * frameDt));
+        chaseCamPos.lerp(desired, 1 - Math.exp(-14.0 * frameDt));
         camera.position.copy(chaseCamPos);
         chaseLookAt.copy(carPos).add(new THREE.Vector3(0, 0.72, 0));
         camera.lookAt(chaseLookAt);
