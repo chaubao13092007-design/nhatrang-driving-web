@@ -12,9 +12,9 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220street';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220real';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220street';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -336,7 +336,7 @@ export class OpenWorldMap {
     this.scene.traverse((o) => {
       if (!o.isMesh) return;
       const swap = (m) => {
-        if (!m || !m.isMeshBasicMaterial) return m;
+        if (!m || !m.isMeshBasicMaterial || m.userData?.keepBasic) return m;
         if (cache.has(m)) return cache.get(m);
         const isSign = !!m.map;
         const n = new THREE.MeshStandardMaterial({
@@ -468,7 +468,7 @@ export class OpenWorldMap {
 
     // 14 công trình biểu tượng 3D Nha Trang + 420 biển hiệu tên thật từ OSM
     try {
-      const poiRes = await fetch('./assets/data/nt_real_pois.json?v=20261220real');
+      const poiRes = await fetch('./assets/data/nt_real_pois.json?v=20261220street');
       if (poiRes.ok) {
         const poiData = await poiRes.json();
         this.realLandmarks = buildNhaTrangLandmarksAndPois({

@@ -365,9 +365,9 @@ def main():
         dx, dy = ox - proj.x, oy - proj.y
         ln_len = max(1e-4, math.hypot(dx, dy))
         nx, ny = dx / ln_len, dy / ln_len  # unit vector from road centerline toward building
-        # Place signboard near the building facade (or at half-road-width + 2.8 m if POI is deep inside)
+        # Place signboard near the sidewalk curb edge so it is cleanly visible to drivers (never buried inside a wall)
         half_w = {'trunk': 8.0, 'primary': 7.5, 'secondary': 6.0, 'tertiary': 4.8}.get(best_meta[0], 3.8)
-        place_d = min(max(half_w + 3.2, best_d - 0.5), half_w + 11.0)
+        place_d = min(max(half_w + 1.8, best_d - 1.6), half_w + 5.6)
         sx = proj.x + nx * place_d
         sz = -(proj.y + ny * place_d)
         if any((sx - p[0]) ** 2 + (sz - p[1]) ** 2 < 12.5 * 12.5 for p in placed):

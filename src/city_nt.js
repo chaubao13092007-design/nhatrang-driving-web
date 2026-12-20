@@ -17,36 +17,122 @@ const UV_SCALE = 0.12;
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
 
 // Nhựa đường + vạch sơn trong CÙNG một lưới: vạch được cắt sẵn khỏi mặt nhựa (không chồng hình → không nhấp nháy).
-// COLOR_0.a = 1 ở vạch sơn (màu sơn trong rgb), 0 ở mặt nhựa. Toạ độ texture lấy theo vị trí thế giới (không cần UV).
+// Làm dịu độ rỗ hạt cao, thêm vệt mòn bánh xe & sắc độ nhựa đường thật tự nhiên.
 function makeRoadMaterial(asphaltMat) {
   const m = asphaltMat.clone();
   m.vertexColors = true;
   m.flatShading = true;
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace(
-      '#include <uv_vertex>',
-      `#include <uv_vertex>
-      vec2 ntUv = (modelMatrix * vec4(position, 1.0)).xz * ${UV_SCALE.toFixed(3)};
-      #ifdef USE_MAP
-        vMapUv = ntUv;
-      #endif
-      #ifdef USE_NORMALMAP
-        vNormalMapUv = ntUv;
-      #endif
-      #ifdef USE_ROUGHNESSMAP
-        vRoughnessMapUv = ntUv;
-      #endif`
-    );
-    sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#if defined( USE_COLOR_ALPHA )
-        diffuseColor.rgb = mix(diffuseColor.rgb, vColor.rgb, vColor.a);
-      #elif defined( USE_COLOR )
-        diffuseColor.rgb *= vColor;
-      #endif`
-    );
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRdWPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRdWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+        vec2 ntUv = (modelMatrix * vec4(position, 1.0)).xz * ${UV_SCALE.toFixed(3)};
+        #ifdef USE_MAP
+          vMapUv = ntUv;
+        #endif
+        #ifdef USE_NORMALMAP
+          vNormalMapUv = ntUv;
+        #endif
+        #ifdef USE_ROUGHNESSMAP
+          vRoughnessMapUv = ntUv;
+        #endif`
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vRdWPos;
+        float rdHash(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#if defined( USE_COLOR_ALPHA )
+          // Dịu độ rỗ hạt nhựa đường & thêm mảng mòn nhẹ (giữ vạch sơn trắng/vàng sắc nét)
+          float _rdW = rdHash(floor(vRdWPos.xz * 0.12)) * 0.08 - 0.04;
+          float _rdF = sin(vRdWPos.x * 0.22 + vRdWPos.z * 0.14) * 0.03;
+          vec3 _asph = mix(diffuseColor.rgb, vec3(0.095, 0.10, 0.11), 0.36) * (1.0 + _rdW + _rdF);
+          diffuseColor.rgb = mix(_asph, vColor.rgb * 0.94, vColor.a);
+        #elif defined( USE_COLOR )
+          diffuseColor.rgb *= vColor;
+        #endif`
+      );
   };
-  m.customProgramCacheKey = () => 'ntRoad1';
+  m.customProgramCacheKey = () => 'ntRoad2';
+  return m;
+}
+
+// Vật liệu vỉa hè / quảng trường / bó vỉa / công viên / bãi cát (0 draw call thêm, 0 VRAM thêm):
+// - Vỉa hè & quảng trường: ron gạch terrazzo 0,45 m × 0,45 m + chênh sáng từng viên + vệt ố mép bó vỉa
+// - Thành đứng bó vỉa: vệt bẩn sát lòng đường + khe nối bê tông 1 m
+// - Cỏ công viên & cát biển: gợn sắc độ tự nhiên thay mảng màu phẳng
+function makeGroundMaterial() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
+  m.name = 'NT_Ground';
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrWPos;\nvarying vec3 vGrRPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 _gw = modelMatrix * vec4(transformed, 1.0);\nvGrWPos = _gw.xyz;\nvGrRPos = _gw.xyz - cameraPosition;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vGrWPos;
+        varying vec3 vGrRPos;
+        float grHash(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 _gCr = cross(dFdx(vGrRPos), dFdy(vGrRPos));
+        vec3 _gN = dot(_gCr, _gCr) > 1e-10 ? normalize(_gCr) : vec3(0.0, 1.0, 0.0);
+        float _gDist = length(vGrRPos);
+        float _gFade = 1.0 - smoothstep(32.0, 135.0, _gDist);
+        vec3 _gc = diffuseColor.rgb;
+        float _gMax = max(_gc.r, max(_gc.g, _gc.b));
+        float _gMin = min(_gc.r, min(_gc.g, _gc.b));
+        float _gSat = (_gMax - _gMin) / max(_gMax, 0.001);
+        float _gLum = dot(_gc, vec3(0.2126, 0.7152, 0.0722));
+        if (abs(_gN.y) > 0.65) {
+          if (_gSat < 0.24 && _gLum > 0.24) {
+            // Vỉa hè / quảng trường / sân bê tông: lát gạch 0,45 m + biến thiên nhẹ + mờ dần theo khoảng cách
+            vec2 _tu = vGrWPos.xz / 0.45;
+            vec2 _tf = fract(_tu);
+            float _grout = max(step(_tf.x, 0.065), step(_tf.y, 0.065));
+            float _tId = grHash(floor(_tu));
+            float _macro = grHash(floor(vGrWPos.xz * 0.16)) * 0.08 - 0.04;
+            float _tileMul = (1.0 - _grout * 0.16) * (0.94 + 0.12 * _tId) + _macro;
+            diffuseColor.rgb *= mix(1.0, _tileMul, _gFade * 0.92);
+          } else if (_gc.g > _gc.r * 1.06 && _gc.g > _gc.b * 1.06) {
+            // Thảm cỏ công viên / dải phân cách: gợn xanh tự nhiên
+            float _gr1 = grHash(floor(vGrWPos.xz * 0.65));
+            float _gr2 = sin(vGrWPos.x * 0.31) * cos(vGrWPos.z * 0.27);
+            diffuseColor.rgb *= 0.88 + 0.22 * _gr1 + 0.07 * _gr2;
+          } else if (_gc.r > _gc.b * 1.25 && _gLum > 0.32) {
+            // Bãi cát biển Trần Phú: vân gió mềm nhẹ
+            float _rip = sin(vGrWPos.x * 1.8 + sin(vGrWPos.z * 0.35) * 1.4) * 0.03;
+            float _sd = grHash(floor(vGrWPos.xz * 0.8)) * 0.05 - 0.025;
+            diffuseColor.rgb *= 1.0 + (_rip + _sd) * (0.4 + 0.6 * _gFade);
+          }
+        } else if (vGrWPos.y > -0.1 && vGrWPos.y < 0.25) {
+          // Thành đứng bó vỉa: vệt ố chân bó vỉa sát mặt nhựa + khe nối 1,0 m
+          float _curbAO = mix(0.66, 1.0, smoothstep(0.0, 0.11, vGrWPos.y));
+          float _seam = step(fract((vGrWPos.x + vGrWPos.z) * 0.8), 0.04);
+          diffuseColor.rgb *= _curbAO * (1.0 - _seam * 0.22 * _gFade);
+        }`
+      );
+  };
+  m.customProgramCacheKey = () => 'ntGroundTile1';
   return m;
 }
 
@@ -106,9 +192,15 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
           float dist = length(vBldRPos);
           float fade = 1.0 - smoothstep(135.0, 290.0, dist);
           if (abs(wN.y) > 0.65) {
-            if (vBldWPos.y > 2.5 && fade > 0.01) {
-              float n = ntHash(floor(vBldWPos.xz * 0.25)) * 0.14 - 0.07;
-              return vec4(vec3(1.0 + n * fade), 0.0);
+            if (vBldWPos.y > 2.5) {
+              // Mái tôn nhà phố Nha Trang thật (từ flycam đường 2/4): xanh dương, đỏ gạch, xanh ngọc, xám sáng
+              float rId = ntHash(floor(vBldWPos.xz * 0.095));
+              vec3 rCol = rId < 0.22 ? vec3(0.18, 0.36, 0.56)
+                : (rId < 0.40 ? vec3(0.56, 0.24, 0.20)
+                : (rId < 0.52 ? vec3(0.20, 0.44, 0.42)
+                : vec3(0.68, 0.69, 0.70)));
+              useShopTex = 0.68 * (1.0 - smoothstep(1400.0, 3200.0, dist));
+              return vec4(rCol, 0.0);
             }
             return vec4(1.0, 1.0, 1.0, 0.0);
           }
@@ -199,33 +291,40 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             float baseTone = ao * mix(1.0, 0.76, lintel) * mix(0.92, 1.0, smoothstep(0.0, 0.5, h));
             return vec4(vec3(mix(1.0, baseTone, fade)), 0.0);
           }
-          // Tầng trên (nhà ở & cao ốc ven biển): giữ shader nhẹ, sạch, không lặp ảnh
+          // Tầng trên: shader kính có chiều sâu giả (parallax gradient), khe giáp nhà, vệt nước mưa dưới gờ sàn
           float shade = ao;
           float tintMode = 0.0;
           float fl = floor((h - 4.10) / 3.3);
           float fy = fract((h - 4.10) / 3.3);
           float hi = smoothstep(15.0, 22.0, h);
-          float bayW = mix(3.4, 4.0, hi);
+          float bayW = 3.6; // hằng số để fract(u/bayW) không bị xéo/xoắn giữa tầng 15..22 m!
           float bx = fract(u / bayW);
           float bIdx = floor(u / bayW);
           float seed = ntHash(vec2(bIdx + houseId * 17.0, fl * 1.37 + floor(vSnap * 0.07)));
+          // Khe giáp giữa từng căn nhà ống & vệt mưa nhẹ dưới gờ sàn
+          float houseSeam = step(fract(u / 5.2), 0.032) * (1.0 - hi);
           float ledge = step(fy, 0.12);
-          float under = smoothstep(0.12, 0.22, fy);
-          shade *= ledge > 0.5 ? mix(0.82, 1.08, hi) : mix(0.87, 1.0, under);
-          float wx0 = mix(0.24, 0.09, hi), wx1 = mix(0.76, 0.91, hi);
-          float wy0 = mix(0.30, 0.18, hi), wy1 = mix(0.82, 0.86, hi);
+          float under = smoothstep(0.12, 0.25, fy);
+          float rain = (0.94 + 0.06 * ntHash(vec2(floor(u * 1.6), floor(vSnap * 0.5))));
+          shade *= (ledge > 0.5 ? mix(0.80, 1.08, hi) : mix(0.82, 1.0, under)) * mix(1.0, 0.72, houseSeam) * rain;
+          float wx0 = mix(0.22, 0.09, hi), wx1 = mix(0.78, 0.91, hi);
+          float wy0 = mix(0.28, 0.18, hi), wy1 = mix(0.82, 0.86, hi);
           float inWin = step(wx0, bx) * step(bx, wx1) * step(wy0, fy) * step(fy, wy1);
           float mullion = step(0.47, bx) * step(bx, 0.53);
           if (inWin > 0.5 && mullion < 0.5) {
             isGlass = 1.0;
             tintMode = hi > 0.5 ? 7.0 : 6.0;
+            // Chiều sâu giả trong cửa sổ: phần trên tối (trần), phần giữa có rèm/ánh trời phản chiếu
+            float wv = clamp((fy - wy0) / max(0.01, wy1 - wy0), 0.0, 1.0);
+            float curtain = step(0.55, seed) * step(bx, wx0 + 0.16);
+            shade = mix(0.58, 1.15, smoothstep(0.2, 0.95, 1.0 - wv)) * (curtain > 0.5 ? 1.32 : 1.0);
             float isLit = step(mix(0.76, 0.68, hi), seed);
             winEmit = mix(vec3(1.0, 0.76, 0.42), vec3(0.78, 0.88, 1.0), fract(seed * 13.7)) * isLit * mix(0.55, 0.72, hi);
           } else if (inWin > 0.5 && mullion > 0.5) {
-            shade *= 0.68;
+            shade *= 0.64;
           }
           if (hi > 0.5 && fy > 0.12 && fy < 0.34) {
-            shade *= 0.62;
+            shade *= 0.58;
             isGlass = max(isGlass, 0.5);
           }
           return vec4(vec3(mix(1.0, shade, fade)), tintMode * step(0.01, fade));
@@ -243,8 +342,8 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         } else {
           diffuseColor.rgb *= _ntF.r;
           if (_ntF.a >= 5.5) {
-            if (_ntF.a < 6.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.06, 0.09), 0.86);
-            else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.12, 0.19), 0.88);
+            vec3 glassTint = _ntF.a < 6.5 ? vec3(0.05, 0.08, 0.12) : vec3(0.06, 0.14, 0.22);
+            diffuseColor.rgb = mix(diffuseColor.rgb, glassTint * clamp(_ntF.r, 0.55, 1.4), 0.86);
           }
         }`
       )
@@ -259,23 +358,98 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         totalEmissiveRadiance += _ntEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntBldFacade5';
+  m.customProgramCacheKey = () => 'ntBldFacade8';
   return m;
 }
 
 // [HIỆU NĂNG] Cây, dừa, đèn, đèn tín hiệu được chia theo ô 500 m (mỗi ô vài InstancedMesh) thay vì một khối cho cả thành
 // phố: máy chỉ vẽ ô gần xe và trong khung nhìn; lượt vẽ bóng chỉ còn 1–4 ô quanh xe. Hình dạng/màu giữ y như cũ.
 // Bộ hình + vật liệu dùng chung cho mọi ô.
+// Quầng sáng vàng ấm dưới chân đèn đường ban đêm (Additive, 0 đèn PointLight động → giữ 60 FPS!)
+function makeLampPoolTexture() {
+  const s = 128;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = s;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(s * 0.5, s * 0.5, 2, s * 0.5, s * 0.5, s * 0.5);
+  g.addColorStop(0.0, 'rgba(255, 224, 160, 0.92)');
+  g.addColorStop(0.32, 'rgba(255, 182, 86, 0.52)');
+  g.addColorStop(0.68, 'rgba(245, 138, 42, 0.16)');
+  g.addColorStop(1.0, 'rgba(245, 138, 42, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function makePropKit() {
-  const palmTrunk = new THREE.CylinderGeometry(0.11, 0.23, 7.2, 8);
-  palmTrunk.translate(0, 3.6, 0);
-  const palmFrond = new THREE.BoxGeometry(0.62, 0.08, 3.1);
-  palmFrond.translate(0, 0, 1.45);
-  const treeTrunk = new THREE.CylinderGeometry(0.16, 0.26, 3.4, 5, 1, true);
-  treeTrunk.translate(0, 1.7, 0);
-  const treeCrown = new THREE.IcosahedronGeometry(2.4, 0); // 20 mặt — khung cây tạm, sẽ thay mô hình cây thật
-  treeCrown.scale(1, 0.78, 1);
-  treeCrown.translate(0, 4.6, 0);
+  // Dừa biển cong nhẹ có đốt (gộp 3 đoạn cong tạo dáng dừa Trần Phú thật thay cột thẳng)
+  const pSegs = [];
+  let px = 0, py = 0;
+  for (let i = 0; i < 4; i++) {
+    const r0 = 0.22 - i * 0.032, r1 = 0.19 - i * 0.032;
+    const h = 1.85;
+    const sg = new THREE.CylinderGeometry(r1, r0, h, 7).toNonIndexed();
+    sg.rotateZ(-0.04 * (i + 1));
+    sg.translate(px, py + h * 0.5, 0);
+    px += Math.sin(0.04 * (i + 1)) * h;
+    py += Math.cos(0.04 * (i + 1)) * h - 0.06;
+    pSegs.push(sg);
+  }
+  const palmTrunk = mergeGeometries(pSegs, false);
+  pSegs.forEach((g) => g.dispose());
+  // Tàu lá dừa cong rũ 3 đốt + nhọn mũi (thay thanh gỗ thẳng)
+  const f1 = new THREE.BoxGeometry(0.54, 0.06, 1.3).toNonIndexed();
+  f1.rotateX(-0.18); f1.translate(0, 0.12, 0.62);
+  const f2 = new THREE.BoxGeometry(0.64, 0.05, 1.35).toNonIndexed();
+  f2.rotateX(0.14); f2.translate(0, 0.16, 1.85);
+  const f3 = new THREE.ConeGeometry(0.30, 1.15, 4).toNonIndexed();
+  f3.scale(1.0, 1.0, 0.20); f3.rotateX(Math.PI * 0.5 + 0.52); f3.translate(0, -0.22, 2.88);
+  const palmFrond = mergeGeometries([f1, f2, f3], false);
+  f1.dispose(); f2.dispose(); f3.dispose();
+
+  // Cây đường phố (bàng biển / phượng vĩ): thân phân nhánh + 5 cụm tán lá xếp tầng tự nhiên (0 draw call thêm!)
+  const tMain = new THREE.CylinderGeometry(0.15, 0.27, 3.6, 6).toNonIndexed();
+  tMain.translate(0, 1.8, 0);
+  const tBr1 = new THREE.CylinderGeometry(0.07, 0.12, 1.8, 5).toNonIndexed();
+  tBr1.rotateZ(0.55); tBr1.translate(-0.48, 3.35, 0.22);
+  const tBr2 = new THREE.CylinderGeometry(0.07, 0.12, 1.7, 5).toNonIndexed();
+  tBr2.rotateZ(-0.52); tBr2.rotateY(1.1); tBr2.translate(0.42, 3.25, -0.25);
+  const treeTrunk = mergeGeometries([tMain, tBr1, tBr2], false);
+  tMain.dispose(); tBr1.dispose(); tBr2.dispose();
+
+  const crParts = [
+    [0.0, 4.95, 0.0, 1.95, 1.05, 1.85],
+    [-1.15, 4.45, 0.55, 1.55, 0.85, 1.45],
+    [1.10, 4.55, -0.45, 1.50, 0.88, 1.40],
+    [0.35, 5.45, 0.65, 1.35, 0.78, 1.30],
+    [-0.45, 5.30, -0.80, 1.30, 0.76, 1.25],
+  ].map(([cx, cy, cz, sx, sy, sz], idx) => {
+    const cg = new THREE.DodecahedronGeometry(1.0, 0).toNonIndexed();
+    cg.scale(sx, sy, sz);
+    cg.rotateY(idx * 0.85);
+    cg.translate(cx, cy, cz);
+    return cg;
+  });
+  const treeCrown = mergeGeometries(crParts, false);
+  crParts.forEach((g) => g.dispose());
+
+  // Bồn nước inox Sơn Hà sân thượng (đặc trưng mái nhà ống Việt Nam)
+  const wtCyl = new THREE.CylinderGeometry(0.46, 0.46, 1.35, 10).toNonIndexed();
+  wtCyl.rotateZ(Math.PI * 0.5); wtCyl.translate(0, 0.92, 0);
+  const wtLeg1 = new THREE.BoxGeometry(0.92, 0.46, 0.08).toNonIndexed();
+  wtLeg1.translate(0, 0.23, 0.34);
+  const wtLeg2 = new THREE.BoxGeometry(0.92, 0.46, 0.08).toNonIndexed();
+  wtLeg2.translate(0, 0.23, -0.34);
+  const waterTank = mergeGeometries([wtCyl, wtLeg1, wtLeg2], false);
+  wtCyl.dispose(); wtLeg1.dispose(); wtLeg2.dispose();
+
+  // Quầng đèn đường phẳng dán sát mặt nhựa
+  const lampPool = new THREE.PlaneGeometry(11.5, 11.5);
+  lampPool.rotateX(-Math.PI * 0.5);
+  lampPool.translate(0, 0.05, -2.2);
+
   // cột đèn 8 m + tay vươn: cùng vật liệu thép → gộp một hình (bớt 1 lệnh vẽ mỗi ô)
   const lampPole = new THREE.CylinderGeometry(0.07, 0.11, 8, 6);
   lampPole.translate(0, 4, 0);
@@ -316,15 +490,27 @@ function makePropKit() {
   // Cột biển tên đường (ống thép mạ kẽm Ø52–68 mm cao 3,35 m đặt trên vỉa hè y = 0,15 m)
   const signPole = new THREE.CylinderGeometry(0.026, 0.034, 3.35, 6);
   signPole.translate(0, 1.675, 0);
+  const poolTex = makeLampPoolTexture();
   return {
-    palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead,
+    palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead, lampPool, waterTank,
     sigPole, sigBox, sigLensR, sigLensY, sigLensG, bsFrame, bsRoof, signPole,
     palmTrunkMat: new THREE.MeshStandardMaterial({ color: 0x7a593f, roughness: 0.9 }),
-    palmFrondMat: new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.72 }),
-    treeTrunkMat: new THREE.MeshStandardMaterial({ color: 0x5d4636, roughness: 0.92 }),
-    treeCrownMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, flatShading: true }),
+    palmFrondMat: new THREE.MeshStandardMaterial({ color: 0x2d7b31, roughness: 0.72 }),
+    treeTrunkMat: new THREE.MeshStandardMaterial({ color: 0x564131, roughness: 0.92 }),
+    treeCrownMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, flatShading: true }),
     steel: new THREE.MeshStandardMaterial({ color: 0x8f969c, metalness: 0.5, roughness: 0.45 }),
+    tankMat: new THREE.MeshStandardMaterial({ color: 0xdbe2e8, metalness: 0.86, roughness: 0.24 }),
     lampHeadMat: new THREE.MeshStandardMaterial({ color: 0xd7d7d2, roughness: 0.4, emissive: 0xffc77a, emissiveIntensity: 0 }),
+    lampPoolMat: Object.assign(new THREE.MeshBasicMaterial({
+      map: poolTex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }), { userData: { keepBasic: true } }),
+    lampPoolMeshes: [],
     sigPoleMat: new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.45 }),
     sigBoxMat: new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.5 }),
     sigLensRMat: new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 2.2, roughness: 0.3 }),
@@ -478,7 +664,7 @@ function buildPalms(kit, parent, list) {
   if (!list.length) return;
   const n = list.length;
   const trunks = new THREE.InstancedMesh(kit.palmTrunk, kit.palmTrunkMat, n);
-  const fronds = new THREE.InstancedMesh(kit.palmFrond, kit.palmFrondMat, n * 8);
+  const fronds = new THREE.InstancedMesh(kit.palmFrond, kit.palmFrondMat, n * 10);
   trunks.castShadow = fronds.castShadow = true;
   const d = new THREE.Object3D();
   const f = new THREE.Object3D();
@@ -486,15 +672,16 @@ function buildPalms(kit, parent, list) {
   let k = 0;
   list.forEach(([x, z, s, i], li) => {
     d.position.set(x, 0.15, z);
-    d.rotation.set(0.05, i * 0.9, (i % 2 ? 1 : -1) * 0.08);
+    d.rotation.set(0.03, i * 1.15, (i % 2 ? 1 : -1) * 0.05);
     d.scale.setScalar(s);
     d.updateMatrix();
     trunks.setMatrixAt(li, d.matrix);
-    top.set(0, 7.1, 0).applyMatrix4(d.matrix);
-    for (let j = 0; j < 8; j++) {
+    // Khớp đỉnh thân dừa cong (4 đốt: x≈0.74, y≈7.10)
+    top.set(0.74, 7.10, 0).applyMatrix4(d.matrix);
+    for (let j = 0; j < 10; j++) {
       f.position.copy(top);
-      f.rotation.set(0.42 + (j % 2) * 0.16, (j / 8) * Math.PI * 2 + i * 0.5, 0, 'YXZ');
-      f.scale.set(s, s, s * (0.88 + (j % 3) * 0.12));
+      f.rotation.set(0.18 + (j % 3) * 0.22, (j / 10) * Math.PI * 2 + i * 0.5, 0, 'YXZ');
+      f.scale.set(s, s, s * (0.85 + (j % 3) * 0.14));
       f.updateMatrix();
       fronds.setMatrixAt(k++, f.matrix);
     }
@@ -528,22 +715,36 @@ function buildTrees(kit, parent, list, castShadow = true) {
   return [trunks, crowns];
 }
 
-// Cột đèn đường (cột 8 m + tay vươn + chao đèn tự sáng ban đêm; nhận tuỳ chọn y cho đèn trên cầu cao)
+// Cột đèn đường (cột 8 m + tay vươn + chao đèn tự sáng ban đêm + quầng sáng vàng ấm dưới mặt đường, 0 đèn động!)
 function buildLamps(kit, parent, list) {
   if (!list.length) return;
   const n = list.length;
   const poles = new THREE.InstancedMesh(kit.lampPoleArm, kit.steel, n);
   const heads = new THREE.InstancedMesh(kit.lampHead, kit.lampHeadMat, n);
-  poles.castShadow = false; // tắt đổ bóng cột đèn mảnh để nhẹ shadow pass
+  const pools = new THREE.InstancedMesh(kit.lampPool, kit.lampPoolMat, n);
+  poles.castShadow = false;
+  pools.castShadow = false;
+  pools.receiveShadow = false;
+  pools.renderOrder = 2;
+  pools.layers.set(LAYER_MAIN_ONLY);
+  pools.visible = kit.lampPoolMat.opacity > 0.01;
   const d = new THREE.Object3D();
+  const dp = new THREE.Object3D();
   list.forEach(([x, z, yaw, y], i) => {
-    d.position.set(x, y !== undefined ? y : 0.15, z);
+    const by = y !== undefined ? y : 0.15;
+    d.position.set(x, by, z);
     d.rotation.set(0, yaw, 0);
     d.updateMatrix();
     poles.setMatrixAt(i, d.matrix);
     heads.setMatrixAt(i, d.matrix);
+    // Quầng sáng đặt sát mặt đường dưới đầu tay vươn đèn
+    dp.position.set(x, by - 0.15 + 0.04, z);
+    dp.rotation.set(0, yaw, 0);
+    dp.updateMatrix();
+    pools.setMatrixAt(i, dp.matrix);
   });
-  parent.add(poles, heads);
+  kit.lampPoolMeshes.push(pools);
+  parent.add(poles, heads, pools);
 }
 
 // Đèn tín hiệu giao thông tại nút OSM highway=traffic_signals (trụ tay vươn 5,6 m + 3 bóng đỏ/vàng/xanh)
@@ -860,7 +1061,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
 
   const mats = {
     NT_Road: makeRoadMaterial(asphaltMat),
-    NT_Ground: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }),
+    NT_Ground: makeGroundMaterial(),
     NT_Building: makeBuildingMaterial(shopTex, zoneMaskTex, [-4021.1, 1963.4, -3478.1, 2827.3]),
   };
   mats.NT_Road.name = 'NT_Road';
@@ -946,6 +1147,30 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
       t.bld.updateMatrixWorld(true);
     }
     t.bld.userData.genHouses = t.gen.length; // số nhà phát sinh đã gộp vào ô này
+    // Bồn nước inox Sơn Hà sân thượng (~16% nhà ống >= 2 tầng, 1 draw call / ô, chỉ camera chính)
+    const tanks = [];
+    for (let i = 0; i < t.gen.length; i++) {
+      const gh = t.gen[i];
+      const [ox, oz, ux, uz, nx, nz, w, d, h] = gh;
+      if (h < 6.0 || w < 3.4 || d < 4.5) continue;
+      if (((Math.imul(i + 17, 2654435761) >>> 0) % 100) >= 16) continue;
+      tanks.push([ox + ux * w * 0.5 + nx * d * 0.62, data.heights.ground + h, oz + uz * w * 0.5 + nz * d * 0.62, Math.atan2(uz, ux)]);
+    }
+    if (tanks.length && kit.waterTank) {
+      const tm = new THREE.InstancedMesh(kit.waterTank, kit.tankMat, tanks.length);
+      tm.name = 'NT_WaterTanks';
+      tm.castShadow = false;
+      tm.receiveShadow = false;
+      tm.layers.set(LAYER_MAIN_ONLY);
+      const td = new THREE.Object3D();
+      tanks.forEach(([tx, ty, tz, ry], k) => {
+        td.position.set(tx, ty, tz);
+        td.rotation.set(0, ry, 0);
+        td.updateMatrix();
+        tm.setMatrixAt(k, td.matrix);
+      });
+      t.root.add(tm);
+    }
     t.gen = null;
   };
 
@@ -1188,6 +1413,8 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
     nearestRoad,
     setNight(isNight) {
       kit.lampHeadMat.emissiveIntensity = isNight ? 2.2 : 0;
+      kit.lampPoolMat.opacity = isNight ? 0.54 : 0.0;
+      for (const pm of kit.lampPoolMeshes) pm.visible = !!isNight;
       if (kit.signPlateMat) kit.signPlateMat.emissiveIntensity = isNight ? 0.18 : 0;
       if (mats.NT_Building.userData.facadeUniforms) mats.NT_Building.userData.facadeUniforms.uNight.value = isNight ? 1.0 : 0.0;
     },
