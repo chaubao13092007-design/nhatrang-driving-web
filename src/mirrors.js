@@ -403,7 +403,7 @@ export class RealMirrorSystem {
       m.age++;
       T.c.copy(m.cM).applyMatrix4(wrap.matrixWorld);
       T.n.copy(m.nM).applyMatrix3(T.m3).normalize();
-      const facing = T.E.clone().sub(T.c).dot(T.n);
+      const facing = T.dE.copy(T.E).sub(T.c).dot(T.n);
       if (facing < 0.01) continue;
       T.sphere.center.copy(T.c);
       T.sphere.radius = m.radius;

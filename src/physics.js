@@ -42,7 +42,7 @@ export const VIOS_CONFIG = {
   unsprungMass: 35, // kg mỗi bánh (lốp 185/60R15 + vành thép + phanh + nửa cánh tay đòn)
   tyreVertK: 200000, // N/m độ cứng đứng của lốp 185/60R15 bơm 2,3 bar
   tyreVertC: 1200, // N·s/m giảm chấn trong thành lốp
-  contactOffsets: [-0.2, -0.15, -0.1, -0.05, 0, 0.05, 0.1, 0.15, 0.2], // m, dò mặt đường ở 9 điểm dọc vòng bánh
+  contactOffsets: [-0.2, -0.1, 0, 0.1, 0.2], // [TỐI ƯU] 5 điểm dọc vòng bánh (-44% raycast Rapier trên lưới thành phố; vẫn khớp mô tả & tyreEnvelopeLen)
   tyreEnvelopeLen: 0.32, // m, lốp 'ôm' mấp mô ngắn hơn ~2 lần chiều dài vết tiếp xúc (gờ vuông được làm tròn như lốp thật)
   tyreMaxDefl: 0.07, // m, lốp bẹp tối đa ~7 cm trước khi vành chạm (gờ cao hơn thì vành đẩy bánh lên như bánh cứng)
   antiRollFront: 7000, // [SỬA vòng kiểm tra 3] 4200 → 7000: lốp có độ nhún nên thân nghiêng thêm, tăng thanh cân bằng để giữ ~5,7 °/g
@@ -1442,35 +1442,50 @@ export class ViosVehicle {
     if (this.prevLinVel) {
       aBodyUp = ((linVel.x - this.prevLinVel.x) * up.x + (linVel.y - this.prevLinVel.y) * up.y + (linVel.z - this.prevLinVel.z) * up.z) / dt;
       aBodyUp = clamp(aBodyUp, -60, 60);
+    } else {
+      this.prevLinVel = new THREE.Vector3();
     }
-    this.prevLinVel = linVel.clone();
+    this.prevLinVel.copy(linVel);
+    // [TỐI ƯU] Tái sử dụng Vector3 & Ray để không sinh ~25k object rác mỗi giây trong vòng 120 Hz
+    const _sc = this._stepScratch || (this._stepScratch = {
+      wm: new THREE.Vector3(), org: new THREE.Vector3(), n: new THREE.Vector3(),
+      rVec: new THREE.Vector3(), ptVel: new THREE.Vector3(), cr: new THREE.Vector3(),
+      wf: new THREE.Vector3(), fLat: new THREE.Vector3(), fLon: new THREE.Vector3(),
+      pLat: new THREE.Vector3(), pLon: new THREE.Vector3(),
+      ray: new this.RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }),
+    });
+    _sc.ray.dir.x = down.x; _sc.ray.dir.y = down.y; _sc.ray.dir.z = down.z;
     for (const w of this.wheels) {
       w.steer = w.front ? ackermann(this.rackAngle, w.isLeft, C.wheelbase, C.trackFront) : 0;
-      const worldMount = w.mount.clone().applyQuaternion(q).add(pos);
+      const worldMount = _sc.wm.copy(w.mount).applyQuaternion(q).add(pos);
       // độ cao mặt đường ở từng điểm (quy ra độ nén), và bao của bánh tròn cứng
       let gSum = 0, wSum = 0, rigid = -1, best = null, bestX = 0, center = null;
+      let bestToi = 0, bestNx = 0, bestNy = 1, bestNz = 0;
+      let centerToi = 0, centerNx = 0, centerNy = 1, centerNz = 0;
       for (const x of C.contactOffsets) {
-        const org = worldMount.clone().addScaledVector(forward, x);
-        const ray = new this.RAPIER.Ray({ x: org.x, y: org.y, z: org.z }, { x: down.x, y: down.y, z: down.z });
-        const hit = this.world.castRayAndGetNormal(ray, maxRay + 0.1, true, undefined, undefined, this.chassisCollider, this.body);
+        const org = _sc.org.copy(worldMount).addScaledVector(forward, x);
+        _sc.ray.origin.x = org.x; _sc.ray.origin.y = org.y; _sc.ray.origin.z = org.z;
+        const hit = this.world.castRayAndGetNormal(_sc.ray, maxRay + 0.1, true, undefined, undefined, this.chassisCollider, this.body);
         const gx = hit ? w.rest + Rw0 - hit.timeOfImpact : -0.5; // mặt đường cao bao nhiêu so với lúc bánh vừa chạm
         const wx = Math.pow(Math.cos((Math.PI * 0.5 * x) / C.tyreEnvelopeLen), 2);
         gSum += wx * gx; wSum += wx;
         const c = gx - (Rw0 - Math.sqrt(Rw0 * Rw0 - x * x)); // độ nén nếu bánh cứng chạm điểm này
-        if (hit && c > rigid) { rigid = c; best = hit; bestX = x; }
-        if (x === 0 && hit) center = hit;
+        if (hit && c > rigid) { rigid = c; best = hit; bestX = x; bestToi = hit.timeOfImpact; bestNx = hit.normal.x; bestNy = hit.normal.y; bestNz = hit.normal.z; }
+        if (x === 0 && hit) { center = hit; centerToi = hit.timeOfImpact; centerNx = hit.normal.x; centerNy = hit.normal.y; centerNz = hit.normal.z; }
       }
       // lốp ôm mấp mô: lấy độ cao trung bình có trọng số quanh vết tiếp xúc, nhưng không để vành 'xuyên' gờ cao
       let cg = Math.max(gSum / wSum, rigid - C.tyreMaxDefl);
       if (cg > rigid) cg = rigid; // không cao hơn bánh cứng (mép ổ gà, chạy ra khỏi mép đường)
-      if (center && rigid - (w.rest + Rw0 - center.timeOfImpact) < 0.005) { best = center; bestX = 0; }
+      if (center && rigid - (w.rest + Rw0 - centerToi) < 0.005) { best = center; bestX = 0; bestToi = centerToi; bestNx = centerNx; bestNy = centerNy; bestNz = centerNz; }
       w.lastComp = w.comp;
       const touching = best !== null && cg > 0;
       if (touching) {
-        w.hitPoint = worldMount.clone().addScaledVector(forward, bestX).addScaledVector(down, best.timeOfImpact);
-        const n = new THREE.Vector3(best.normal.x, best.normal.y, best.normal.z);
+        if (!w.hitPoint) w.hitPoint = new THREE.Vector3();
+        w.hitPoint.copy(worldMount).addScaledVector(forward, bestX).addScaledVector(down, bestToi);
+        const n = _sc.n.set(bestNx, bestNy, bestNz);
         if (n.dot(up) < 0) n.negate();
-        w.normal = n.lengthSq() > 0.5 ? n.normalize() : up.clone();
+        if (!w.normal) w.normal = new THREE.Vector3();
+        if (n.lengthSq() > 0.5) w.normal.copy(n).normalize(); else w.normal.copy(up);
       } else {
         w.hitPoint = null;
       }
@@ -1558,12 +1573,13 @@ export class ViosVehicle {
       w.fx0 = 0; w.kSlope = 0; w.vx = 0; w.vy = 0; w.mu = 0;
       if (!w.grounded || w.fz <= 0) { w.tanA *= 1 - Math.min(1, dt * 12); continue; }
       const n = w.normal;
-      const rVec = w.hitPoint.clone().sub(com);
-      const ptVel = linVel.clone().add(new THREE.Vector3().crossVectors(angVel, rVec));
-      const wf = forward.clone().applyAxisAngle(up, w.steer);
-      const wF = wf.addScaledVector(n, -wf.dot(n)).normalize(); // wheel heading in the road plane
-      const wR = new THREE.Vector3().crossVectors(wF, n).normalize();
-      w.wF = wF; w.wR = wR;
+      const rVec = _sc.rVec.copy(w.hitPoint).sub(com);
+      const ptVel = _sc.ptVel.copy(linVel).add(_sc.cr.crossVectors(angVel, rVec));
+      const wf = _sc.wf.copy(forward).applyAxisAngle(up, w.steer);
+      if (!w.wF) w.wF = new THREE.Vector3();
+      if (!w.wR) w.wR = new THREE.Vector3();
+      const wF = w.wF.copy(wf).addScaledVector(n, -wf.dot(n)).normalize(); // wheel heading in the road plane
+      const wR = w.wR.crossVectors(wF, n).normalize();
       w.vx = ptVel.dot(wF);
       w.vy = ptVel.dot(wR);
       // [SỬA] bám theo tải giống Roblox: (tải / tải tĩnh)^-0,11, nhân thêm mất bám do camber
@@ -1958,15 +1974,15 @@ export class ViosVehicle {
         true
       );
       // Sideways force acts at the suspension roll centre, drive/brake force near the ground (little anti-dive)
-      const pLat = w.hitPoint.clone().addScaledVector(n, w.front ? C.rollCenterFront : C.rollCenterRear);
-      const fLat = w.wR.clone().multiplyScalar(fyUse);
+      const pLat = _sc.pLat.copy(w.hitPoint).addScaledVector(n, w.front ? C.rollCenterFront : C.rollCenterRear);
+      const fLat = _sc.fLat.copy(w.wR).multiplyScalar(fyUse);
       this.body.addForceAtPoint({ x: fLat.x, y: fLat.y, z: fLat.z }, { x: pLat.x, y: pLat.y, z: pLat.z }, true);
       // [SỬA] lực phanh bánh trước đặt cao comHeight×antiDive, lực kéo bánh sau comHeight×antiSquat, còn lại ở mặt đường (Roblox)
       let longH = 0;
       if (w.front && fxUse * Math.sign(this.speedMS || 1) < 0) longH = C.comHeight * C.antiDive;
       else if (!w.front && fxUse > 0) longH = C.comHeight * C.antiSquat;
-      const pLon = w.hitPoint.clone().addScaledVector(n, longH);
-      const fLon = w.wF.clone().multiplyScalar(fxUse + fRoll);
+      const pLon = _sc.pLon.copy(w.hitPoint).addScaledVector(n, longH);
+      const fLon = _sc.fLon.copy(w.wF).multiplyScalar(fxUse + fRoll);
       this.body.addForceAtPoint({ x: fLon.x, y: fLon.y, z: fLon.z }, { x: pLon.x, y: pLon.y, z: pLon.z }, true);
       w.slip = f.s;
       w.spin -= w.omega * dt;

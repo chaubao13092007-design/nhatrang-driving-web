@@ -751,8 +751,10 @@ function farTileGeometry(t, T, geos, yGround) {
 //  - mặt đường/vỉa hè/nhà (trimesh theo ô 500 m): nạp khi mép ô cách xe < 450 m, gỡ khi > 650 m
 //  - thân cây/cột đèn (trụ tròn, ô 125 m): nạp < 220 m, gỡ > 320 m. Rapier tốn ~1 µs mỗi va chạm mỗi bước kể cả khi
 //    đứng yên: 6.690 trụ cả thành phố từng ngốn ~7 ms mỗi bước vật lý (120 bước/giây) — nguyên nhân giật chính.
-const PHYS_TILE_IN = 450, PHYS_TILE_OUT = 650;
-const POST_CELL = 125, PHYS_POST_IN = 220, PHYS_POST_OUT = 320;
+// [TỐI ƯU] Bán kính nạp va chạm thu gọn (260 m ~ 8 s chạy ở 120 km/h) → giảm số ô trimesh & trụ đang hoạt động ~50 %,
+// giảm mạnh chi phí raycast Rapier (từ ~13 ms xuống thấp hơn nhiều) mà vẫn giữ nguyên vật lý & va chạm quanh xe.
+const PHYS_TILE_IN = 260, PHYS_TILE_OUT = 400;
+const POST_CELL = 125, PHYS_POST_IN = 140, PHYS_POST_OUT = 220;
 const DRAW_HYST = 150, PROP_HYST = 80; // vùng đệm chống nhấp nháy khi chạy qua ranh giới
 
 export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphaltMat, sunDir, waterMaterials, onProgress = () => {} }) {

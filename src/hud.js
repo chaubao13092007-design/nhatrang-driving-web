@@ -33,6 +33,8 @@ export class VehicleHUD {
     this.fpsFrames = 0;
     this.fpsLast = performance.now();
     this.currentFps = 60;
+    this._tachoBg = null;
+    this._lastTachoRpm = -1;
   }
 
   showToast(msg, durationMs = 2800) {
@@ -45,102 +47,71 @@ export class VehicleHUD {
     }, durationMs);
   }
 
-  drawTachometer(rpm) {
-    const ctx = this.tctx;
-    if (!ctx) return;
-    const w = this.tachoCanvas.width;
-    const h = this.tachoCanvas.height;
-    const cx = w / 2;
-    const cy = h / 2;
-    const r = 72;
-
-    ctx.clearRect(0, 0, w, h);
-
-    // Dial background
+  _ensureTachoBg(w, h) {
+    if (this._tachoBg && this._tachoBg.width === w && this._tachoBg.height === h) return this._tachoBg;
+    const off = document.createElement('canvas');
+    off.width = w; off.height = h;
+    const ctx = off.getContext('2d');
+    const cx = w / 2, cy = h / 2, r = 72;
     const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, r + 8);
     grad.addColorStop(0, '#142033');
     grad.addColorStop(1, '#090e18');
     ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + 6, 0, Math.PI * 2);
-    ctx.fill();
-
+    ctx.beginPath(); ctx.arc(cx, cy, r + 6, 0, Math.PI * 2); ctx.fill();
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
     ctx.stroke();
-
-    // Angle sweep: 135 deg to 405 deg (270 deg span for 0..8000 RPM)
-    const startA = (135 * Math.PI) / 180;
-    const spanA = (270 * Math.PI) / 180;
-    const maxRpm = 8000;
-
-    // Redline arc (6300..8000 RPM)
-    const redStart = startA + (6300 / maxRpm) * spanA;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r - 6, redStart, startA + spanA);
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 6;
-    ctx.stroke();
-
-    // Ticks & Numbers
+    const startA = (135 * Math.PI) / 180, spanA = (270 * Math.PI) / 180, maxRpm = 8000;
+    ctx.beginPath(); ctx.arc(cx, cy, r - 6, startA + (6300 / maxRpm) * spanA, startA + spanA);
+    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 6; ctx.stroke();
     ctx.font = 'bold 12px Segoe UI, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let k = 0; k <= 8; k++) {
-      const frac = k / 8;
-      const a = startA + frac * spanA;
+      const a = startA + (k / 8) * spanA;
       const isRed = k * 1000 >= 6300;
-      ctx.strokeStyle = isRed ? '#f87171' : '#e2e8f0';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = isRed ? '#f87171' : '#e2e8f0'; ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * (r - 12), cy + Math.sin(a) * (r - 12));
       ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
       ctx.stroke();
-
       ctx.fillStyle = isRed ? '#fca5a5' : '#cbd5e1';
       ctx.fillText(String(k), cx + Math.cos(a) * (r - 24), cy + Math.sin(a) * (r - 24));
-
       if (k < 8) {
         const aHalf = startA + ((k + 0.5) / 8) * spanA;
-        ctx.strokeStyle = 'rgba(148,163,184,0.5)';
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(148,163,184,0.5)'; ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(aHalf) * (r - 8), cy + Math.sin(aHalf) * (r - 8));
         ctx.lineTo(cx + Math.cos(aHalf) * (r - 2), cy + Math.sin(aHalf) * (r - 2));
         ctx.stroke();
       }
     }
-
-    // Label
-    ctx.fillStyle = '#64748b';
-    ctx.font = 'bold 9.5px Segoe UI, sans-serif';
+    ctx.fillStyle = '#64748b'; ctx.font = 'bold 9.5px Segoe UI, sans-serif';
     ctx.fillText('x1000 RPM', cx, cy + 25);
+    this._tachoBg = off;
+    return off;
+  }
+
+  drawTachometer(rpm) {
+    const ctx = this.tctx;
+    if (!ctx || !this.tachoCanvas.offsetParent) return; // ẩn ở chế độ Khoang lái: khỏi vẽ
+    if (Math.abs(rpm - this._lastTachoRpm) < 15 && this._lastTachoRpm >= 0) return;
+    this._lastTachoRpm = rpm;
+    const w = this.tachoCanvas.width, h = this.tachoCanvas.height;
+    const cx = w / 2, cy = h / 2, r = 72;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(this._ensureTachoBg(w, h), 0, 0);
     ctx.fillStyle = '#94a3b8';
     ctx.font = 'bold 11px Segoe UI, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(`${Math.round(rpm)}`, cx, cy + 40);
-
-    // Needle
-    const clamped = Math.max(0, Math.min(maxRpm, rpm));
-    const needleA = startA + (clamped / maxRpm) * spanA;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(needleA);
-    ctx.beginPath();
-    ctx.moveTo(-10, -2.5);
-    ctx.lineTo(r - 12, 0);
-    ctx.lineTo(-10, 2.5);
-    ctx.closePath();
-    ctx.fillStyle = '#fb7185';
-    ctx.shadowColor = '#f43f5e';
-    ctx.shadowBlur = 8;
-    ctx.fill();
-    ctx.restore();
-
-    // Center cap
-    ctx.beginPath();
-    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
-    ctx.fillStyle = '#334155';
-    ctx.fill();
+    const startA = (135 * Math.PI) / 180, spanA = (270 * Math.PI) / 180;
+    const needleA = startA + (Math.max(0, Math.min(8000, rpm)) / 8000) * spanA;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(needleA);
+    ctx.beginPath(); ctx.moveTo(-10, -2.5); ctx.lineTo(r - 12, 0); ctx.lineTo(-10, 2.5); ctx.closePath();
+    ctx.fillStyle = '#fb7185'; // bỏ shadowBlur=8 gây tốn CPU Chrome mỗi khung
+    ctx.fill(); ctx.restore();
+    ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#334155'; ctx.fill();
   }
 
   update(car, carPos, yawRad, steerMode) {

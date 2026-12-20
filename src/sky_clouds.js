@@ -56,7 +56,7 @@ export class SkyLayers {
         float fbm(vec2 p) {
           float v = 0.0; float a = 0.5;
           mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
-          for (int i = 0; i < 6; i++) { v += a * noise(p); p = m * p; a *= 0.5; }
+          for (int i = 0; i < 4; i++) { v += a * noise(p); p = m * p; a *= 0.5; }
           return v;
         }
 
@@ -67,6 +67,7 @@ export class SkyLayers {
           vec2 uv = d.xz / (d.y + 0.12) * 1.15 + wind;
           float n = fbm(uv * 1.3);
           float density = smoothstep(1.0 - uCoverage, 1.0 - uCoverage + 0.32, n);
+          if (density <= 0.005) discard; // [TỐI ƯU] bỏ hẳn lượt lấy mẫu fbm thứ 2 trên nền trời quang
           // Self-shadowing: sample again offset towards the sun
           vec2 toSun = normalize(uSunDir.xz + 1e-4) * 0.06;
           float n2 = fbm(uv * 1.3 + toSun);

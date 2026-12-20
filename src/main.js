@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261220steer2';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220opt1';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220opt1';
-import { RealMirrorSystem } from './mirrors.js?v=20261220perf';
+import { ViosVehicle } from './physics.js?v=20261220perf2';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220perf2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220perf2';
+import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
 import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220opt1';
 import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261219aud';
-import { VehicleHUD } from './hud.js?v=20261220city';
+import { VehicleHUD } from './hud.js?v=20261220perf2';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
 import { PostFX } from './postfx.js?v=20261220opt1';
