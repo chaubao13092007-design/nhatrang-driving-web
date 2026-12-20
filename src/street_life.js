@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220st1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220aaa1';
 
 // Đời sống đường phố Nha Trang (tối ưu 60 FPS — đối chiếu ảnh thực tế 2023–2025 baokhanhhoa.vn, dashcam Trần Phú & nội đô):
 // 1. Xe máy đỗ vỉa hè, bàn ghế nhựa cà phê, mái hiên bạt kẻ sọc đặc trưng Việt Nam.
@@ -345,6 +345,36 @@ function makeMedianDualLampGeos() {
     poleGeo: mergeGeometries(parts, false),
     headGeo: mergeGeometries(headParts, false),
   };
+}
+
+function makeMedianShrubTex() {
+  return makeCanvasTex(256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const greens = ['#265422', '#316a2a', '#3f7c30', '#508d36', '#61993e'];
+    for (let i = 0; i < 120; i++) {
+      const a = i * 2.39996;
+      const r = Math.pow((i + 0.5) / 120, 0.62) * 102;
+      const cx = w * 0.5 + Math.cos(a) * r;
+      const cy = h * 0.56 + Math.sin(a) * r * 0.72;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(a + Math.sin(i * 3.1) * 0.6);
+      ctx.fillStyle = greens[i % greens.length];
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 18 + (i % 5) * 3, 9 + (i % 3) * 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Chùm hoa vàng rực & hoa giấy hồng tím đặc trưng dải phân cách Trần Phú
+    for (let b = 0; b < 22; b++) {
+      const bx = 46 + ((b * 37) % 164);
+      const by = 78 + ((b * 53) % 108);
+      ctx.fillStyle = b % 3 === 0 ? '#d946ef' : (b % 2 === 0 ? '#facc15' : '#eab308');
+      ctx.beginPath();
+      ctx.arc(bx, by, 5.5 + (b % 3) * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
 }
 
 // Helper thêm 1 tấm biển 2 mặt vào mảng hình học gộp (có UV riêng)
@@ -785,16 +815,29 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
   }
 
   if (medianBeds.length) {
-    // Đặt trực tiếp cụm cây bụi xanh/vàng trên dải cỏ bó vỉa trắng OSM sẵn có (không vẽ đè hộp trắng kép!)
+    // Cụm cây bụi nhiệt đới & hoa vàng/hoa giấy botanical alpha-cutout trên dải cỏ OSM (bỏ khối cầu đa diện nhẵn!)
     const shParts = [];
-    for (const sz of [-5.2, -2.6, 0, 2.6, 5.2]) {
-      const s = new THREE.IcosahedronGeometry(0.68, 1);
-      s.scale(0.95, 0.72, 1.38);
-      s.translate(0, 0.42, sz);
-      shParts.push(toNI(s));
+    const centers = [-5.4, -3.6, -1.8, 0, 1.8, 3.6, 5.4];
+    for (let ci = 0; ci < centers.length; ci++) {
+      const sz = centers[ci];
+      const sc = 1.05 + (ci % 3) * 0.14;
+      for (let k = 0; k < 3; k++) {
+        const card = new THREE.PlaneGeometry(1.45 * sc, 1.08 * sc).toNonIndexed();
+        card.rotateX(-0.18 + (k - 1) * 0.14);
+        card.rotateY((k * Math.PI) / 3 + ci * 0.55);
+        card.translate((k - 1) * 0.12, 0.44 * sc, sz);
+        shParts.push(card);
+      }
     }
     const shrubGeo = mergeGeometries(shParts, false);
-    const shrubMat = new THREE.MeshStandardMaterial({ color: 0x3b7a36, roughness: 0.90 });
+    shParts.forEach((g) => g.dispose());
+    const shrubMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: makeMedianShrubTex(),
+      alphaTest: 0.40,
+      side: THREE.DoubleSide,
+      roughness: 0.82,
+    });
     const mShrub = new THREE.InstancedMesh(shrubGeo, shrubMat, medianBeds.length);
     for (let i = 0; i < medianBeds.length; i++) {
       const b = medianBeds[i];
@@ -803,11 +846,12 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       mShrub.setMatrixAt(i, dummy.matrix);
-      col.setHex(i % 3 === 0 ? 0x628f34 : 0x2c6832);
+      col.setHex(i % 3 === 0 ? 0xf3f7e8 : 0xe4f0e0);
       mShrub.setColorAt(i, col);
     }
     mShrub.receiveShadow = true;
     mShrub.instanceColor.needsUpdate = true;
+    mShrub.userData.ignoreGTAO = true;
     mShrub.layers.set(LAYER_MAIN_ONLY);
     group.add(mShrub);
   }

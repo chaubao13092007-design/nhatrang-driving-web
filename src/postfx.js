@@ -21,6 +21,8 @@ const GradingShader = {
     uSunGlare: { value: 0.0 },
     uSunColor: { value: new THREE.Color(0xffd7a0) },
     uAspect: { value: 1.777 },
+    uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+    uSharpen: { value: 0.18 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -41,11 +43,24 @@ const GradingShader = {
     uniform float uSunGlare;
     uniform vec3 uSunColor;
     uniform float uAspect;
+    uniform vec2 uTexelSize;
+    uniform float uSharpen;
     varying vec2 vUv;
 
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
-      vec3 col = max(c.rgb * uExposure, 0.0);
+      vec3 baseRgb = c.rgb;
+      if (uSharpen > 0.001) {
+        vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexelSize.y)).rgb;
+        vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexelSize.y)).rgb;
+        vec3 e = texture2D(tDiffuse, vUv + vec2(uTexelSize.x, 0.0)).rgb;
+        vec3 w = texture2D(tDiffuse, vUv - vec2(uTexelSize.x, 0.0)).rgb;
+        vec3 avg = (n + s + e + w) * 0.25;
+        vec3 mn = min(baseRgb, min(min(n, s), min(e, w)));
+        vec3 mx = max(baseRgb, max(max(n, s), max(e, w)));
+        baseRgb = clamp(baseRgb + (baseRgb - avg) * uSharpen, mn, mx);
+      }
+      vec3 col = max(baseRgb * uExposure, 0.0);
 
       // Soft directional sun veiling glare (mimics atmospheric Mie scatter + camera optics)
       if (uSunGlare > 0.001) {
@@ -75,7 +90,7 @@ const GradingShader = {
 // Tuned per time of day (exposure stays 1.0 so world.js's TIME_PRESETS.exposure remains single source of truth)
 const PROFILES = {
   dawn:   { bloom: [0.20, 0.45, 1.15], sat: 1.10, contrast: 1.06, shadow: [0.95, 0.99, 1.06], high: [1.07, 1.01, 0.92], vignette: 0.28, exposure: 1.00, glare: 0.42 },
-  noon:   { bloom: [0.12, 0.40, 1.30], sat: 1.06, contrast: 1.07, shadow: [0.97, 1.00, 1.04], high: [1.02, 1.01, 0.97], vignette: 0.22, exposure: 1.00, glare: 0.22 },
+  noon:   { bloom: [0.12, 0.40, 1.30], sat: 1.08, contrast: 1.08, shadow: [0.95, 0.99, 1.06], high: [1.03, 1.01, 0.96], vignette: 0.22, exposure: 1.00, glare: 0.22 },
   sunset: { bloom: [0.24, 0.50, 1.08], sat: 1.14, contrast: 1.07, shadow: [0.93, 0.96, 1.08], high: [1.10, 0.99, 0.87], vignette: 0.32, exposure: 1.00, glare: 0.55 },
   night:  { bloom: [0.28, 0.44, 1.14], sat: 1.06, contrast: 1.06, shadow: [0.91, 0.97, 1.12], high: [1.05, 1.00, 0.93], vignette: 0.36, exposure: 1.00, glare: 0.00 },
 };
@@ -151,10 +166,11 @@ export class PostFX {
       for (let i = 0; i < gtaoHidden.length; i++) gtaoHidden[i].visible = false;
     };
 
-    // Run AO at 60% resolution for smooth high FPS (bilateral Poisson denoise upsamples cleanly)
+    // Run AO at scaled resolution for smooth high FPS (0.45 on 'high', 0.60 on 'ultra')
     const gtaoSetSize = this.gtao.setSize.bind(this.gtao);
+    this._gtaoScale = 0.60;
     this.gtao.setSize = (sw, sh) =>
-      gtaoSetSize(Math.max(1, Math.floor(sw * 0.6)), Math.max(1, Math.floor(sh * 0.6)));
+      gtaoSetSize(Math.max(1, Math.floor(sw * this._gtaoScale)), Math.max(1, Math.floor(sh * this._gtaoScale)));
     this.composer.addPass(this.gtao);
 
     // Bloom nửa độ phân giải: ánh sáng mềm tương đương nhưng nhẹ ~4× chi phí fill-rate
@@ -199,12 +215,23 @@ export class PostFX {
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
     this.grading.uniforms.uAspect.value = w / Math.max(1, h);
+    this.grading.uniforms.uTexelSize.value.set(1 / Math.max(1, w), 1 / Math.max(1, h));
   }
 
   setQuality(q) {
     this.quality = q;
     this.smaa.enabled = q !== 'low';
-    this.gtao.enabled = q === 'ultra';
+    this.gtao.enabled = q === 'ultra' || q === 'high';
+    if (q === 'ultra') {
+      this._gtaoScale = 0.60;
+      this.gtao.blendIntensity = 0.65;
+      this.gtao.updateGtaoMaterial({ radius: 1.25, distanceExponent: 1.6, thickness: 1.9, scale: 1.0, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
+    } else if (q === 'high') {
+      this._gtaoScale = 0.45;
+      this.gtao.blendIntensity = 0.52;
+      this.gtao.updateGtaoMaterial({ radius: 1.20, distanceExponent: 1.6, thickness: 1.8, scale: 1.0, samples: 8, distanceFallOff: 1.0, screenSpaceRadius: false });
+    }
+    this.grading.uniforms.uSharpen.value = q === 'low' ? 0.0 : 0.18;
     this.bloom.enabled = q !== 'low';
     this.grading.enabled = q !== 'low';
   }

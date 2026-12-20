@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220st1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220aaa1';
 
 // Hệ thống giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe máy có người lái) & người đi bộ dạo Quảng trường 2/4
 // - Toàn bộ bám 100% tim đường OSM thật (Trần Phú bắc/nam qua Cầu Trần Phú + các trục đường chính nội đô).
@@ -83,102 +83,167 @@ function offsetPolyline(rawPts, offsetFn, reverse = false, withBridgeY = false) 
 }
 
 function makeCarGeos() {
-  // Thân sedan thực tế có nắp ca-pô, cốp sau & nóc mảnh (KHÔNG nuốt kính lái như trước!)
-  const lower = new THREE.BoxGeometry(1.78, 0.56, 4.42);
-  lower.translate(0, 0.60, 0);
-  const roofCap = new THREE.BoxGeometry(1.46, 0.12, 1.72);
-  roofCap.translate(0, 1.38, -0.18);
-  const bodyGeo = mergeGeometries([toNI(lower), toNI(roofCap)], false);
+  // Sedan hiện đại / Taxi điện Xanh SM vuốt khí động học (ExtrudeGeometry + vát mép bevel, +Z = đầu xe!)
+  const s = new THREE.Shape();
+  s.moveTo(-2.14, 0.30);
+  s.lineTo(2.14, 0.30);
+  s.lineTo(2.24, 0.56);
+  s.lineTo(2.14, 0.78);
+  s.lineTo(1.12, 0.90);
+  s.lineTo(0.46, 1.40);
+  s.lineTo(-0.76, 1.42);
+  s.lineTo(-1.48, 0.96);
+  s.lineTo(-2.12, 0.92);
+  s.lineTo(-2.22, 0.62);
+  s.closePath();
+  const bodyRaw = new THREE.ExtrudeGeometry(s, { depth: 1.66, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.055, bevelSegments: 2 });
+  bodyRaw.translate(0, 0, -0.83);
+  bodyRaw.rotateY(-Math.PI * 0.5); // +X -> +Z (mũi xe!)
+  const mirL = new THREE.BoxGeometry(0.18, 0.10, 0.14); mirL.translate(-0.94, 0.92, 0.68);
+  const mirR = new THREE.BoxGeometry(0.18, 0.10, 0.14); mirR.translate(0.94, 0.92, 0.68);
+  const bodyGeo = mergeGeometries([toNI(bodyRaw), toNI(mirL), toNI(mirR)], false);
 
-  // Cụm kính lái trước, kính hậu & kính hông tối màu nhô rõ hơn trụ mái + lưới tản nhiệt + 4 bánh
-  const glass = new THREE.BoxGeometry(1.52, 0.46, 2.38);
-  glass.translate(0, 1.11, -0.16);
-  const grille = new THREE.BoxGeometry(1.10, 0.24, 0.08);
-  grille.translate(0, 0.52, 2.22);
+  // Kính chắn gió, kính hông, kính hậu đẩy ra ngoài mép vát bevel (+0.055 m) để KHÔNG bị thân xe che mất!
+  const gs = new THREE.Shape();
+  gs.moveTo(-1.46, 0.98);
+  gs.lineTo(1.10, 0.93);
+  gs.lineTo(0.45, 1.40);
+  gs.lineTo(-0.75, 1.41);
+  gs.closePath();
+  const glassSide = new THREE.ExtrudeGeometry(gs, { depth: 1.82, bevelEnabled: false });
+  glassSide.translate(0, 0, -0.91);
+  glassSide.rotateY(-Math.PI * 0.5);
+  const ws = new THREE.BoxGeometry(1.56, 0.06, 0.86); ws.rotateX(0.64); ws.translate(0, 1.19, 0.85);
+  const rw = new THREE.BoxGeometry(1.52, 0.06, 0.90); rw.rotateX(-0.58); rw.translate(0, 1.22, -1.16);
+  const grille = new THREE.BoxGeometry(1.08, 0.24, 0.08); grille.translate(0, 0.50, 2.29);
+  const diffuser = new THREE.BoxGeometry(1.36, 0.14, 0.08); diffuser.translate(0, 0.36, -2.28);
   const wheels = [[-0.86, 1.34], [0.86, 1.34], [-0.86, -1.34], [0.86, -1.34]].map(([wx, wz]) => {
-    const w = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10);
+    const w = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 14);
     w.rotateZ(Math.PI * 0.5);
     w.translate(wx, 0.32, wz);
     return toNI(w);
   });
-  const darkGeo = mergeGeometries([toNI(glass), toNI(grille), ...wheels], false);
+  const darkGeo = mergeGeometries([toNI(glassSide), toNI(ws), toNI(rw), toNI(grille), toNI(diffuser), ...wheels], false);
 
-  // Cặp đèn pha trước (+Z) & đèn hậu đỏ (-Z)
-  const hlL = new THREE.BoxGeometry(0.34, 0.14, 0.08); hlL.translate(-0.64, 0.66, 2.22);
-  const hlR = new THREE.BoxGeometry(0.34, 0.14, 0.08); hlR.translate(0.64, 0.66, 2.22);
+  // Mâm hợp kim sáng bóng + nẹp crôm lưới tản nhiệt + biển số trước/sau
+  const rimParts = [[-0.99, 1.34], [0.99, 1.34], [-0.99, -1.34], [0.99, -1.34]].map(([wx, wz]) => {
+    const r = new THREE.CylinderGeometry(0.20, 0.20, 0.03, 10);
+    r.rotateZ(Math.PI * 0.5);
+    r.translate(wx, 0.32, wz);
+    return toNI(r);
+  });
+  const chrBar = new THREE.BoxGeometry(1.12, 0.04, 0.06); chrBar.translate(0, 0.62, 2.31);
+  const plateF = new THREE.BoxGeometry(0.46, 0.12, 0.03); plateF.translate(0, 0.44, 2.32);
+  const plateR = new THREE.BoxGeometry(0.46, 0.12, 0.03); plateR.translate(0, 0.64, -2.30);
+  const trimGeo = mergeGeometries([...rimParts, toNI(chrBar), toNI(plateF), toNI(plateR)], false);
+
+  const hlL = new THREE.BoxGeometry(0.34, 0.12, 0.08); hlL.translate(-0.62, 0.68, 2.30);
+  const hlR = new THREE.BoxGeometry(0.34, 0.12, 0.08); hlR.translate(0.62, 0.68, 2.30);
   const headGeo = mergeGeometries([toNI(hlL), toNI(hlR)], false);
 
-  const tlL = new THREE.BoxGeometry(0.38, 0.15, 0.08); tlL.translate(-0.64, 0.68, -2.22);
-  const tlR = new THREE.BoxGeometry(0.38, 0.15, 0.08); tlR.translate(0.64, 0.68, -2.22);
+  const tlL = new THREE.BoxGeometry(0.46, 0.14, 0.08); tlL.translate(-0.62, 0.72, -2.29);
+  const tlR = new THREE.BoxGeometry(0.46, 0.14, 0.08); tlR.translate(0.62, 0.72, -2.29);
   const tailGeo = mergeGeometries([toNI(tlL), toNI(tlR)], false);
 
-  return { bodyGeo, darkGeo, headGeo, tailGeo };
+  return { bodyGeo, darkGeo, trimGeo, headGeo, tailGeo };
 }
 
 function makeBusGeos() {
-  // Xe khách du lịch 45 chỗ Nha Trang (mesh riêng hoàn toàn, có dải cửa kính toàn cảnh & kính lái lớn!)
-  const lower = new THREE.BoxGeometry(2.42, 1.15, 9.6);
-  lower.translate(0, 1.05, 0);
-  const topBand = new THREE.BoxGeometry(2.38, 0.42, 9.45);
-  topBand.translate(0, 2.86, 0);
-  const acUnit = new THREE.BoxGeometry(1.45, 0.26, 3.2);
-  acUnit.translate(0, 3.18, -0.4);
-  const bodyGeo = mergeGeometries([toNI(lower), toNI(topBand), toNI(acUnit)], false);
+  // Xe khách du lịch 45 chỗ Nha Trang: mũi cong vát khí động học, kính toàn cảnh & cụm điều hòa nóc!
+  const bs = new THREE.Shape();
+  bs.moveTo(-4.68, 0.50);
+  bs.lineTo(4.62, 0.50);
+  bs.lineTo(4.84, 0.90);
+  bs.lineTo(4.82, 2.65);
+  bs.lineTo(4.42, 3.16);
+  bs.lineTo(-4.62, 3.18);
+  bs.lineTo(-4.80, 2.95);
+  bs.lineTo(-4.80, 0.80);
+  bs.closePath();
+  const busRaw = new THREE.ExtrudeGeometry(bs, { depth: 2.34, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 2 });
+  busRaw.translate(0, 0, -1.17);
+  busRaw.rotateY(-Math.PI * 0.5);
+  const acUnit = new THREE.BoxGeometry(1.48, 0.28, 3.2); acUnit.translate(0, 3.30, -0.4);
+  const mirL = new THREE.BoxGeometry(0.18, 0.42, 0.22); mirL.translate(-1.32, 2.25, 4.78);
+  const mirR = new THREE.BoxGeometry(0.18, 0.42, 0.22); mirR.translate(1.32, 2.25, 4.78);
+  const bodyGeo = mergeGeometries([toNI(busRaw), toNI(acUnit), toNI(mirL), toNI(mirR)], false);
 
-  // Dải kính hông dài & kính lái lớn trước mặt xe buýt
-  const sideWin = new THREE.BoxGeometry(2.46, 1.08, 8.85);
-  sideWin.translate(0, 2.14, -0.05);
-  const frontWin = new THREE.BoxGeometry(2.26, 1.32, 0.12);
-  frontWin.translate(0, 2.04, 4.78);
+  const sideWin = new THREE.BoxGeometry(2.50, 1.06, 8.75); sideWin.translate(0, 2.18, -0.08);
+  const frontWin = new THREE.BoxGeometry(2.26, 1.38, 0.14); frontWin.rotateX(-0.08); frontWin.translate(0, 2.16, 4.86);
+  const rearWin = new THREE.BoxGeometry(2.05, 0.86, 0.12); rearWin.translate(0, 2.36, -4.84);
   const wheels = [[-1.18, 2.85], [1.18, 2.85], [-1.18, -2.65], [1.18, -2.65]].map(([wx, wz]) => {
-    const w = new THREE.CylinderGeometry(0.46, 0.46, 0.30, 10);
+    const w = new THREE.CylinderGeometry(0.46, 0.46, 0.30, 14);
     w.rotateZ(Math.PI * 0.5);
     w.translate(wx, 0.46, wz);
     return toNI(w);
   });
-  const darkGeo = mergeGeometries([toNI(sideWin), toNI(frontWin), ...wheels], false);
+  const darkGeo = mergeGeometries([toNI(sideWin), toNI(frontWin), toNI(rearWin), ...wheels], false);
 
-  const hlL = new THREE.BoxGeometry(0.42, 0.18, 0.08); hlL.translate(-0.85, 0.85, 4.82);
-  const hlR = new THREE.BoxGeometry(0.42, 0.18, 0.08); hlR.translate(0.85, 0.85, 4.82);
+  const rimParts = [[-1.34, 2.85], [1.34, 2.85], [-1.34, -2.65], [1.34, -2.65]].map(([wx, wz]) => {
+    const r = new THREE.CylinderGeometry(0.28, 0.28, 0.04, 10);
+    r.rotateZ(Math.PI * 0.5);
+    r.translate(wx, 0.46, wz);
+    return toNI(r);
+  });
+  const grille = new THREE.BoxGeometry(1.56, 0.24, 0.08); grille.translate(0, 0.96, 4.90);
+  const plateF = new THREE.BoxGeometry(0.56, 0.14, 0.03); plateF.translate(0, 0.64, 4.92);
+  const plateR = new THREE.BoxGeometry(0.56, 0.14, 0.03); plateR.translate(0, 0.72, -4.88);
+  const trimGeo = mergeGeometries([...rimParts, toNI(grille), toNI(plateF), toNI(plateR)], false);
+
+  const hlL = new THREE.BoxGeometry(0.46, 0.18, 0.08); hlL.translate(-0.88, 0.88, 4.90);
+  const hlR = new THREE.BoxGeometry(0.46, 0.18, 0.08); hlR.translate(0.88, 0.88, 4.90);
   const headGeo = mergeGeometries([toNI(hlL), toNI(hlR)], false);
 
-  const tlL = new THREE.BoxGeometry(0.32, 0.45, 0.08); tlL.translate(-0.92, 1.10, -4.82);
-  const tlR = new THREE.BoxGeometry(0.32, 0.45, 0.08); tlR.translate(0.92, 1.10, -4.82);
+  const tlL = new THREE.BoxGeometry(0.28, 0.52, 0.08); tlL.translate(-0.96, 1.15, -4.86);
+  const tlR = new THREE.BoxGeometry(0.28, 0.52, 0.08); tlR.translate(0.96, 1.15, -4.86);
   const tailGeo = mergeGeometries([toNI(tlL), toNI(tlR)], false);
 
-  return { bodyGeo, darkGeo, headGeo, tailGeo };
+  return { bodyGeo, darkGeo, trimGeo, headGeo, tailGeo };
 }
 
 function makeMovingMotoGeos() {
-  // Xe máy đang chạy + người lái đội mũ bảo hiểm (+Z là mũi xe!)
-  const shield = new THREE.BoxGeometry(0.44, 0.55, 0.24); shield.translate(0, 0.65, 0.52);
-  const tailBody = new THREE.BoxGeometry(0.40, 0.32, 0.90); tailBody.translate(0, 0.58, -0.22);
-  // Áo khoác người lái (dùng chung màu đa dạng per-instance cho sinh động!)
-  const jacket = new THREE.BoxGeometry(0.42, 0.58, 0.26); jacket.rotateX(0.18); jacket.translate(0, 1.24, -0.06);
-  const bodyGeo = mergeGeometries([toNI(shield), toNI(tailBody), toNI(jacket)], false);
+  // Xe máy tay ga thon gọn + người lái ngồi tự nhiên vươn 2 tay nắm ghi-đông & mũ bảo hiểm có kính!
+  const shield = new THREE.CylinderGeometry(0.21, 0.26, 0.60, 8);
+  shield.scale(1.05, 1.0, 0.65); shield.rotateX(-0.24); shield.translate(0, 0.66, 0.52);
+  const tailBody = new THREE.BoxGeometry(0.36, 0.28, 0.88); tailBody.translate(0, 0.56, -0.24);
+  const headCowling = new THREE.BoxGeometry(0.28, 0.16, 0.22); headCowling.translate(0, 1.00, 0.44);
+  // Người lái: thân áo khoác hơi nghiêng trước + 2 cánh tay vươn tới ghi-đông
+  const torso = new THREE.CylinderGeometry(0.18, 0.20, 0.54, 8);
+  torso.scale(1.18, 1.0, 0.72); torso.rotateX(0.24); torso.translate(0, 1.24, -0.06);
+  const armL = new THREE.CylinderGeometry(0.055, 0.048, 0.54, 6);
+  armL.rotateX(1.10); armL.rotateZ(-0.18); armL.translate(-0.24, 1.24, 0.22);
+  const armR = new THREE.CylinderGeometry(0.055, 0.048, 0.54, 6);
+  armR.rotateX(1.10); armR.rotateZ(0.18); armR.translate(0.24, 1.24, 0.22);
+  const bodyGeo = mergeGeometries([toNI(shield), toNI(tailBody), toNI(headCowling), toNI(torso), toNI(armL), toNI(armR)], false);
 
-  const wf = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 8); wf.rotateZ(Math.PI * 0.5); wf.translate(0, 0.26, 0.60);
-  const wr = new THREE.CylinderGeometry(0.26, 0.26, 0.13, 8); wr.rotateZ(Math.PI * 0.5); wr.translate(0, 0.26, -0.58);
-  const legs = new THREE.BoxGeometry(0.36, 0.44, 0.38); legs.translate(0, 0.82, 0.04);
-  const helmet = new THREE.SphereGeometry(0.15, 8, 7); helmet.translate(0, 1.66, 0.02);
-  const darkGeo = mergeGeometries([toNI(wf), toNI(wr), toNI(legs), toNI(helmet)], false);
+  const wf = new THREE.CylinderGeometry(0.26, 0.26, 0.11, 10); wf.rotateZ(Math.PI * 0.5); wf.translate(0, 0.26, 0.60);
+  const wr = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 10); wr.rotateZ(Math.PI * 0.5); wr.translate(0, 0.26, -0.58);
+  const handle = new THREE.CylinderGeometry(0.02, 0.02, 0.70, 6); handle.rotateZ(Math.PI * 0.5); handle.translate(0, 1.02, 0.42);
+  const legL = new THREE.CylinderGeometry(0.08, 0.07, 0.54, 6); legL.rotateX(-0.35); legL.translate(-0.16, 0.70, 0.18);
+  const legR = new THREE.CylinderGeometry(0.08, 0.07, 0.54, 6); legR.rotateX(-0.35); legR.translate(0.16, 0.70, 0.18);
+  const helmet = new THREE.SphereGeometry(0.155, 10, 8); helmet.scale(0.95, 1.02, 1.08); helmet.translate(0, 1.66, 0.04);
+  const visor = new THREE.BoxGeometry(0.22, 0.09, 0.10); visor.translate(0, 1.64, 0.16);
+  const darkGeo = mergeGeometries([toNI(wf), toNI(wr), toNI(handle), toNI(legL), toNI(legR), toNI(helmet), toNI(visor)], false);
 
-  const head = new THREE.BoxGeometry(0.18, 0.12, 0.08); head.translate(0, 0.98, 0.64);
-  const tail = new THREE.BoxGeometry(0.16, 0.10, 0.08); tail.translate(0, 0.72, -0.68);
+  const head = new THREE.BoxGeometry(0.18, 0.11, 0.08); head.translate(0, 0.98, 0.58);
+  const tail = new THREE.BoxGeometry(0.16, 0.09, 0.08); tail.translate(0, 0.68, -0.68);
   return { bodyGeo, darkGeo, headGeo: toNI(head), tailGeo: toNI(tail) };
 }
 
 function makePedGeos() {
-  // Người đi bộ tự nhiên có đủ vai, 2 cánh tay, thân áo, quần & đầu tóc (không còn cột vuông không tay!)
-  const torso = new THREE.BoxGeometry(0.38, 0.52, 0.20); torso.translate(0, 1.16, 0);
-  const armL = new THREE.CylinderGeometry(0.055, 0.048, 0.52, 6); armL.rotateZ(0.10); armL.translate(-0.24, 1.12, 0);
-  const armR = new THREE.CylinderGeometry(0.055, 0.048, 0.52, 6); armR.rotateZ(-0.10); armR.translate(0.24, 1.12, 0);
-  const legL = new THREE.CylinderGeometry(0.072, 0.058, 0.80, 6); legL.translate(-0.10, 0.44, 0);
-  const legR = new THREE.CylinderGeometry(0.072, 0.058, 0.80, 6); legR.translate(0.10, 0.44, 0);
-  const head = new THREE.SphereGeometry(0.135, 9, 8); head.translate(0, 1.60, 0);
+  // Người đi bộ tỉ lệ cân đối: vai thon, cánh tay tự nhiên, quần dài + giày & tóc gọn
+  const torso = new THREE.CylinderGeometry(0.19, 0.16, 0.54, 8);
+  torso.scale(1.15, 1.0, 0.68); torso.translate(0, 1.18, 0);
+  const armL = new THREE.CylinderGeometry(0.052, 0.044, 0.50, 6); armL.rotateZ(0.12); armL.translate(-0.24, 1.14, 0);
+  const armR = new THREE.CylinderGeometry(0.052, 0.044, 0.50, 6); armR.rotateZ(-0.12); armR.translate(0.24, 1.14, 0);
+  const legL = new THREE.CylinderGeometry(0.072, 0.056, 0.80, 6); legL.translate(-0.10, 0.44, 0);
+  const legR = new THREE.CylinderGeometry(0.072, 0.056, 0.80, 6); legR.translate(0.10, 0.44, 0);
+  const shoeL = new THREE.BoxGeometry(0.10, 0.08, 0.22); shoeL.translate(-0.10, 0.04, 0.04);
+  const shoeR = new THREE.BoxGeometry(0.10, 0.08, 0.22); shoeR.translate(0.10, 0.04, 0.04);
+  const head = new THREE.SphereGeometry(0.132, 10, 8); head.scale(0.95, 1.08, 0.98); head.translate(0, 1.60, 0);
   return {
     shirtGeo: mergeGeometries([toNI(torso), toNI(armL), toNI(armR)], false),
-    pantsGeo: mergeGeometries([toNI(legL), toNI(legR)], false),
+    pantsGeo: mergeGeometries([toNI(legL), toNI(legR), toNI(shoeL), toNI(shoeR)], false),
     headGeo: toNI(head),
   };
 }
@@ -364,8 +429,16 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
   const motoG = makeMovingMotoGeos();
   const pedG = makePedGeos();
 
-  const carBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.38 });
-  const carDarkMat = new THREE.MeshStandardMaterial({ color: 0x182230, roughness: 0.18, metalness: 0.55 });
+  const carBodyMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, roughness: 0.22, metalness: 0.45,
+    clearcoat: 0.92, clearcoatRoughness: 0.10, envMapIntensity: 1.35,
+  });
+  const carDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x101824, roughness: 0.08, metalness: 0.65, envMapIntensity: 1.5,
+  });
+  const carTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xd8e0e8, roughness: 0.22, metalness: 0.85,
+  });
   const headMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xfff3c4, emissiveIntensity: 0.0, roughness: 0.2 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xff2222, emissiveIntensity: 0.0, roughness: 0.25 });
 
@@ -390,6 +463,7 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
   const col = new THREE.Color();
   const imCarBody = mkIM(carG.bodyGeo, carBodyMat, cars.length, true);
   const imCarDark = mkIM(carG.darkGeo, carDarkMat, cars.length, false);
+  const imCarTrim = mkIM(carG.trimGeo, carTrimMat, cars.length, false);
   const imCarHead = mkIM(carG.headGeo, headMat, cars.length, false);
   const imCarTail = mkIM(carG.tailGeo, tailMat, cars.length, false);
   for (let i = 0; i < cars.length; i++) {
@@ -400,6 +474,7 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
 
   const imBusBody = mkIM(busG.bodyGeo, carBodyMat, buses.length, true);
   const imBusDark = mkIM(busG.darkGeo, carDarkMat, buses.length, false);
+  const imBusTrim = mkIM(busG.trimGeo, carTrimMat, buses.length, false);
   const imBusHead = mkIM(busG.headGeo, headMat, buses.length, false);
   const imBusTail = mkIM(busG.tailGeo, tailMat, buses.length, false);
   for (let i = 0; i < buses.length; i++) {
@@ -473,12 +548,14 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
       dummy.updateMatrix();
       imCarBody.setMatrixAt(i, dummy.matrix);
       imCarDark.setMatrixAt(i, dummy.matrix);
+      imCarTrim.setMatrixAt(i, dummy.matrix);
       imCarHead.setMatrixAt(i, dummy.matrix);
       imCarTail.setMatrixAt(i, dummy.matrix);
     }
     if (cars.length) {
       imCarBody.instanceMatrix.needsUpdate = true;
       imCarDark.instanceMatrix.needsUpdate = true;
+      imCarTrim.instanceMatrix.needsUpdate = true;
       imCarHead.instanceMatrix.needsUpdate = true;
       imCarTail.instanceMatrix.needsUpdate = true;
     }
@@ -491,12 +568,14 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
       dummy.updateMatrix();
       imBusBody.setMatrixAt(i, dummy.matrix);
       imBusDark.setMatrixAt(i, dummy.matrix);
+      imBusTrim.setMatrixAt(i, dummy.matrix);
       imBusHead.setMatrixAt(i, dummy.matrix);
       imBusTail.setMatrixAt(i, dummy.matrix);
     }
     if (buses.length) {
       imBusBody.instanceMatrix.needsUpdate = true;
       imBusDark.instanceMatrix.needsUpdate = true;
+      imBusTrim.instanceMatrix.needsUpdate = true;
       imBusHead.instanceMatrix.needsUpdate = true;
       imBusTail.instanceMatrix.needsUpdate = true;
     }

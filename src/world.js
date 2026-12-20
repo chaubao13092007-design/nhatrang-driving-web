@@ -12,12 +12,12 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220audit1';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220st1';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220aaa1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220st1';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220st1';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261220st1';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220st1';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220aaa1';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220aaa1';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261220aaa1';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220aaa1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -53,8 +53,8 @@ function addSkyGain(sky) {
 const TIME_PRESETS = {
   dawn: { elev: 14, azim: 85, sun: 3.4, sunCol: 0xffe2b5, ambSky: 0xd0e8fb, ambGround: 0x6b6258, fogCol: 0xcbe0ef,
     skyGain: 0.24, hemi: 0.36, fill: 0.04, exposure: 1.08, fog: 0.00024, groundRad: [0.12, 0.10, 0.08] },
-  noon: { elev: 52, azim: 112, sun: 4.8, sunCol: 0xfff7e2, ambSky: 0xcae6ff, ambGround: 0x736b5e, fogCol: 0xafd0ee,
-    skyGain: 0.18, hemi: 0.32, fill: 0.03, exposure: 0.98, fog: 0.00018, groundRad: [0.30, 0.29, 0.26] },
+  noon: { elev: 52, azim: 112, sun: 5.0, sunCol: 0xfff7e2, ambSky: 0xb8dcff, ambGround: 0x736b5e, fogCol: 0xafd0ee,
+    skyGain: 0.21, hemi: 0.30, fill: 0.03, exposure: 0.96, fog: 0.00018, groundRad: [0.30, 0.29, 0.26] },
   sunset: { elev: 7, azim: 265, sun: 3.0, sunCol: 0xffa05e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xd8a88c,
     skyGain: 0.30, hemi: 0.40, fill: 0.04, exposure: 1.32, fog: 0.00026, groundRad: [0.10, 0.075, 0.055] },
   night: { elev: -12, azim: 260, sun: 0.22, sunCol: 0x7da7e0, ambSky: 0x182538, ambGround: 0x141820, fogCol: 0x071022,
@@ -279,6 +279,7 @@ export class OpenWorldMap {
     const asphaltMat = new THREE.MeshStandardMaterial({
       map: colTex,
       normalMap: norTex,
+      normalScale: new THREE.Vector2(1.35, 1.35),
       roughnessMap: rghTex,
       roughness: 0.88,
     });
@@ -323,6 +324,7 @@ export class OpenWorldMap {
     if (this.gaNhaTrang) this.gaNhaTrang.setNight(this._isNight);
     if (this.realLandmarks) this.realLandmarks.setNight(this._isNight);
     if (this.tramHuongSquare) this.tramHuongSquare.setNight(this._isNight);
+    if (this.streetLife?.setNight) this.streetLife.setNight(this._isNight);
     if (this.trafficNT) this.trafficNT.setNight(this._isNight);
 
     onProgress(96, 'Hoàn tất nạp bản đồ liên tỉnh Việt Nam!');
