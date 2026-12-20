@@ -10,8 +10,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   assets/models/nt_city_water.glb      : mặt biển + sông hồ
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
-const V = '20261220fix2';
-const V_JSON = '20261220signs2';
+const V = '20261220west';
+const V_JSON = '20261220west';
 const UV_SCALE = 0.12;
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)

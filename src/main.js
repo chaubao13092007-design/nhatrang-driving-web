@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261220steer2';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220signs2';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220signs2';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220west';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220west';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf';
 import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220merge2';
 import { DashCluster } from './cluster.js?v=20261219k';
@@ -17,6 +17,8 @@ import { PostFX } from './postfx.js?v=20261220merge2';
 // 3 bản đồ còn lại đã dời nguyên khối OFS (xem world.js) nên cộng thêm độ dời đó.
 const TELEPORTS = {
   nhatrang: { x: -29.12, y: 0.65, z: 69.8, yaw: 6.2, label: 'Đã dịch chuyển về Đường Trần Phú, trước Tháp Trầm Hương (Nha Trang)' },
+  ga:       { x: -1375.84, y: 0.65, z: -908.55, yaw: 161.6, label: 'Đã dịch chuyển tới Đường Thái Nguyên, trước Ga Nha Trang (1936)' },
+  haquang2: { x: -2539.65, y: 0.65, z: -503.40, yaw: -74.6, label: 'Đã dịch chuyển tới Đường Số 7, KĐT Hà Quang 2 (Lê Hồng Phong II)' },
   pass:     { x: -206.0 + OFS.x, y: 2.35, z: -150.0 + OFS.z, yaw: 58, label: 'Đã dịch chuyển tới Đèo Khánh Lê QL.27C (cua tay áo)' },
   dalat:    { x: -838.0 + OFS.x, y: 46.8, z: -124.0 + OFS.z, yaw: 68, label: 'Đã dịch chuyển lên Đường Trần Quốc Toản & Quảng trường Lâm Viên (Đà Lạt)' },
   hanoi:    { x: -53.26 + OFS.x, y: 0.72, z: -840.0 + OFS.z, yaw: 0, label: 'Đã dịch chuyển ra Cổng Thủ đô Hà Nội (Hồ Hoàn Kiếm & Ba Đình)' },
@@ -499,6 +501,10 @@ async function boot() {
         teleportTo(TELEPORTS.dalat);
       } else if (code === 'Digit4') {
         teleportTo(TELEPORTS.hanoi);
+      } else if (code === 'Digit5') {
+        teleportTo(TELEPORTS.ga);
+      } else if (code === 'Digit6') {
+        teleportTo(TELEPORTS.haquang2);
       }
     });
 

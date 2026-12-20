@@ -41,7 +41,7 @@ def log(*a):
 # ----------------------------------------------------------------------------------------------
 # Thông số
 # ----------------------------------------------------------------------------------------------
-BBOX_LL = (12.215, 109.178, 12.272, 109.215)  # vùng đã tải (lat_min, lon_min, lat_max, lon_max)
+BBOX_LL = (12.215, 109.160, 12.272, 109.215)  # vùng đã tải (mở rộng phía tây tới 109.160 lấy trọn Hà Quang 2, VCN Phước Hải, Ngọc Hội)
 TILE = 500.0
 RING = 300.0          # vành đất phẳng quanh vùng dữ liệu (để xe không rơi khỏi mép, nối với núi xa)
 H_GROUND = 0.15       # mặt vỉa hè / nền ô phố (bó vỉa cao 0,15 m so với lòng đường)
@@ -538,8 +538,9 @@ def main():
     dry = area_union(lambda t: t.get('landuse') in ('military', 'brownfield', 'construction'))
     foot_poly = clean(unary_union([ln.buffer(1.25 if t['highway'] != 'pedestrian' else 2.5, quad_segs=2) for _, ln, t in foot]).intersection(BB), 0.1) if foot else Polygon()
 
-    # Tháp Trầm Hương: chừa chỗ cho mô hình riêng (bệ đá bát giác r ≈ 13,8 m)
+    # Tháp Trầm Hương & Ga Nha Trang: chừa chỗ cho mô hình 3D riêng
     tth = osm.way_poly(232454020)
+    ga_nt = osm.way_poly(232457135)
 
     raised = clean(land_in.difference(road_ground).difference(ramp_zone))      # mọi chỗ cao 0,15 m (trừ bãi cát)
     beach_l = clean(beach.intersection(raised))
@@ -579,6 +580,8 @@ def main():
     for bid, g, t in bld_raw:
         if bid == 232454020:
             continue  # Tháp Trầm Hương: dùng mô hình tram_huong.glb
+        if bid == 232457135:
+            continue  # Ga Nha Trang: dùng mô hình riêng (src/landmark_ga.js)
         if not g.intersects(BB):
             continue
         g = g.intersection(BB)
@@ -613,7 +616,8 @@ def main():
     osm_bu = unary_union([b['g'] for b in osm_blds]).buffer(1.2, quad_segs=1) if osm_blds else Polygon()
     plots = clean(raised_nb.difference(sidewalk).difference(median).difference(curbstone))
     exclusion = unary_union([excl_land, osm_bu, foot_poly, paving, pitch, green, wood, dry, beach,
-                             tth.buffer(18) if tth else Polygon()])
+                             tth.buffer(18) if tth else Polygon(),
+                             ga_nt.buffer(12) if ga_nt else Polygon()])
     allowed = clean(plots.difference(exclusion), 0.1)
     allowed_p = prep(allowed)
     street = unary_union([road_ground, sidewalk, curbstone, median])
@@ -1165,7 +1169,7 @@ def main():
         return [round(float(x), nd), round(float(-y), nd)]
 
     trees, palms = [], []
-    obst = polys(road_ground) + [b['g'] for b in osm_blds] + [g_['g'] for g_ in gen] + polys(water) + polys(sea_r) + [tth.buffer(16)]
+    obst = polys(road_ground) + [b['g'] for b in osm_blds] + [g_['g'] for g_ in gen] + polys(water) + polys(sea_r) + [tth.buffer(16)] + ([ga_nt.buffer(10)] if ga_nt else [])
     otree = shapely.STRtree(obst)
     junction_p = prep(junction.buffer(3.0))
     BB_p = prep(BB)
@@ -1357,6 +1361,7 @@ def main():
     marks = []
     want = {
         232454020: ('tram_huong', 'Tháp Trầm Hương'), 232454003: ('quang_truong_2_4', 'Quảng trường 2/4'),
+        232457135: ('ga_nhatrang', 'Ga Nha Trang'),
         162818208: ('nha_tho_chinh_toa', 'Nhà thờ Chính tòa Nha Trang (Nhà thờ Núi)'), 196896036: ('chua_long_son', 'Chùa Long Sơn'),
         146780347: ('thap_po_nagar', 'Tháp Po Nagar'), 1423622839: ('cau_tran_phu', 'Cầu Trần Phú'),
         406136497: ('cong_vien_phu_dong', 'Công viên Phù Đổng'),

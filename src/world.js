@@ -12,7 +12,8 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220signs2';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220west';
+import { buildGaNhaTrang } from './landmark_ga.js?v=20261220west';
 import { SkyLayers } from './sky_clouds.js?v=20261220merge2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -202,6 +203,7 @@ export class OpenWorldMap {
     });
     this._isNight = isNight;
     if (this.city) this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
+    if (this.gaNhaTrang) this.gaNhaTrang.setNight(isNight);
 
     // Bake live PMREM Sky Environment Map so Vios clearcoat, Tháp Trầm Hương & glass towers reflect the real sky!
     if (this.pmrem) {
@@ -306,6 +308,7 @@ export class OpenWorldMap {
     // và không có bóng râm → đổi hết sang vật liệu có ánh sáng như vật thật.
     this.relightFlatMaterials();
     if (this.city) this.city.setNight(this._isNight);
+    if (this.gaNhaTrang) this.gaNhaTrang.setNight(this._isNight);
 
     onProgress(96, 'Hoàn tất nạp bản đồ liên tỉnh Việt Nam!');
   }
@@ -447,6 +450,17 @@ export class OpenWorldMap {
       spot.position.set(thX + Math.cos(ang) * 11, 2.5, thZ + Math.sin(ang) * 11);
       ntGroup.add(spot);
       this.towerFloodlights.push(spot);
+    }
+
+    // Ga Nha Trang (1936, kiến trúc Pháp thuộc + sân ga + đoàn tàu ĐSVN trên ray 1000 mm)
+    if (this.city.landmarks.ga_nhatrang) {
+      this.gaNhaTrang = buildGaNhaTrang({
+        RAPIER: this.RAPIER,
+        world: this.world,
+        parent: ntGroup,
+        landmark: this.city.landmarks.ga_nhatrang,
+        yGround: H_PLAZA,
+      });
     }
 
     // Hòn Tre & núi xa (nt_vista.glb): đúng tỉ lệ thật (xem VISTA_SCALE), tâm trùng gốc, không xoay → Hòn Tre ở phía
