@@ -13,7 +13,7 @@ import {
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
 import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220perf';
-import { SkyLayers } from './sky_clouds.js';
+import { SkyLayers } from './sky_clouds.js?v=20261220merge2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
@@ -155,16 +155,12 @@ export class OpenWorldMap {
     this.setTimePreset('dawn');
   }
 
+  // Single source of truth for shadow settings (delegates to setQuality)
   setShadowQuality(q) {
-    const res = q === 'low' ? 1024 : 2048;
-    if (this.sun.shadow.mapSize.x !== res) {
-      this.sun.shadow.mapSize.set(res, res);
-      if (this.sun.shadow.map) {
-        this.sun.shadow.map.dispose();
-        this.sun.shadow.map = null;
-      }
-    }
-    this.sun.shadow.radius = q === 'ultra' ? 2.2 : 1.5;
+    this.setQuality({
+      shadowSize: q === 'low' ? 1024 : 2048,
+      shadowRadius: q === 'ultra' ? 2.2 : 1.5,
+    });
   }
 
   setTimePreset(mode) {
@@ -748,12 +744,20 @@ export class OpenWorldMap {
     if (this.city) this.city.streamPhysics(pos, budget);
   }
 
-  // [HIỆU NĂNG] Chế độ đồ họa: bán kính vẽ phố/cây và độ phân giải bóng đổ
+  // [HIỆU NĂNG] Chế độ đồ họa: bán kính vẽ phố/cây, độ phân giải & độ mềm bóng đổ, độ nét sao đêm
   setQuality(q) {
-    if (this.city) this.city.setQuality({ drawRadius: q.drawRadius, propRadius: q.propRadius, parkTrees: q.parkTrees });
+    if (this.city && q.drawRadius !== undefined) {
+      this.city.setQuality({ drawRadius: q.drawRadius, propRadius: q.propRadius, parkTrees: q.parkTrees });
+    }
     if (q.shadowSize && this.sun.shadow.mapSize.x !== q.shadowSize) {
       this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
       if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
+    if (q.shadowRadius !== undefined) {
+      this.sun.shadow.radius = q.shadowRadius;
+    }
+    if (this.skyLayers && this.renderer) {
+      this.skyLayers.setPixelRatio(this.renderer.getPixelRatio());
     }
   }
 

@@ -116,23 +116,45 @@ export class SkyLayers {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.stars = new THREE.Points(
-      sg,
-      new THREE.PointsMaterial({
-        size: 2.2,
-        sizeAttenuation: false,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
-        fog: false,
-      })
-    );
+    this.starMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uPixelRatio: { value: 1.0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 color;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        void main() {
+          vColor = color;
+          vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          p.z = p.w * 0.99999; // pin to far plane so stars stay visible inside mirrors (far 150-400 m) too!
+          gl_Position = p;
+          gl_PointSize = 2.2 * uPixelRatio;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          float a = smoothstep(0.5, 0.14, d) * 0.95;
+          if (a <= 0.01) discard;
+          gl_FragColor = vec4(vColor, a);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    });
+    this.stars = new THREE.Points(sg, this.starMat);
     this.stars.frustumCulled = false;
     this.stars.renderOrder = -11;
     this.stars.visible = false;
     this.stars.userData.ignoreGTAO = true;
     scene.add(this.stars);
+  }
+
+  setPixelRatio(pr) {
+    this.starMat.uniforms.uPixelRatio.value = pr || 1.0;
   }
 
   applyPreset(mode, sunDir, sunColor) {

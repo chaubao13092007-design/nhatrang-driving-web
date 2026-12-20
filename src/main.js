@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261220mat';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220perf';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220merge2';
 import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220perf';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf';
-import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220merge';
+import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220merge2';
 import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261219aud';
 import { VehicleHUD } from './hud.js?v=20261220city';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261219col';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
-import { PostFX } from './postfx.js';
+import { PostFX } from './postfx.js?v=20261220merge2';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
@@ -95,7 +95,6 @@ async function boot() {
         // Cao = thêm GTAO (bóng góc khuất, tốn thêm một lượt vẽ cảnh). Gộp làm một ô chọn duy nhất.
         const pq = { Thap: 'low', Vua: 'high', Cao: 'ultra' }[name] || 'high';
         postfx.setQuality(pq);
-        map.setShadowQuality(pq);
         postfx.setSize(window.innerWidth, window.innerHeight);
         if (elGfx && elGfx.value !== name) elGfx.value = name;
         if (reason) hud.showToast(`Đã tự hạ đồ hoạ xuống ${gfx.label} (${reason}) — chỉnh lại ở thanh trên`, 4200);
@@ -116,7 +115,7 @@ async function boot() {
     };
     updateGfxAutoBtn();
     elGfxAuto?.addEventListener('click', () => { gfx.setAuto(!gfx.auto); updateGfxAutoBtn(); });
-    const perf = new PerfPanel({ renderer, mirrors, map, gfx, world });
+    const perf = new PerfPanel({ renderer, mirrors, map, gfx, world, postfx });
     // [MỚI khuôn thành phố] HUD: tên đường thật (OSM) khi ở Nha Trang; 3 bản đồ kia tính vùng theo toạ độ trước khi dời
     hud.otherOffset = OFS;
     hud.inNhaTrang = (p) => p.x > NT_WEST_LIMIT;

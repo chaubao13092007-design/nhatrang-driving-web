@@ -10,15 +10,15 @@
 export const GFX_PRESETS = {
   Thap: {
     label: 'Thấp', drawRadius: 600, propRadius: 300, parkTrees: false,
-    mirrorFar: 150, mirrorBudget: 2, mirrorScale: 0.7, mirrorSamples: 0, shadowSize: 1024, pixelRatioMax: 1, realGlass: false,
+    mirrorFar: 150, mirrorBudget: 2, mirrorScale: 0.7, mirrorSamples: 0, shadowSize: 1024, shadowRadius: 1.5, pixelRatioMax: 1, realGlass: false,
   },
   Vua: {
     label: 'Vừa', drawRadius: 1000, propRadius: 500, parkTrees: true,
-    mirrorFar: 220, mirrorBudget: 2, mirrorScale: 1, mirrorSamples: 4, shadowSize: 2048, pixelRatioMax: 1.5, realGlass: false,
+    mirrorFar: 220, mirrorBudget: 2, mirrorScale: 1, mirrorSamples: 4, shadowSize: 2048, shadowRadius: 1.5, pixelRatioMax: 1.5, realGlass: false,
   },
   Cao: {
     label: 'Cao', drawRadius: 1600, propRadius: 800, parkTrees: true,
-    mirrorFar: 400, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 4, shadowSize: 2048, pixelRatioMax: 2, realGlass: true,
+    mirrorFar: 400, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 4, shadowSize: 2048, shadowRadius: 2.2, pixelRatioMax: 2, realGlass: true,
   },
 };
 const ORDER = ['Thap', 'Vua', 'Cao'];
@@ -104,12 +104,13 @@ export class GraphicsQuality {
 
 // Bảng hiệu năng: FPS, ms khung hình, ms vật lý, ms vẽ (phần JavaScript), lệnh vẽ và tam giác của từng lượt vẽ.
 export class PerfPanel {
-  constructor({ renderer, mirrors, map, gfx, world }) {
+  constructor({ renderer, mirrors, map, gfx, world, postfx = null }) {
     this.renderer = renderer;
     this.mirrors = mirrors;
     this.map = map;
     this.gfx = gfx;
     this.world = world;
+    this.postfx = postfx;
     this.visible = false;
     this.el = null;
     this.hooked = false;
@@ -134,8 +135,11 @@ export class PerfPanel {
       orig(scene, cam);
       if (!self.visible) return;
       const tgt = R.getRenderTarget();
-      let label = 'chính';
-      if (tgt) { const m = self.mirrors.mirrors.find((mm) => mm.rt === tgt); if (m) label = 'gương ' + ({ left: 'trái', right: 'phải', center: 'giữa' }[m.name] || m.name); } // [GHÉP] các lượt hậu kỳ (postfx: cảnh vào RT, GTAO, bloom) gộp vào "chính"
+      let label = (self.postfx && self.postfx.activeStage) || 'chính';
+      if (tgt) {
+        const m = self.mirrors.mirrors.find((mm) => mm.rt === tgt);
+        if (m) label = 'gương ' + ({ left: 'trái', right: 'phải', center: 'giữa' }[m.name] || m.name);
+      }
       const p = self.acc.passes[label] || (self.acc.passes[label] = { n: 0, calls: 0, tris: 0, sCalls: 0, sTris: 0 });
       p.n++;
       p.calls += R.info.render.calls - sc;
@@ -188,8 +192,11 @@ export class PerfPanel {
     const k = (v) => (v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(Math.round(v)));
     const P = a.passes;
     const per = (p) => p ? { calls: p.calls / p.n, tris: p.tris / p.n, sCalls: p.sCalls / p.n, sTris: p.sTris / p.n, rate: p.n / n } : null;
-    // [GHÉP] cảnh chính giờ gồm nhiều lượt (hậu kỳ) mỗi khung → tính trung bình theo KHUNG, không theo lượt
-    const main = P['chính'] ? { calls: P['chính'].calls / n, tris: P['chính'].tris / n, sCalls: P['chính'].sCalls / n, sTris: P['chính'].sTris / n, rate: 1 } : null;
+    // Tách rõ cảnh chính (RenderPass), GTAO (lượt vẽ normal/AO) và hậu kỳ (Bloom/Grading/Output) theo từng KHUNG
+    const byFrame = (lbl) => P[lbl] ? { calls: P[lbl].calls / n, tris: P[lbl].tris / n, sCalls: P[lbl].sCalls / n, sTris: P[lbl].sTris / n, rate: 1 } : null;
+    const main = byFrame('chính');
+    const gtao = byFrame('GTAO');
+    const fx = byFrame('hậu kỳ');
     const mir = ['gương trái', 'gương giữa', 'gương phải'].map((l) => [l, per(P[l])]).filter(([, p]) => p);
     const st = this.map.city && this.map.city.streamStats ? this.map.city.streamStats() : null;
     const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : '—';
@@ -198,6 +205,8 @@ export class PerfPanel {
       `Vật lý ${(a.phys / n).toFixed(2)} ms/khung (${(a.steps / n).toFixed(1)} bước)  •  Vẽ (JS) ${(a.draw / n).toFixed(2)} ms`,
       main ? `Cảnh chính: ${k(main.calls)} lệnh vẽ, ${k(main.tris)} tam giác` : 'Cảnh chính: —',
       main ? `Bóng đổ:    ${k(main.sCalls)} lệnh vẽ, ${k(main.sTris)} tam giác` : '',
+      gtao ? `GTAO:       ${k(gtao.calls)} lệnh vẽ, ${k(gtao.tris)} tam giác` : '',
+      fx   ? `Hậu kỳ:     ${k(fx.calls)} lệnh vẽ, ${k(fx.tris)} tam giác` : '',
       ...mir.map(([l, p]) => `${l.padEnd(11)} ${k(p.calls)} lệnh vẽ, ${k(p.tris)} tam giác (${Math.round(p.rate * 100)}% số khung)`),
       `Đồ hoạ: ${this.gfx.label}${this.gfx.auto ? ' (tự hạ: bật)' : ''}  •  tỉ lệ điểm ảnh ${this.renderer.getPixelRatio().toFixed(2)}`,
       st ? `Ô phố chi tiết ${st.near}/${st.tiles}  •  ô có cây/đèn ${st.propsOn}  •  nạp ô lâu nhất ${Math.max(st.colBuildMaxMs, st.genBuildMaxMs)} ms` : '',
