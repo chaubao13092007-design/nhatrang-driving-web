@@ -15,7 +15,7 @@ import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20
 import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220audit1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
 import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220audit1';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220th4';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220th5';
 import { buildNhaTrangStreetLife } from './street_life.js?v=20261220audit1';
 import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220audit1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
@@ -203,7 +203,7 @@ export class OpenWorldMap {
     if (this.skyLayers) this.skyLayers.applyPreset(mode, this.sunDir, this.sunColor);
 
     this.towerFloodlights.forEach((l) => {
-      l.intensity = isNight ? 15 : 0;
+      l.intensity = isNight ? 9.5 : 0;
     });
     this._isNight = isNight;
     if (this.city) this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
@@ -397,14 +397,14 @@ export class OpenWorldMap {
     onProgress(50, 'Đang dựng Tháp Trầm Hương...');
     const thLm = this.city.landmarks.tram_huong || { x: 0, z: 0 };
     const thX = thLm.x, thZ = thLm.z;
-    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb?v=20261220th4');
+    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb?v=20261220th5');
     const thRoot = thGltf.scene;
     thRoot.scale.setScalar(1.0);
     thRoot.position.set(thX, H_PLAZA, thZ);
     thRoot.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = !o.name.includes('Swallows');
-      o.receiveShadow = true;
+      o.receiveShadow = !o.name.includes('Swallows');
     });
     ntGroup.add(thRoot);
 
@@ -438,11 +438,11 @@ export class OpenWorldMap {
       );
     }
 
-    // 5 đèn pha kiến trúc đối xứng 5 cánh sen chiếu ấm dịu ban đêm
+    // 5 đèn pha kiến trúc đối xứng đặt NGOÀI rìa sóng đá (r = 14,5 m, y = 2,8 m) tránh cháy điểm & lọt sáng!
     for (let i = 0; i < 5; i++) {
       const ang = wingOffRad + (i / 5) * Math.PI * 2;
-      const spot = new THREE.PointLight(0xffd28a, 0, 38, 1.5);
-      spot.position.set(thX + Math.cos(ang) * 10.8, 1.6, thZ + Math.sin(ang) * 10.8);
+      const spot = new THREE.PointLight(0xffd28a, 0, 46, 1.25);
+      spot.position.set(thX + Math.cos(ang) * 14.5, 2.8, thZ + Math.sin(ang) * 14.5);
       ntGroup.add(spot);
       this.towerFloodlights.push(spot);
     }

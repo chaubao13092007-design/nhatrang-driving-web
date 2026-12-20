@@ -239,45 +239,45 @@ def add_tube_along(
 def add_sculpted_wave_scroll(
     bm: bmesh.types.BMesh,
     center_r: float,
+    r_in_base: float,
     ang_c: float,
     half_ang: float,
     base_z: float,
     crest_h: float,
-    depth_r: float,
-    curl_over: float = 0.42,
+    curl_over: float = 0.34,
     u_seg: int = 16,
-    v_seg: int = 7,
+    v_seg: int = 9,
 ):
-    """Build one broad, crisp, tangentially curved coastal wave-scroll terrace shell.
+    """Build one chunky, solid, deeply anchored coastal stone wave-scroll terrace.
 
-    Wraps laterally around the wing foot on the 5-pointed star plinth with a subtle concave
-    wave undercut on the outer face and a crisp beveled upper crest ridge — ZERO swollen
-    toes/marshmallows and ZERO degenerate collapsed end caps (minimum thickness >= 0.14 m).
+    Inner wall stays deeply anchored inside the petal foot / inner tier (ZERO hollow dark air
+    gaps behind shells!). Smooth broad surf curve with rounded thick beveled crest (>= 0.36 m)
+    and gentle concave lower wave face — matching real Nha Trang carved stone billows.
     """
     outer_rows: list[list[Vector]] = []
     inner_rows: list[list[Vector]] = []
 
     for iv in range(v_seg):
-        v = iv / (v_seg - 1)  # 0 at plinth base -> 1 at beveled wave crest ridge
-        # Concave sea-wave face curling gracefully outward at the crest lip
-        undercut = -0.32 * depth_r * math.sin(v * math.pi * 0.85) + curl_over * (v ** 2.3)
-        # Keep non-degenerate wall thickness everywhere (taper cleanly to 0.14 m at crest lip!)
-        wall_t = max(0.14, depth_r * (1.0 - 0.52 * (v ** 1.25)))
+        v = iv / (v_seg - 1)  # 0 at plinth base -> 1 at rounded beveled crest ridge
+        # Gentle concave wave face curling softly forward toward the crest lip
+        depth_span = max(0.8, center_r - r_in_base)
+        undercut = -0.18 * depth_span * math.sin(v * math.pi * 0.85) + curl_over * (v ** 2.2)
         o_row: list[Vector] = []
         i_row: list[Vector] = []
         for iu in range(u_seg):
             s = (iu / (u_seg - 1)) * 2.0 - 1.0  # -1..+1 across lateral arc
-            # Smooth wave arch envelope: tallest across the middle crest, gracefully sloping ends
-            env = math.cos(s * math.pi * 0.5) ** 0.72
-            # Subtle twin-swell coastal carving ripple along the crest line
-            ripple = 1.0 + 0.08 * math.cos(s * math.pi * 2.0)
+            # Smooth asymmetrical coastal rolling swell (NO spiky cos(2*pi) horns!)
+            env = math.cos(s * math.pi * 0.5) ** 0.78
+            asym = 1.0 + 0.06 * math.sin(s * math.pi)
             a = ang_c + s * half_ang
-            # End sweep flares softly back inward toward the tower wing foot like a sculpted C-scroll
-            r_arc = center_r + 0.68 * depth_r * (1.0 - s * s)
-            h_here = max(0.18, crest_h * (0.28 + 0.72 * env) * ripple)
+            # Smooth arc wrapping softly back toward the wing flanks
+            r_arc = center_r + 0.55 * (1.0 - s * s)
+            h_here = max(0.24, crest_h * (0.26 + 0.74 * env) * asym)
             z = base_z + h_here * v
-            r_out = r_arc + undercut * (0.35 + 0.65 * env)
-            r_in = max(5.2, r_out - wall_t * (0.55 + 0.45 * env))
+            r_out = r_arc + undercut * (0.38 + 0.62 * env)
+            # Round the upper crest gently instead of creating a razor sheet-metal edge
+            crest_round = 0.38 * (v ** 2.4) * (0.55 + 0.45 * env)
+            r_in = min(r_out - 0.36, r_in_base + crest_round)
             o_row.append(polar_bl(r_out, a, z))
             i_row.append(polar_bl(r_in, a, z))
         outer_rows.append(o_row)
@@ -306,8 +306,8 @@ def build_plinth(col, mat):
         bm.faces.new(list(reversed(bot))).smooth = False
 
     add_star_prism(0.00, 0.24, 10.85, 2.55, 55)
-    add_star_prism(0.24, 0.48, 9.65, 2.05, 55)
-    add_star_prism(0.48, 0.72, 8.25, 1.35, 55)
+    add_star_prism(0.24, 0.48, 9.65, 1.55, 55)
+    add_star_prism(0.48, 0.72, 8.25, 1.20, 55)
 
     for i in range(N_WINGS):
         ang = wing_angle_bl(i) + math.pi / N_WINGS
@@ -345,8 +345,20 @@ def petal_outer_profile(t: float) -> tuple[float, float, float, float]:
     return z, r, half_ang, thick
 
 
+def core_glass_radius(z: float) -> float:
+    """Shared radius curve for recessed glass bays + Gothic arch spandrels.
+
+    Smoothly tapers inward above z = 17.2 m behind the closed pointed Gothic arches so
+    NO flat horizontal drum rim or roof shelf is ever exposed from any viewing angle.
+    """
+    t = max(0.0, min(1.0, (z - 0.65) / 17.55))
+    base_r = 6.28 + 0.62 * math.sin(math.pi * (t ** 0.78)) - 1.95 * (t ** 1.78)
+    crown_taper = 1.25 * (smoothstep(17.0, 18.2, z) ** 1.35)
+    return base_r - crown_taper
+
+
 def build_petals_and_trim(col, mat_petal, mat_gold):
-    """5 sculptural double-curved white lotus petals + flush champagne-gold inner bevel trim."""
+    """5 sculptural double-curved white lotus petals + 5 pointed Gothic arch spandrels + gold bevel trim."""
     bm_p = bmesh.new()
     uv_p = ensure_uv_layer(bm_p)
     bm_g = bmesh.new()
@@ -402,6 +414,34 @@ def build_petals_and_trim(col, mat_petal, mat_gold):
                 f = bm_g.faces.new((ov_s[k], ov_s[k + 1], iv_s[k + 1], iv_s[k]))
                 f.smooth = True
 
+        # 5 pointed Gothic/lotus ogive arch spandrels closing the top of each glass bay cleanly!
+        bay_ang = wing_angle_bl(i) + math.pi / N_WINGS
+        n_su = 17
+        n_sv = 6
+        sp_out, sp_in = [], []
+        for iv in range(n_sv):
+            v = iv / (n_sv - 1)  # 0 bottom Gothic arch edge -> 1 upper bud shoulder collar
+            ro, ri = [], []
+            for iu in range(n_su):
+                s = (iu / (n_su - 1)) * 2.0 - 1.0  # -1..+1 across glass bay
+                # Crisp pointed Gothic ogive curve peaking at z = 17.55 m over the center of the bay
+                z_bot = 12.2 + 5.35 * (1.0 - (abs(s) ** 1.36))
+                z_top = 18.58 - 0.35 * (1.0 - abs(s))
+                z_here = z_bot + (z_top - z_bot) * v
+                # Match outer petal inner edge gap dynamically so corners tuck 100% INSIDE the petals!
+                half_span = math.radians(21.5 + 14.5 * smoothstep(12.2, 18.4, z_here))
+                a = bay_ang + s * half_span
+                r_wall = core_glass_radius(min(17.8, z_here))
+                r_bud_join = 3.22 + 0.56 * (1.0 - v)
+                r_out = r_wall + 0.62 - (r_wall - r_bud_join) * (v ** 1.55) * 0.58
+                r_out = max(3.18, r_out)
+                r_in = r_out - (0.48 + 0.14 * (1.0 - v))
+                ro.append(polar_bl(r_out, a, z_here))
+                ri.append(polar_bl(r_in, a, z_here))
+            sp_out.append(ro)
+            sp_in.append(ri)
+        add_closed_shell_strip(bm_p, sp_out, sp_in, cap_bottom=True, cap_top=True, uv_layer=uv_p)
+
     obj_petals = finalize_obj("TT_Petals", bm_p, mat_petal, col, edge_split_deg=44.0, uv_cyl_height=None)
     obj_gold = finalize_obj("TT_PetalGoldTrim", bm_g, mat_gold, col, edge_split_deg=50.0, uv_cyl_height=24.0)
     return obj_petals, obj_gold
@@ -413,13 +453,9 @@ def build_glass_core_and_mullions(col, mat_glass, mat_mullion, mat_deck):
     bm_mu = bmesh.new()
     bm_dk = bmesh.new()
 
-    def core_r(z: float) -> float:
-        t = max(0.0, min(1.0, (z - 0.65) / 17.55))
-        return 6.28 + 0.62 * math.sin(math.pi * (t ** 0.78)) - 1.95 * (t ** 1.78)
-
     n_seg = 50
-    z_levels = [0.65 + i * (17.55 / 14.0) for i in range(15)]
-    rings = [[bm_gl.verts.new(polar_bl(core_r(z), 2.0 * math.pi * s / n_seg, z)) for s in range(n_seg)] for z in z_levels]
+    z_levels = [0.65 + i * (17.55 / 16.0) for i in range(17)]
+    rings = [[bm_gl.verts.new(polar_bl(core_glass_radius(z), 2.0 * math.pi * s / n_seg, z)) for s in range(n_seg)] for z in z_levels]
     for iz in range(len(rings) - 1):
         r0, r1 = rings[iz], rings[iz + 1]
         for s in range(n_seg):
@@ -428,19 +464,18 @@ def build_glass_core_and_mullions(col, mat_glass, mat_mullion, mat_deck):
             f.smooth = True
     bm_gl.faces.new(rings[-1]).smooth = False
 
-    # 5 slim dark-slate architectural horizontal floor rings (clean cyclic closure, zero seam twist!)
-    floor_zs = [3.85, 7.25, 10.65, 14.05, 17.35]
+    # 4 slim dark-slate architectural horizontal floor rings (clean cyclic closure, zero arch apex poke!)
+    floor_zs = [3.85, 7.25, 10.65, 14.05]
     for fz in floor_zs:
-        r = core_r(fz) + 0.045
+        r = core_glass_radius(fz) + 0.045
         pts = [polar_bl(r, 2.0 * math.pi * s / n_seg, fz) for s in range(n_seg)]
-        add_tube_along(bm_mu, pts, [0.075] * len(pts), [0.085] * len(pts), segs=5, cap_ends=False, closed=True)
+        add_tube_along(bm_mu, pts, [0.070] * len(pts), [0.080] * len(pts), segs=5, cap_ends=False, closed=True)
 
-    # Recessed drum roof cap cleanly tucked behind the pointed petal arch crowns (no blunt flat stripe!)
-    r_par = core_r(18.0) - 0.04
+    # Hidden inner drum roof cap recessed completely behind the Gothic arch spandrels
     ret = bmesh.ops.create_cone(
         bm_dk, cap_ends=True, cap_tris=False, segments=45,
-        radius1=r_par, radius2=r_par - 0.08, depth=0.55,
-        matrix=Matrix.Translation((0.0, 0.0, 18.28)),
+        radius1=3.65, radius2=3.15, depth=0.55,
+        matrix=Matrix.Translation((0.0, 0.0, 18.08)),
     )
     for f in bm_dk.faces:
         if all(v in ret["verts"] for v in f.verts):
@@ -451,11 +486,11 @@ def build_glass_core_and_mullions(col, mat_glass, mat_mullion, mat_deck):
         bay_ang = wing_angle_bl(i) + math.pi / N_WINGS
         for sub_deg in (-12.5, 0.0, 12.5):
             a = bay_ang + math.radians(sub_deg)
-            pts = [polar_bl(core_r(z) + 0.04, a, z) for z in z_levels]
+            pts = [polar_bl(core_glass_radius(z) + 0.04, a, z) for z in z_levels]
             add_tube_along(bm_mu, pts, [0.036] * len(pts), [0.042] * len(pts), segs=4, cap_ends=True)
 
         a = bay_ang
-        r_door = core_r(1.5) + 0.05
+        r_door = core_glass_radius(1.5) + 0.05
         m_can = (
             Matrix.Translation(polar_bl(r_door + 0.65, a, 3.82))
             @ Euler((0.0, 0.0, a)).to_matrix().to_4x4()
@@ -479,32 +514,32 @@ def build_glass_core_and_mullions(col, mat_glass, mat_mullion, mat_deck):
 
 
 def build_base_waves(col, mat_wave):
-    """5 sculptural 3-tier concentric coastal wave-scroll terraces around each wing foot.
+    """5 sculptural 3-tier solid rolling coastal wave-scroll terraces around each wing foot.
 
-    Matches real @dinhlove79 & @nhadatkhanhhoa aerials: broad terraced curved stone surf
-    scrolls with crisp beveled upper crests & concave undercuts (ZERO pillowy white toes!).
+    Deeply anchored inside the petal foot / previous tier so ZERO dark hollow gaps appear;
+    broad rounded stone crests smooth-shaded at 52° matching real Nha Trang wave sculptures.
     """
     bm = bmesh.new()
 
     for i in range(N_WINGS):
         ang_c = wing_angle_bl(i)
-        # Inner tall embracing wave-scroll terrace cleanly in front of the petal foot (zero clipping!)
+        # Inner tall rolling wave tier anchored deeply behind petal outer face
         add_sculpted_wave_scroll(
-            bm, center_r=8.65, ang_c=ang_c, half_ang=math.radians(22.0),
-            base_z=0.38, crest_h=3.05, depth_r=1.35, curl_over=0.42, u_seg=16, v_seg=7,
+            bm, center_r=8.95, r_in_base=6.25, ang_c=ang_c, half_ang=math.radians(23.0),
+            base_z=0.38, crest_h=2.95, curl_over=0.36, u_seg=16, v_seg=9,
         )
-        # Mid curved surf scroll stepping outward across the star plinth lobe
+        # Mid curved coastal swell anchored deep inside inner tier
         add_sculpted_wave_scroll(
-            bm, center_r=9.88, ang_c=ang_c, half_ang=math.radians(19.5),
-            base_z=0.26, crest_h=2.08, depth_r=1.28, curl_over=0.38, u_seg=15, v_seg=6,
+            bm, center_r=10.15, r_in_base=7.55, ang_c=ang_c, half_ang=math.radians(20.5),
+            base_z=0.26, crest_h=2.02, curl_over=0.32, u_seg=15, v_seg=9,
         )
-        # Outer low foam-scroll terrace crowning the star tip cleanly above plinth step
+        # Outer solid foam-scroll apron crowning the star plinth lobe
         add_sculpted_wave_scroll(
-            bm, center_r=10.92, ang_c=ang_c, half_ang=math.radians(16.0),
-            base_z=0.24, crest_h=1.22, depth_r=1.10, curl_over=0.30, u_seg=13, v_seg=6,
+            bm, center_r=11.15, r_in_base=8.90, ang_c=ang_c, half_ang=math.radians(17.0),
+            base_z=0.22, crest_h=1.18, curl_over=0.24, u_seg=13, v_seg=8,
         )
 
-    return finalize_obj("TT_Waves", bm, mat_wave, col, edge_split_deg=36.0, uv_cyl_height=8.0)
+    return finalize_obj("TT_Waves", bm, mat_wave, col, edge_split_deg=52.0, uv_cyl_height=8.0)
 
 
 def build_lotus_bud_crown(col, mat_bud_frame, mat_bud_win):
@@ -606,8 +641,8 @@ def build_swallows(col, mat_swallow):
             add_tube_along(
                 bm,
                 pts,
-                [0.025 * sc, 0.072 * sc, 0.088 * sc, 0.072 * sc, 0.025 * sc],
-                [0.015, 0.026, 0.032, 0.026, 0.015],
+                [0.032 * sc, 0.088 * sc, 0.102 * sc, 0.088 * sc, 0.032 * sc],
+                [0.018, 0.030, 0.036, 0.030, 0.018],
                 segs=5,
                 cap_ends=True,
             )
@@ -625,7 +660,7 @@ def build_tram_huong():
     m_glass = make_mat("TT_GlassMat", "#062b5c", roughness=0.06, metallic=0.45, alpha=0.96)
     m_mullion = make_mat("TT_MullionMat", "#263546", roughness=0.28, metallic=0.66)
     m_bud_win = make_mat("TT_BudWinMat", "#0a3b72", roughness=0.08, metallic=0.38)
-    m_swallow = make_mat("TT_SwallowMat", "#dcc494", roughness=0.40, metallic=0.25)
+    m_swallow = make_mat("TT_SwallowMat", "#e8cf94", roughness=0.38, metallic=0.28)
 
     objs = [
         build_plinth(col, m_plinth),
@@ -688,9 +723,9 @@ def render_previews(preview_dir: str):
         cam_obj.rotation_euler = (Vector(target) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
 
     for fname, pos, target in (
-        ("th_v5_front.png", (0.0, -44.0, 13.0), (0.0, 0.0, 13.0)),
-        ("th_v5_aerial.png", (18.0, -36.0, 34.0), (0.0, 0.0, 12.0)),
-        ("th_v5_base.png", (14.0, -18.0, 5.2), (0.0, 0.0, 2.8)),
+        ("th_v6_front.png", (0.0, -44.0, 13.0), (0.0, 0.0, 13.0)),
+        ("th_v6_aerial.png", (18.0, -36.0, 34.0), (0.0, 0.0, 12.0)),
+        ("th_v6_base.png", (14.0, -18.0, 5.2), (0.0, 0.0, 2.8)),
     ):
         look_at(pos, target)
         scene.render.filepath = os.path.join(preview_dir, fname)
