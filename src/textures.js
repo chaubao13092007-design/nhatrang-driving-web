@@ -169,69 +169,157 @@ export function createPBRTextures() {
   return { grassColor, rockColor, brickColor, sandColor, colonialFacade, marketFacade };
 }
 
-// Animated Reflective Water Shader for Biển Đông, Sông Cái, Hồ Xuân Hương & Hồ Hoàn Kiếm
+// Animated Reflective Ocean & River Shader (Multi-octave FBM ripples, lacy breaking surf, sunset/night dark bay + fog)
 export function createWaterShaderMaterial(opts = {}) {
-  const shallow = new THREE.Color(opts.shallow || 0x13889e);
-  const deep = new THREE.Color(opts.deep || 0x0a3d66);
-  const skyTint = new THREE.Color(opts.skyTint || 0xbae6fd);
+  const shallow = new THREE.Color(opts.shallow || 0x1f8f96);
+  const deep = new THREE.Color(opts.deep || 0x0b4568);
+  const skyTint = new THREE.Color(opts.skyTint || 0xb7dcf2);
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uSunDir: { value: opts.sunDir || new THREE.Vector3(0.85, 0.25, 0.3) },
+      uSunDir: { value: opts.sunDir || new THREE.Vector3(0.85, 0.35, 0.3) },
+      uSunCol: { value: new THREE.Color(opts.sunCol || 0xfff6e0) },
       uShallow: { value: shallow },
       uDeep: { value: deep },
       uSkyTint: { value: skyTint },
+      uFogCol: { value: new THREE.Color(opts.fogCol || 0xb9cfe3) },
+      uFogDensity: { value: opts.fogDensity !== undefined ? opts.fogDensity : 0.00024 },
+      uNight: { value: 0.0 },
       uShoreX: { value: opts.shoreX !== undefined ? opts.shoreX : -99999 },
-      uWaveAmp: { value: opts.waveAmp !== undefined ? opts.waveAmp : 0.14 },
+      uCoastalNT: { value: opts.coastalNT ? 1.0 : 0.0 },
+      uWaveAmp: { value: opts.waveAmp !== undefined ? opts.waveAmp : 0.08 },
     },
     vertexShader: `
       uniform float uTime;
       uniform float uWaveAmp;
       varying vec3 vWorldPos;
-      varying float vWave;
       void main() {
-        vec3 p = position;
-        float w = sin(p.x * 0.11 + uTime * 1.7) * uWaveAmp + cos(p.y * 0.09 + uTime * 1.3) * (uWaveAmp * 0.75);
-        p.z += w;
-        vWave = w;
-        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        // Sóng biển đa hướng biên độ nhỏ để không gây sọc zebra khi nhìn từ flycam
+        float w1 = sin(wp.x * 0.045 + wp.z * 0.018 - uTime * 1.15);
+        float w2 = cos(wp.z * 0.038 - wp.x * 0.025 + uTime * 0.92);
+        wp.y += (w1 * 0.6 + w2 * 0.4) * uWaveAmp;
         vWorldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
       uniform vec3 uSunDir;
+      uniform vec3 uSunCol;
       uniform vec3 uShallow;
       uniform vec3 uDeep;
       uniform vec3 uSkyTint;
+      uniform vec3 uFogCol;
+      uniform float uFogDensity;
+      uniform float uNight;
       uniform float uTime;
       uniform float uShoreX;
+      uniform float uCoastalNT;
       varying vec3 vWorldPos;
-      varying float vWave;
+
+      float wHash(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+      float wNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(wHash(i), wHash(i + vec2(1.0, 0.0)), u.x),
+          mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+      // FBM 3 tầng xoay góc khác nhau → hoàn toàn KHÔNG còn sọc song song / Moiré!
+      float wFbm(vec2 p, float t) {
+        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        float v = 0.0;
+        float a = 0.52;
+        vec2 q = p + vec2(-t * 0.28, t * 0.14);
+        v += a * wNoise(q);
+        q = rot * (p * 1.95) + vec2(t * 0.34, -t * 0.22);
+        a *= 0.52;
+        v += a * wNoise(q);
+        q = rot * (q * 1.85) + vec2(-t * 0.45, t * 0.31);
+        a *= 0.48;
+        v += a * wNoise(q);
+        return v;
+      }
+
       void main() {
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        // Animated micro-ripple normal
-        float nx = cos(vWorldPos.x * 0.32 + uTime * 1.9) * 0.06 + sin(vWorldPos.z * 0.27 - uTime * 1.5) * 0.05;
-        float nz = sin(vWorldPos.z * 0.35 + uTime * 1.6) * 0.06 + cos(vWorldPos.x * 0.24 + uTime * 1.2) * 0.05;
-        vec3 N = normalize(vec3(nx, 1.0, nz));
+        vec3 camVec = cameraPosition - vWorldPos;
+        float dist = length(camVec);
+        vec3 viewDir = camVec / max(dist, 0.001);
 
-        float fresnel = pow(1.0 - max(dot(viewDir, N), 0.0), 3.2);
-        float shoreBlend = uShoreX > -90000.0 ? clamp((vWorldPos.x - uShoreX) / 52.0, 0.0, 1.0) : 0.55;
-        vec3 baseCol = mix(uShallow, uDeep, shoreBlend);
-        vec3 col = mix(baseCol, uSkyTint, clamp(fresnel * 0.68, 0.0, 0.72));
+        // Giảm cường độ gợn sóng mịn theo khoảng cách để không bị aliasing / Moiré ở chân trời
+        float rippleFade = 1.0 - smoothstep(140.0, 1600.0, dist);
+        vec2 wp = vWorldPos.xz;
+        float eps = 0.42;
+        float h0 = wFbm(wp * 0.14, uTime);
+        float hx = wFbm((wp + vec2(eps, 0.0)) * 0.14, uTime);
+        float hz = wFbm((wp + vec2(0.0, eps)) * 0.14, uTime);
+        float detail = (wNoise(wp * 0.55 + vec2(-uTime * 0.6, uTime * 0.35)) - 0.5) * 0.10;
+        float nScale = mix(0.09, 0.34, rippleFade);
+        vec3 N = normalize(vec3((h0 - hx) * nScale + detail * rippleFade, 1.0, (h0 - hz) * nScale));
 
-        // Sun specular sparkle on ripples
-        vec3 H = normalize(normalize(uSunDir) + viewDir);
-        float spec = pow(max(dot(N, H), 0.0), 96.0);
-        col += vec3(1.0, 0.96, 0.85) * spec * 1.25;
-
-        // Shoreline surf foam for Nha Trang sea
-        if (uShoreX > -90000.0 && shoreBlend < 0.35) {
-          float foamBand = smoothstep(0.28, 0.0, shoreBlend) * (0.55 + 0.45 * sin(vWorldPos.x * 0.48 - uTime * 2.4 + sin(vWorldPos.z * 0.07) * 2.0));
-          col = mix(col, vec3(0.95, 0.98, 1.0), clamp(foamBand * 0.75, 0.0, 0.82));
+        // Khoảng cách từ bờ cát Nha Trang (cong nhẹ theo cung vịnh Trần Phú!)
+        float shoreDist = 180.0;
+        if (uCoastalNT > 0.5) {
+          // Đường cong bờ cát thực tế dọc Trần Phú (từ Cầu Trần Phú z=-2100 đến Công viên Phù Đổng z=+1600)
+          float zc = clamp(vWorldPos.z, -2100.0, 1800.0);
+          float coastX = 72.0 + zc * 0.138 + max(0.0, zc - 220.0) * 0.145 + max(0.0, -450.0 - zc) * 0.04;
+          if (vWorldPos.z > -2050.0 && vWorldPos.z < 1850.0 && vWorldPos.x > coastX - 25.0) {
+            shoreDist = max(0.0, vWorldPos.x - coastX);
+          }
+        } else if (uShoreX > -90000.0) {
+          shoreDist = max(0.0, vWorldPos.x - uShoreX);
         }
-        col += max(0.0, vWave) * 0.14;
-        gl_FragColor = vec4(col, 0.94);
+
+        // Chuyển màu nước ngọc bích ven bờ → xanh lam sâu ngoài khơi; ban đêm tối sâu tự nhiên!
+        float depthT = smoothstep(0.0, 115.0, shoreDist);
+        vec3 dayShallow = uShallow * (0.90 + 0.18 * h0);
+        vec3 dayDeep = uDeep * (0.88 + 0.22 * h0);
+        vec3 waterDay = mix(dayShallow, dayDeep, depthT);
+        vec3 waterNight = mix(vec3(0.025, 0.065, 0.115), vec3(0.012, 0.032, 0.068), depthT);
+        vec3 baseCol = mix(waterDay, waterNight, uNight);
+
+        // Phản chiếu bầu trời Fresnel mềm tự nhiên
+        float fresnel = pow(1.0 - max(dot(viewDir, N), 0.0), 4.2);
+        vec3 skyRefl = mix(uSkyTint * 0.92, vec3(0.05, 0.09, 0.16), uNight);
+        vec3 col = mix(baseCol, skyRefl, clamp(fresnel * mix(0.62, 0.42, uNight), 0.0, 0.68));
+
+        // Vệt lóa mặt trời lấp lánh trên sóng nhỏ ban ngày & ánh trăng/đèn phố dịu ban đêm
+        vec3 L = normalize(uSunDir);
+        vec3 H = normalize(L + viewDir);
+        float specSharp = pow(max(dot(N, H), 0.0), 180.0);
+        float specBroad = pow(max(dot(N, H), 0.0), 22.0);
+        vec3 glint = uSunCol * (specSharp * 1.45 + specBroad * 0.16) * (1.0 - uNight * 0.85);
+        // Phản chiếu ánh đèn ấm ven bờ thành phố vào ban đêm
+        float cityRefl = uNight * smoothstep(260.0, 0.0, shoreDist) * (0.35 + 0.65 * wNoise(wp * vec2(0.08, 0.28) + vec2(0.0, uTime * 0.4)));
+        col += glint + vec3(0.24, 0.16, 0.08) * cityRefl * 0.35;
+
+        // 2-3 lớp bọt sóng trắng ren hữu cơ vỡ xô bờ cát Nha Trang (chuẩn clip Flycam Henry Cường & Văn Định!)
+        if (shoreDist < 42.0) {
+          float warp = wFbm(wp * 0.09 + vec2(0.0, uTime * 0.12), uTime) * 7.5;
+          float s = shoreDist + warp;
+          float wavePhase1 = sin(s * 0.55 - uTime * 2.1);
+          float wavePhase2 = sin(s * 0.36 - uTime * 1.45 + 1.9);
+          float lace = wNoise(wp * 0.42 + vec2(-uTime * 0.35, 0.0));
+          float surf1 = smoothstep(0.62, 0.95, wavePhase1) * smoothstep(34.0, 4.0, shoreDist);
+          float surf2 = smoothstep(0.68, 0.96, wavePhase2) * smoothstep(40.0, 10.0, shoreDist);
+          float wash = smoothstep(8.5, 0.0, shoreDist) * (0.55 + 0.45 * lace);
+          float foam = clamp((surf1 * 0.72 + surf2 * 0.52) * (0.45 + 0.75 * lace) + wash * 0.85, 0.0, 0.92);
+          vec3 foamCol = mix(vec3(0.95, 0.97, 0.99), vec3(0.16, 0.22, 0.30), uNight);
+          col = mix(col, foamCol, foam);
+        }
+
+        // Hòa sương mù chân trời khớp hoàn toàn với scene.fog (FogExp2)
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        col = mix(col, uFogCol, clamp(fogFactor, 0.0, 1.0));
+
+        gl_FragColor = vec4(col, 0.96);
       }
     `,
     transparent: true,

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
 
 // Hệ thống giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe máy có người lái) & người đi bộ dạo Quảng trường 2/4
 // - Toàn bộ bám 100% tim đường OSM thật (Trần Phú bắc/nam qua Cầu Trần Phú + các trục đường chính nội đô).
@@ -83,31 +83,67 @@ function offsetPolyline(rawPts, offsetFn, reverse = false, withBridgeY = false) 
 }
 
 function makeCarGeos() {
-  // Thân xe sedan/SUV gọn đẹp (+Z là hướng mũi xe tiến tới!)
-  const lower = new THREE.BoxGeometry(1.78, 0.62, 4.35);
-  lower.translate(0, 0.64, 0);
-  const roof = new THREE.BoxGeometry(1.52, 0.56, 2.25);
-  roof.translate(0, 1.18, -0.18);
-  const bodyGeo = mergeGeometries([toNI(lower), toNI(roof)], false);
+  // Thân sedan thực tế có nắp ca-pô, cốp sau & nóc mảnh (KHÔNG nuốt kính lái như trước!)
+  const lower = new THREE.BoxGeometry(1.78, 0.56, 4.42);
+  lower.translate(0, 0.60, 0);
+  const roofCap = new THREE.BoxGeometry(1.46, 0.12, 1.72);
+  roofCap.translate(0, 1.38, -0.18);
+  const bodyGeo = mergeGeometries([toNI(lower), toNI(roofCap)], false);
 
-  // Kính xe + 4 bánh tối
-  const glass = new THREE.BoxGeometry(1.56, 0.44, 2.05);
-  glass.translate(0, 1.16, -0.18);
-  const wheels = [[-0.84, 1.32], [0.84, 1.32], [-0.84, -1.32], [0.84, -1.32]].map(([wx, wz]) => {
+  // Cụm kính lái trước, kính hậu & kính hông tối màu nhô rõ hơn trụ mái + lưới tản nhiệt + 4 bánh
+  const glass = new THREE.BoxGeometry(1.52, 0.46, 2.38);
+  glass.translate(0, 1.11, -0.16);
+  const grille = new THREE.BoxGeometry(1.10, 0.24, 0.08);
+  grille.translate(0, 0.52, 2.22);
+  const wheels = [[-0.86, 1.34], [0.86, 1.34], [-0.86, -1.34], [0.86, -1.34]].map(([wx, wz]) => {
     const w = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10);
     w.rotateZ(Math.PI * 0.5);
     w.translate(wx, 0.32, wz);
     return toNI(w);
   });
-  const darkGeo = mergeGeometries([toNI(glass), ...wheels], false);
+  const darkGeo = mergeGeometries([toNI(glass), toNI(grille), ...wheels], false);
 
   // Cặp đèn pha trước (+Z) & đèn hậu đỏ (-Z)
-  const hlL = new THREE.BoxGeometry(0.32, 0.14, 0.08); hlL.translate(-0.62, 0.68, 2.18);
-  const hlR = new THREE.BoxGeometry(0.32, 0.14, 0.08); hlR.translate(0.62, 0.68, 2.18);
+  const hlL = new THREE.BoxGeometry(0.34, 0.14, 0.08); hlL.translate(-0.64, 0.66, 2.22);
+  const hlR = new THREE.BoxGeometry(0.34, 0.14, 0.08); hlR.translate(0.64, 0.66, 2.22);
   const headGeo = mergeGeometries([toNI(hlL), toNI(hlR)], false);
 
-  const tlL = new THREE.BoxGeometry(0.36, 0.14, 0.08); tlL.translate(-0.62, 0.72, -2.18);
-  const tlR = new THREE.BoxGeometry(0.36, 0.14, 0.08); tlR.translate(0.62, 0.72, -2.18);
+  const tlL = new THREE.BoxGeometry(0.38, 0.15, 0.08); tlL.translate(-0.64, 0.68, -2.22);
+  const tlR = new THREE.BoxGeometry(0.38, 0.15, 0.08); tlR.translate(0.64, 0.68, -2.22);
+  const tailGeo = mergeGeometries([toNI(tlL), toNI(tlR)], false);
+
+  return { bodyGeo, darkGeo, headGeo, tailGeo };
+}
+
+function makeBusGeos() {
+  // Xe khách du lịch 45 chỗ Nha Trang (mesh riêng hoàn toàn, có dải cửa kính toàn cảnh & kính lái lớn!)
+  const lower = new THREE.BoxGeometry(2.42, 1.15, 9.6);
+  lower.translate(0, 1.05, 0);
+  const topBand = new THREE.BoxGeometry(2.38, 0.42, 9.45);
+  topBand.translate(0, 2.86, 0);
+  const acUnit = new THREE.BoxGeometry(1.45, 0.26, 3.2);
+  acUnit.translate(0, 3.18, -0.4);
+  const bodyGeo = mergeGeometries([toNI(lower), toNI(topBand), toNI(acUnit)], false);
+
+  // Dải kính hông dài & kính lái lớn trước mặt xe buýt
+  const sideWin = new THREE.BoxGeometry(2.46, 1.08, 8.85);
+  sideWin.translate(0, 2.14, -0.05);
+  const frontWin = new THREE.BoxGeometry(2.26, 1.32, 0.12);
+  frontWin.translate(0, 2.04, 4.78);
+  const wheels = [[-1.18, 2.85], [1.18, 2.85], [-1.18, -2.65], [1.18, -2.65]].map(([wx, wz]) => {
+    const w = new THREE.CylinderGeometry(0.46, 0.46, 0.30, 10);
+    w.rotateZ(Math.PI * 0.5);
+    w.translate(wx, 0.46, wz);
+    return toNI(w);
+  });
+  const darkGeo = mergeGeometries([toNI(sideWin), toNI(frontWin), ...wheels], false);
+
+  const hlL = new THREE.BoxGeometry(0.42, 0.18, 0.08); hlL.translate(-0.85, 0.85, 4.82);
+  const hlR = new THREE.BoxGeometry(0.42, 0.18, 0.08); hlR.translate(0.85, 0.85, 4.82);
+  const headGeo = mergeGeometries([toNI(hlL), toNI(hlR)], false);
+
+  const tlL = new THREE.BoxGeometry(0.32, 0.45, 0.08); tlL.translate(-0.92, 1.10, -4.82);
+  const tlR = new THREE.BoxGeometry(0.32, 0.45, 0.08); tlR.translate(0.92, 1.10, -4.82);
   const tailGeo = mergeGeometries([toNI(tlL), toNI(tlR)], false);
 
   return { bodyGeo, darkGeo, headGeo, tailGeo };
@@ -133,13 +169,15 @@ function makeMovingMotoGeos() {
 }
 
 function makePedGeos() {
-  // Người đi bộ dạo biển (áo màu per-instance + quần tối + đầu)
-  const torso = new THREE.BoxGeometry(0.40, 0.56, 0.22); torso.translate(0, 1.18, 0);
-  const legL = new THREE.BoxGeometry(0.15, 0.78, 0.16); legL.translate(-0.10, 0.48, 0);
-  const legR = new THREE.BoxGeometry(0.15, 0.78, 0.16); legR.translate(0.10, 0.48, 0);
-  const head = new THREE.SphereGeometry(0.14, 8, 7); head.translate(0, 1.62, 0);
+  // Người đi bộ tự nhiên có đủ vai, 2 cánh tay, thân áo, quần & đầu tóc (không còn cột vuông không tay!)
+  const torso = new THREE.BoxGeometry(0.38, 0.52, 0.20); torso.translate(0, 1.16, 0);
+  const armL = new THREE.CylinderGeometry(0.055, 0.048, 0.52, 6); armL.rotateZ(0.10); armL.translate(-0.24, 1.12, 0);
+  const armR = new THREE.CylinderGeometry(0.055, 0.048, 0.52, 6); armR.rotateZ(-0.10); armR.translate(0.24, 1.12, 0);
+  const legL = new THREE.CylinderGeometry(0.072, 0.058, 0.80, 6); legL.translate(-0.10, 0.44, 0);
+  const legR = new THREE.CylinderGeometry(0.072, 0.058, 0.80, 6); legR.translate(0.10, 0.44, 0);
+  const head = new THREE.SphereGeometry(0.135, 9, 8); head.translate(0, 1.60, 0);
   return {
-    shirtGeo: toNI(torso),
+    shirtGeo: mergeGeometries([toNI(torso), toNI(armL), toNI(armR)], false),
     pantsGeo: mergeGeometries([toNI(legL), toNI(legR)], false),
     headGeo: toNI(head),
   };
@@ -191,8 +229,9 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
     }
   }
 
-  // Tạo danh sách xe AI
+  // Tạo danh sách xe AI (tách riêng đội xe khách du lịch 45 chỗ thay vì kéo giãn sedan!)
   const cars = [];
+  const buses = [];
   const motos = [];
   const carPalette = [
     0x16a34a, // Taxi Mai Linh xanh lá
@@ -202,8 +241,9 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
     0xb91c1c, // Đỏ đô
     0x1d4ed8, // Xanh dương
     0x64748b, // Xám titan
-    0x0284c7, // Xe du lịch xanh biển
+    0xd97706, // Taxi vàng
   ];
+  const busPalette = [0xf8fafc, 0x0284c7, 0x0ea5e9, 0xe2e8f0, 0xdc2626];
   const motoPalette = [0xdc2626, 0x2563eb, 0xf8fafc, 0x16a34a, 0xeab308, 0x0f766e, 0xea580c, 0x7c3aed];
 
   const tpCarPaths = carPaths.slice(0, 2).map((it) => it.path);
@@ -211,8 +251,7 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
   const tpMotoPaths = motoPaths.slice(0, 2).map((it) => it.path);
   const cityMotoPaths = motoPaths.slice(2).map((it) => it.path);
 
-  // Phân bổ đều & sinh động trên trục chính Trần Phú (30 ô tô + 36 xe máy rải đều mỗi ~160 m hai chiều)
-  // + 42 ô tô & 40 xe máy chạy trên các đại lộ nội đô (0 draw call tăng thêm vì vẫn dùng chung InstancedMesh!)
+  // Tăng mật độ giao thông sống động quanh Trần Phú (56 ô tô + 10 xe khách du lịch + 68 xe máy hai chiều!)
   const addCarsOn = (pool, count, seedOff, evenSpread = false) => {
     if (!pool.length) return;
     for (let i = 0; i < count; i++) {
@@ -220,18 +259,33 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
       const idxInPath = Math.floor(i / pool.length);
       const perPath = Math.max(1, Math.ceil(count / pool.length));
       const baseS = evenSpread
-        ? ((idxInPath + 0.15 + h01(seedOff + i * 3.7) * 0.55) / perPath) * path.total
+        ? ((idxInPath + 0.12 + h01(seedOff + i * 3.7) * 0.65) / perPath) * path.total
         : h01(seedOff + i * 13.7) * path.total;
-      const isBus = evenSpread && i % 8 === 0 && path.total > 800;
       cars.push({
         path,
         s: baseS % path.total,
-        speed: isBus ? 8.8 : (9.5 + h01(seedOff + i * 7.3) * 4.2),
+        speed: 9.2 + h01(seedOff + i * 7.3) * 4.5,
         curSpeed: 10.0,
-        sx: isBus ? 1.32 : 1.0,
-        sy: isBus ? 1.72 : (0.96 + h01(seedOff + i * 3.1) * 0.16),
-        sz: isBus ? 2.15 : 1.0,
-        colorHex: isBus ? (i % 2 === 0 ? 0x0284c7 : 0xf1f5f9) : carPalette[(i + seedOff) % carPalette.length],
+        sx: 1.0,
+        sy: 0.96 + h01(seedOff + i * 3.1) * 0.18,
+        sz: 1.0,
+        colorHex: carPalette[(i + seedOff) % carPalette.length],
+        x: 0, y: 0, z: 0, yaw: 0, dx: 0, dz: 1,
+      });
+    }
+  };
+  const addBusesOn = (pool, count, seedOff) => {
+    if (!pool.length) return;
+    for (let i = 0; i < count; i++) {
+      const path = pool[i % pool.length];
+      const idxInPath = Math.floor(i / pool.length);
+      const perPath = Math.max(1, Math.ceil(count / pool.length));
+      buses.push({
+        path,
+        s: (((idxInPath + 0.35) / perPath) * path.total) % path.total,
+        speed: 8.2 + h01(seedOff + i * 4.1) * 1.6,
+        curSpeed: 8.5,
+        colorHex: busPalette[i % busPalette.length],
         x: 0, y: 0, z: 0, yaw: 0, dx: 0, dz: 1,
       });
     }
@@ -243,12 +297,12 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
       const idxInPath = Math.floor(i / pool.length);
       const perPath = Math.max(1, Math.ceil(count / pool.length));
       const baseS = evenSpread
-        ? ((idxInPath + 0.10 + h01(seedOff + i * 5.9) * 0.65) / perPath) * path.total
+        ? ((idxInPath + 0.08 + h01(seedOff + i * 5.9) * 0.72) / perPath) * path.total
         : h01(seedOff + i * 19.3 + 5.1) * path.total;
       motos.push({
         path,
         s: baseS % path.total,
-        speed: 7.8 + h01(seedOff + i * 11.9) * 3.8,
+        speed: 7.5 + h01(seedOff + i * 11.9) * 4.0,
         curSpeed: 9.0,
         colorHex: motoPalette[(i + seedOff) % motoPalette.length],
         x: 0, y: 0, z: 0, yaw: 0, dx: 0, dz: 1,
@@ -256,40 +310,58 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
     }
   };
 
-  addCarsOn(tpCarPaths, 30, 100, true);
-  addCarsOn(cityCarPaths, 42, 300, false);
-  addMotosOn(tpMotoPaths, 36, 500, true);
-  addMotosOn(cityMotoPaths, 40, 700, false);
+  addCarsOn(tpCarPaths, 56, 100, true);
+  addBusesOn(tpCarPaths, 10, 200);
+  addCarsOn(cityCarPaths, 44, 300, false);
+  addMotosOn(tpMotoPaths, 68, 500, true);
+  addMotosOn(cityMotoPaths, 44, 700, false);
 
-  // Người đi bộ dạo chơi quanh Quảng trường 2/4 & Tháp Trầm Hương
-  const sqX = 15.2, sqZ = 138.0, sqYaw = 0.138;
+  // Người đi bộ dạo Quảng trường 2/4, sân Tháp Trầm Hương & du khách tản bộ trên bãi biển Nha Trang (54 người!)
+  const sqX = 15.2, sqZ = 140.0, sqYaw = 0.138;
   const cs = Math.cos(sqYaw), ss = Math.sin(sqYaw);
   const toSq = (lx, lz) => [sqX + lx * cs + lz * ss, sqZ - lx * ss + lz * cs];
   const peds = [];
   const shirtColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x10b981, 0xf8fafc, 0xec4899, 0x06b6d4, 0x8b5cf6];
-  for (let i = 0; i < 24; i++) {
-    const laneX = -13 + (i % 5) * 6.5;
-    const z0 = -85 + h01(i * 4.7) * 145;
-    const dir = i % 2 === 0 ? 1 : -1;
+  for (let i = 0; i < 34; i++) {
+    const laneX = -15 + (i % 6) * 5.8;
+    const z0 = -90 + h01(i * 4.7) * 155;
     peds.push({
       lx: laneX,
       lz: z0,
-      minZ: -88,
-      maxZ: 52,
-      dir,
-      speed: 1.05 + h01(i * 8.3) * 0.45,
+      minZ: -92,
+      maxZ: 68,
+      yBase: yPlaza,
+      dir: i % 2 === 0 ? 1 : -1,
+      speed: 1.0 + h01(i * 8.3) * 0.45,
       phase: h01(i * 15.1) * Math.PI * 2,
       colorHex: shirtColors[i % shirtColors.length],
+    });
+  }
+  // 20 du khách đi dạo dọc bãi cát biển & mép sóng (y = 0.0)
+  for (let i = 0; i < 20; i++) {
+    const beachX = 28 + h01(i * 6.3) * 26;
+    const z0 = -150 + h01(i * 9.1) * 320;
+    peds.push({
+      lx: beachX,
+      lz: z0,
+      minZ: -160,
+      maxZ: 170,
+      yBase: 0.0,
+      dir: i % 2 === 0 ? 1 : -1,
+      speed: 0.85 + h01(i * 5.7) * 0.35,
+      phase: h01(i * 11.4) * Math.PI * 2,
+      colorHex: shirtColors[(i + 3) % shirtColors.length],
     });
   }
 
   // Dựng InstancedMesh
   const carG = makeCarGeos();
+  const busG = makeBusGeos();
   const motoG = makeMovingMotoGeos();
   const pedG = makePedGeos();
 
-  const carBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.30, metalness: 0.35 });
-  const carDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.45 });
+  const carBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.38 });
+  const carDarkMat = new THREE.MeshStandardMaterial({ color: 0x182230, roughness: 0.18, metalness: 0.55 });
   const headMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xfff3c4, emissiveIntensity: 0.0, roughness: 0.2 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xff2222, emissiveIntensity: 0.0, roughness: 0.25 });
 
@@ -305,7 +377,7 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
     m.count = count;
     m.castShadow = cast;
     m.receiveShadow = true;
-    m.frustumCulled = false; // xe di chuyển khắp thành phố
+    m.frustumCulled = false;
     m.layers.set(LAYER_MAIN_ONLY);
     group.add(m);
     return m;
@@ -321,6 +393,16 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
     imCarBody.setColorAt(i, col);
   }
   if (cars.length) imCarBody.instanceColor.needsUpdate = true;
+
+  const imBusBody = mkIM(busG.bodyGeo, carBodyMat, buses.length, true);
+  const imBusDark = mkIM(busG.darkGeo, carDarkMat, buses.length, false);
+  const imBusHead = mkIM(busG.headGeo, headMat, buses.length, false);
+  const imBusTail = mkIM(busG.tailGeo, tailMat, buses.length, false);
+  for (let i = 0; i < buses.length; i++) {
+    col.setHex(buses[i].colorHex);
+    imBusBody.setColorAt(i, col);
+  }
+  if (buses.length) imBusBody.instanceColor.needsUpdate = true;
 
   const imMotoBody = mkIM(motoG.bodyGeo, motoBodyMat, motos.length, false);
   const imMotoDark = mkIM(motoG.darkGeo, motoDarkMat, motos.length, false);
@@ -387,6 +469,24 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
       imCarTail.instanceMatrix.needsUpdate = true;
     }
 
+    for (let i = 0; i < buses.length; i++) {
+      const b = buses[i];
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(0, b.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      imBusBody.setMatrixAt(i, dummy.matrix);
+      imBusDark.setMatrixAt(i, dummy.matrix);
+      imBusHead.setMatrixAt(i, dummy.matrix);
+      imBusTail.setMatrixAt(i, dummy.matrix);
+    }
+    if (buses.length) {
+      imBusBody.instanceMatrix.needsUpdate = true;
+      imBusDark.instanceMatrix.needsUpdate = true;
+      imBusHead.instanceMatrix.needsUpdate = true;
+      imBusTail.instanceMatrix.needsUpdate = true;
+    }
+
     for (let i = 0; i < motos.length; i++) {
       const m = motos[i];
       dummy.position.set(m.x, m.y, m.z);
@@ -409,7 +509,7 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
       const p = peds[i];
       const [wx, wz] = toSq(p.lx, p.lz);
       const bob = Math.abs(Math.sin(timeSec * 5.2 + p.phase)) * 0.055;
-      dummy.position.set(wx, yPlaza + bob, wz);
+      dummy.position.set(wx, p.yBase + bob, wz);
       dummy.rotation.set(0, sqYaw + (p.dir > 0 ? 0 : Math.PI), 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
@@ -426,12 +526,13 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
 
   // Khởi tạo vị trí khung hình đầu tiên
   stepVehicles(cars, 0, null);
+  stepVehicles(buses, 0, null);
   stepVehicles(motos, 0, null);
   syncMatrices(0);
 
   return {
     group,
-    stats: { cars: cars.length, motos: motos.length, peds: peds.length },
+    stats: { cars: cars.length, buses: buses.length, motos: motos.length, peds: peds.length },
     setNight(isNight) {
       headMat.emissiveIntensity = isNight ? 2.8 : 0.0;
       tailMat.emissiveIntensity = isNight ? 2.4 : 0.12;
@@ -440,6 +541,7 @@ export function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15 }) {
       const dt = lastT === null ? 0.016 : Math.min(0.08, Math.max(0, timeSec - lastT));
       lastT = timeSec;
       stepVehicles(cars, dt, playerPos);
+      stepVehicles(buses, dt, playerPos);
       stepVehicles(motos, dt, playerPos);
       for (let i = 0; i < peds.length; i++) {
         const p = peds[i];

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
 
 // Đời sống đường phố Nha Trang (tối ưu 60 FPS: toàn bộ dùng InstancedMesh + 1 LineSegments duy nhất):
 // 1. Xe máy đỗ vỉa hè (Honda Wave/Vision/SH) xếp hàng trước các cửa hàng, quán ăn, khách sạn thật từ OSM.
@@ -147,25 +147,97 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     }
   }
 
-  // Thêm cụm xe máy đỗ gọn trên vỉa hè phía Tây đường Trần Phú (gần khu khách sạn & quán xá)
+  // Thêm cụm xe máy đỗ vỉa hè, bàn ghế nhựa quán cà phê & mái hiên bạt di động dọc hai bên các tuyến phố cũ (hết cảnh "thành phố ma" trên Thái Nguyên / 2 Tháng 4 / Lê Hồng Phong / Trần Phú!)
+  const awningPlacements = [];
   const tpRoute = cityData?.route_tran_phu_north || [];
-  for (let i = 6; i < tpRoute.length - 60; i += 24) {
+  for (let i = 4; i < tpRoute.length - 60; i += 9) {
     const [x, z] = tpRoute[i];
-    if (z < -1800) break; // dừng trước Cầu Trần Phú
-    if (z > -60 && z < 260) continue; // giữ thông thoáng khu Quảng trường 2/4
+    if (z < -1800) break;
     const [nx, nz] = tpRoute[Math.min(tpRoute.length - 1, i + 1)];
     const dx = nx - x, dz = nz - z;
     const len = Math.hypot(dx, dz) || 1;
-    // Vỉa hè phía Tây nằm bên trái chiều đi Bắc (~ -17.8 m từ tim làn Đông)
     const lx = dz / len, lz = -dx / len;
     const baseYaw = Math.atan2(dx, dz);
     for (let k = 0; k < 2; k++) {
       motoPlacements.push({
-        x: x + lx * 18.2 + (dx / len) * (k * 1.25),
-        z: z + lz * 18.2 + (dz / len) * (k * 1.25),
-        yaw: baseYaw + Math.PI * 0.42 + (h01(i + k * 7) - 0.5) * 0.2,
+        x: x + lx * 17.8 + (dx / len) * (k * 1.2),
+        z: z + lz * 17.8 + (dz / len) * (k * 1.2),
+        yaw: baseYaw + Math.PI * 0.42 + (h01(i + k * 7) - 0.5) * 0.22,
         seed: 9000 + i * 5 + k,
       });
+    }
+    if (i % 18 === 0) {
+      cafePlacements.push({
+        x: x + lx * 19.6,
+        z: z + lz * 19.6,
+        yaw: baseYaw + Math.PI * 0.5,
+        isRed: h01(i * 3.7) > 0.5,
+      });
+    }
+  }
+
+  // Fallback tự động dọc 2 bên vỉa hè các phố cũ & phố thương mại nội đô từ road_names
+  const livelyStreets = ['Thái Nguyên', '2 Tháng 4', 'Lê Hồng Phong', 'Thống Nhất', 'Quang Trung', 'Yersin', 'Nguyễn Thiện Thuật', 'Lê Thánh Tôn'];
+  const rnAll = cityData?.road_names || {};
+  let fbSeed = 20000;
+  for (const stName of livelyStreets) {
+    const segs = rnAll[stName];
+    if (!Array.isArray(segs)) continue;
+    for (const poly of segs) {
+      if (!Array.isArray(poly) || poly.length < 2) continue;
+      let acc = 0;
+      for (let j = 0; j < poly.length - 1; j++) {
+        const [ax, az] = poly[j];
+        const [bx, bz] = poly[j + 1];
+        const dx = bx - ax, dz = bz - az;
+        const len = Math.hypot(dx, dz);
+        if (len < 6) continue;
+        const rx = -dz / len, rz = dx / len;
+        const yaw = Math.atan2(dx, dz);
+        let d = (j === 0) ? 7 : (22 - acc);
+        while (d <= len) {
+          fbSeed++;
+          const t = d / len;
+          const cx = ax + dx * t, cz = az + dz * t;
+          const onRiver = cz < -2050 && cz > -2580 && cx > -1100;
+          if (!onRiver) {
+            for (const side of [-1, 1]) {
+              const sLat = side * 7.8; // mép vỉa hè ngoài làn xe
+              const sx = cx + rx * sLat, sz = cz + rz * sLat;
+              const r = h01(fbSeed * 3 + side);
+              if (motoPlacements.length < 900 && r < 0.72) {
+                const cnt = r < 0.35 ? 3 : 2;
+                for (let k = 0; k < cnt; k++) {
+                  motoPlacements.push({
+                    x: sx + (dx / len) * (k * 1.15),
+                    z: sz + (dz / len) * (k * 1.15),
+                    yaw: yaw + side * 1.1 + (h01(fbSeed * 7 + k) - 0.5) * 0.25,
+                    seed: fbSeed * 11 + k,
+                  });
+                }
+              }
+              if (cafePlacements.length < 340 && r > 0.32 && r < 0.75) {
+                cafePlacements.push({
+                  x: cx + rx * (side * 9.0),
+                  z: cz + rz * (side * 9.0),
+                  yaw: yaw + (side > 0 ? Math.PI : 0),
+                  isRed: h01(fbSeed * 13 + side) > 0.48,
+                });
+              }
+              if (awningPlacements.length < 280 && r > 0.45) {
+                awningPlacements.push({
+                  x: cx + rx * (side * 9.6),
+                  z: cz + rz * (side * 9.6),
+                  yaw: yaw + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5),
+                  seed: fbSeed * 17 + side,
+                });
+              }
+            }
+          }
+          d += 22;
+        }
+        acc = len - (d - 22);
+      }
     }
   }
 
@@ -237,6 +309,32 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     }
   }
 
+  // Dựng InstancedMesh Mái hiên bạt di động đặc trưng phố phường Việt Nam (1 draw call!)
+  if (awningPlacements.length) {
+    const awGeo = new THREE.BoxGeometry(4.4, 0.08, 1.85);
+    awGeo.rotateX(0.32);
+    awGeo.translate(0, 2.85, 0.65);
+    const awMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
+    const awPalette = [0x0369a1, 0xb91c1c, 0x15803d, 0xd97706, 0x1e40af, 0x0f766e];
+    const mAw = new THREE.InstancedMesh(awGeo, awMat, awningPlacements.length);
+    for (let i = 0; i < awningPlacements.length; i++) {
+      const a = awningPlacements[i];
+      dummy.position.set(a.x, yPlaza, a.z);
+      dummy.rotation.set(0, a.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mAw.setMatrixAt(i, dummy.matrix);
+      col.setHex(awPalette[Math.floor(h01(a.seed) * awPalette.length)]);
+      mAw.setColorAt(i, col);
+    }
+    mAw.instanceMatrix.needsUpdate = true;
+    mAw.instanceColor.needsUpdate = true;
+    mAw.castShadow = false;
+    mAw.receiveShadow = true;
+    mAw.layers.set(LAYER_MAIN_ONLY);
+    group.add(mAw);
+  }
+
   // 2) Cột điện bê tông & dây điện chằng chịt trên không dọc các tuyến phố cũ nội đô Nha Trang
   const oldStreets = ['2 Tháng 4', 'Thái Nguyên', 'Lê Hồng Phong', 'Thống Nhất', 'Quang Trung', 'Yersin', 'Nguyễn Thiện Thuật'];
   const roadNames = cityData?.road_names || {};
@@ -283,16 +381,18 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
         const dist = Math.hypot(b.x - a.x, b.z - a.z);
         if (dist < 10 || dist > 56) continue;
         const wireHeights = [
-          [7.48, -0.52, 0.42],
-          [8.12, 0.0,   0.52],
-          [8.12, 0.62,  0.58],
+          [6.85, -0.45, 0.72],
+          [7.15,  0.35, 0.85],
+          [7.48, -0.52, 0.56],
+          [8.12,  0.0,  0.64],
+          [8.12,  0.62, 0.70],
         ];
         const ca = Math.cos(a.yaw), sa = Math.sin(a.yaw);
         const cb = Math.cos(b.yaw), sb = Math.sin(b.yaw);
         for (const [wy, lat, sag] of wireHeights) {
           const x0 = a.x + ca * lat, z0 = a.z - sa * lat;
           const x1 = b.x + cb * lat, z1 = b.z - sb * lat;
-          const steps = 4;
+          const steps = 6;
           for (let s = 0; s < steps; s++) {
             const u0 = s / steps, u1 = (s + 1) / steps;
             const y0 = yPlaza + wy - Math.sin(u0 * Math.PI) * sag;

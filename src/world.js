@@ -11,13 +11,13 @@ import {
   buildDaLatCity,
   buildHaNoiCity,
 } from './world_cities.js';
-import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220sq2';
+import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220real1';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220real1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220shops2';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220sq2';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220sq2';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261220sq2';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220sq2';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220real1';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220real1';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261220real1';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220real1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -53,8 +53,8 @@ function addSkyGain(sky) {
 const TIME_PRESETS = {
   dawn: { elev: 12, azim: 82, sun: 3.1, sunCol: 0xffdcaa, ambSky: 0xdbeafe, ambGround: 0x6b6258, fogCol: 0xd3dbe2,
     skyGain: 0.28, hemi: 0.38, fill: 0.04, exposure: 1.12, fog: 0.00032, groundRad: [0.1, 0.09, 0.075] },
-  noon: { elev: 68, azim: 105, sun: 4.2, sunCol: 0xfffbeb, ambSky: 0xe0f2fe, ambGround: 0x7a7468, fogCol: 0xb9cfe3,
-    skyGain: 0.14, hemi: 0.36, fill: 0.03, exposure: 0.95, fog: 0.00024, groundRad: [0.32, 0.31, 0.28] },
+  noon: { elev: 52, azim: 118, sun: 4.5, sunCol: 0xfff5de, ambSky: 0xd9effe, ambGround: 0x70695d, fogCol: 0xb4cde6,
+    skyGain: 0.16, hemi: 0.34, fill: 0.03, exposure: 1.0, fog: 0.00028, groundRad: [0.30, 0.29, 0.26] },
   sunset: { elev: 6, azim: 265, sun: 2.8, sunCol: 0xff9e5e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xdcae92,
     skyGain: 0.32, hemi: 0.42, fill: 0.04, exposure: 1.4, fog: 0.00032, groundRad: [0.1, 0.075, 0.055] },
   night: { elev: -12, azim: 260, sun: 0.18, sunCol: 0x7da7e0, ambSky: 0x1e293b, ambGround: 0x1a1c22, fogCol: 0x0b1324,
@@ -245,7 +245,11 @@ export class OpenWorldMap {
 
     this.waterMaterials.forEach((wm) => {
       wm.uniforms.uSunDir.value.copy(this.sunDir);
-      wm.uniforms.uSkyTint.value.setHex(isNight ? 0x1e293b : ambSky);
+      if (wm.uniforms.uSunCol) wm.uniforms.uSunCol.value.setHex(P.sunCol);
+      wm.uniforms.uSkyTint.value.setHex(isNight ? 0x0f1a2d : ambSky);
+      if (wm.uniforms.uNight) wm.uniforms.uNight.value = isNight ? 1.0 : (mode === 'sunset' ? 0.25 : 0.0);
+      if (wm.uniforms.uFogCol) wm.uniforms.uFogCol.value.setHex(P.fogCol);
+      if (wm.uniforms.uFogDensity) wm.uniforms.uFogDensity.value = P.fog;
     });
 
     return isNight;
