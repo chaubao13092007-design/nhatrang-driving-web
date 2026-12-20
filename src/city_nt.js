@@ -348,6 +348,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
       farLand.push(o);
     } else {
       o.material = oceanMat;
+      o.userData.ignoreGTAO = true;
     }
   });
   const water = waterGltf.scene;

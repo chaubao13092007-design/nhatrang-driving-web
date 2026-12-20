@@ -954,6 +954,7 @@ export class ViosVehicle {
     });
     this.contactShadow = new THREE.Mesh(csGeo, csMat);
     this.contactShadow.name = 'Vios_ContactShadow';
+    this.contactShadow.userData.ignoreGTAO = true;
     this.contactShadow.castShadow = false;
     this.contactShadow.receiveShadow = false;
     this.contactShadow.renderOrder = -1; // vẽ trước kính/đèn trong suốt của xe

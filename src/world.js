@@ -13,6 +13,7 @@ import {
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
 import { buildNhaTrangCity } from './city_nt.js?v=20261220city';
+import { SkyLayers } from './sky_clouds.js';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
@@ -113,8 +114,10 @@ export class OpenWorldMap {
     // Sky & Sun Lighting
     this.sky = new Sky();
     this.sky.scale.setScalar(18000);
+    this.sky.userData.ignoreGTAO = true;
     addSkyGain(this.sky);
     this.scene.add(this.sky);
+    this.skyLayers = new SkyLayers(this.scene);
 
     // [SỬA chân thật] Trước đây 3 nguồn "ánh sáng nền" cộng dồn (bầu trời phản chiếu PMREM không giảm + đèn bán cầu 0,92
     // + đèn đều 0,18) mạnh gấp ~3 lần nắng trực tiếp → mặt khuất nắng cũng sáng như mặt có nắng, trời trắng, xe mất khối.
@@ -146,9 +149,22 @@ export class OpenWorldMap {
     this._camFwd = new THREE.Vector3();
 
     this.sunDir = new THREE.Vector3(0.85, 0.25, 0.3);
+    this.sunColor = new THREE.Color(0xffdcaa);
     // Hướng chiếu thật của DirectionalLight (ban ngày = mặt trời; ban đêm = trăng trên cao, mặt trời dưới chân trời)
     this.lightDir = new THREE.Vector3(0.85, 0.25, 0.3);
     this.setTimePreset('dawn');
+  }
+
+  setShadowQuality(q) {
+    const res = q === 'low' ? 1024 : 2048;
+    if (this.sun.shadow.mapSize.x !== res) {
+      this.sun.shadow.mapSize.set(res, res);
+      if (this.sun.shadow.map) {
+        this.sun.shadow.map.dispose();
+        this.sun.shadow.map = null;
+      }
+    }
+    this.sun.shadow.radius = q === 'ultra' ? 2.2 : 1.5;
   }
 
   setTimePreset(mode) {
@@ -174,6 +190,7 @@ export class OpenWorldMap {
     }
 
     this.sun.color.setHex(P.sunCol);
+    this.sunColor.setHex(P.sunCol);
     this.sun.intensity = P.sun;
     this.ambient.color.setHex(ambSky);
     this.ambient.groundColor.setHex(P.ambGround);
@@ -182,9 +199,10 @@ export class OpenWorldMap {
     this.scene.fog = new THREE.FogExp2(P.fogCol, P.fog);
     // [SỬA chân thật] Phơi sáng theo giờ (trước cố định 1,05 ở main.js làm trưa cháy trắng)
     if (this.renderer) this.renderer.toneMappingExposure = P.exposure;
+    if (this.skyLayers) this.skyLayers.applyPreset(mode, this.sunDir, this.sunColor);
 
     this.towerFloodlights.forEach((l) => {
-      l.intensity = isNight ? 38 : 0;
+      l.intensity = isNight ? 26 : (mode === 'sunset' ? 10 : 0);
     });
     this._isNight = isNight;
     if (this.city) this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
@@ -646,6 +664,7 @@ export class OpenWorldMap {
     const river = new THREE.Mesh(new THREE.PlaneGeometry(520, 145, 16, 10), riverMat);
     river.rotation.x = -Math.PI / 2;
     river.position.set(-40, -0.35, -315);
+    river.userData.ignoreGTAO = true;
     northGroup.add(river);
 
     // Countryside green fields along QL.1A with PBR grass texture
@@ -722,6 +741,9 @@ export class OpenWorldMap {
     this.waterMaterials.forEach((wm) => {
       wm.uniforms.uTime.value = timeSec;
     });
+    if (this.skyLayers) {
+      this.skyLayers.update(timeSec, camera ? camera.position : carPos);
+    }
 
     // [SỬA chân thật] Vùng bóng bám theo xe, tâm lệch về phía camera đang nhìn (để phủ đoạn đường phía trước),
     // rồi làm tròn theo đúng kích thước 1 điểm ảnh bản đồ bóng trên mặt phẳng vuông góc tia nắng → bóng không rung/lấp lánh.

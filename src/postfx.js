@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// Cinematic colour grading + subtle directional sun atmospheric glare (linear HDR space, before ACES)
+const GradingShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uSaturation: { value: 1.08 },
+    uContrast: { value: 1.06 },
+    uShadowTint: { value: new THREE.Vector3(0.96, 0.99, 1.05) },
+    uHighlightTint: { value: new THREE.Vector3(1.05, 1.01, 0.95) },
+    uVignette: { value: 0.30 },
+    uExposure: { value: 1.0 },
+    uSunScreen: { value: new THREE.Vector2(0.5, 0.5) },
+    uSunGlare: { value: 0.0 },
+    uSunColor: { value: new THREE.Color(0xffd7a0) },
+    uAspect: { value: 1.777 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uSaturation;
+    uniform float uContrast;
+    uniform vec3 uShadowTint;
+    uniform vec3 uHighlightTint;
+    uniform float uVignette;
+    uniform float uExposure;
+    uniform vec2 uSunScreen;
+    uniform float uSunGlare;
+    uniform vec3 uSunColor;
+    uniform float uAspect;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 col = max(c.rgb * uExposure, 0.0);
+
+      // Soft directional sun veiling glare (mimics atmospheric Mie scatter + camera optics)
+      if (uSunGlare > 0.001) {
+        vec2 sd = (vUv - uSunScreen);
+        sd.x *= uAspect;
+        float dist = length(sd);
+        float halo = exp(-dist * 2.6) * 0.24 + exp(-dist * 9.0) * 0.42;
+        col += uSunColor * halo * uSunGlare;
+      }
+
+      // Film-style saturation, pivot contrast around middle grey (0.18), warm/cool split toning
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, uSaturation);
+      col = pow(max(col / 0.18, 0.0), vec3(uContrast)) * 0.18;
+      float w = clamp(l / (l + 0.55), 0.0, 1.0);
+      col *= mix(uShadowTint, uHighlightTint, w);
+
+      // Gentle optical vignette
+      vec2 d = vUv - 0.5;
+      col *= clamp(1.0 - dot(d, d) * uVignette * 1.9, 0.0, 1.0);
+
+      gl_FragColor = vec4(col, c.a);
+    }
+  `,
+};
+
+// Tuned per time of day (exposure stays 1.0 so world.js's TIME_PRESETS.exposure remains single source of truth)
+const PROFILES = {
+  dawn:   { bloom: [0.20, 0.45, 1.15], sat: 1.10, contrast: 1.06, shadow: [0.95, 0.99, 1.06], high: [1.07, 1.01, 0.92], vignette: 0.28, exposure: 1.00, glare: 0.42 },
+  noon:   { bloom: [0.12, 0.40, 1.30], sat: 1.06, contrast: 1.07, shadow: [0.97, 1.00, 1.04], high: [1.02, 1.01, 0.97], vignette: 0.22, exposure: 1.00, glare: 0.22 },
+  sunset: { bloom: [0.24, 0.50, 1.08], sat: 1.14, contrast: 1.07, shadow: [0.93, 0.96, 1.08], high: [1.10, 0.99, 0.87], vignette: 0.32, exposure: 1.00, glare: 0.55 },
+  night:  { bloom: [0.28, 0.44, 1.14], sat: 1.06, contrast: 1.06, shadow: [0.91, 0.97, 1.12], high: [1.05, 1.00, 0.93], vignette: 0.36, exposure: 1.00, glare: 0.00 },
+};
+
+// Post-processing stack: Scene (MSAA HDR HalfFloat) -> GTAO (ultra) -> Bloom -> Grading + Sun Glare -> ACES OutputPass
+export class PostFX {
+  constructor(renderer, scene, camera) {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
+    this.quality = 'ultra';
+    this._mode = 'dawn';
+    this._sunVec = new THREE.Vector3();
+    this._camFwd = new THREE.Vector3();
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const pr = renderer.getPixelRatio();
+
+    const rt = new THREE.WebGLRenderTarget(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)), {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    this.composer = new EffectComposer(renderer, rt);
+    this.composer.setPixelRatio(pr);
+    this.composer.setSize(w, h);
+
+    this.renderPass = new RenderPass(scene, camera);
+    this.composer.addPass(this.renderPass);
+
+    // Ground-Truth Ambient Occlusion (ray-traced-style contact shadows under cars, curbs, walls, towers)
+    this.gtao = new GTAOPass(scene, camera, w, h);
+    this.gtao.output = GTAOPass.OUTPUT.Default;
+    this.gtao.blendIntensity = 0.65;
+    // CRITICAL: nt_city_*.glb omits vertex NORMAL attributes (uses flatShading on MeshStandardMaterial);
+    // without flatShading on GTAOPass's override normalMaterial, OSM roads/ground/buildings write zero normals -> black AO!
+    this.gtao.normalMaterial.flatShading = true;
+    this.gtao.normalMaterial.needsUpdate = true;
+    this.gtao.updateGtaoMaterial({
+      radius: 1.25,
+      distanceExponent: 1.6,
+      thickness: 1.9,
+      scale: 1.0,
+      samples: 12,
+      distanceFallOff: 1.0,
+      screenSpaceRadius: false,
+    });
+    this.gtao.updatePdMaterial({
+      lumaPhi: 10,
+      depthPhi: 2,
+      normalPhi: 3,
+      radius: 6,
+      radiusExponent: 1,
+      rings: 2,
+      samples: 16,
+    });
+
+    // Skip sky domes, cloud layers, stars, glow sprites, and transparent water in the GTAO normal/depth pass
+    const origOverride = this.gtao.overrideVisibility.bind(this.gtao);
+    this.gtao.overrideVisibility = () => {
+      origOverride();
+      this.scene.traverse((obj) => {
+        if (obj.isSky || obj.userData?.ignoreGTAO || obj.isSprite) {
+          obj.visible = false;
+        }
+      });
+    };
+
+    // Run AO at 60% resolution for smooth high FPS (bilateral Poisson denoise upsamples cleanly)
+    const gtaoSetSize = this.gtao.setSize.bind(this.gtao);
+    this.gtao.setSize = (sw, sh) =>
+      gtaoSetSize(Math.max(1, Math.floor(sw * 0.6)), Math.max(1, Math.floor(sh * 0.6)));
+    this.composer.addPass(this.gtao);
+
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.30, 0.58, 0.94);
+    this.composer.addPass(this.bloom);
+
+    this.grading = new ShaderPass(GradingShader);
+    this.grading.uniforms.uAspect.value = w / Math.max(1, h);
+    this.composer.addPass(this.grading);
+
+    this.output = new OutputPass();
+    this.composer.addPass(this.output);
+
+    this.composer.setSize(w, h);
+    this.setTimeProfile('dawn');
+    this.setQuality(this.quality);
+  }
+
+  setSize(w, h) {
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
+    this.grading.uniforms.uAspect.value = w / Math.max(1, h);
+  }
+
+  setQuality(q) {
+    this.quality = q;
+    this.gtao.enabled = q === 'ultra';
+    this.bloom.enabled = q !== 'low';
+    this.grading.enabled = q !== 'low';
+  }
+
+  setTimeProfile(mode) {
+    this._mode = mode;
+    const p = PROFILES[mode] || PROFILES.dawn;
+    this.bloom.strength = p.bloom[0];
+    this.bloom.radius = p.bloom[1];
+    this.bloom.threshold = p.bloom[2];
+    const u = this.grading.uniforms;
+    u.uSaturation.value = p.sat;
+    u.uContrast.value = p.contrast;
+    u.uShadowTint.value.set(...p.shadow);
+    u.uHighlightTint.value.set(...p.high);
+    u.uVignette.value = p.vignette;
+    u.uExposure.value = p.exposure;
+  }
+
+  updateSunGlare(sunDir, sunColor) {
+    const p = PROFILES[this._mode] || PROFILES.dawn;
+    const u = this.grading.uniforms;
+    if (p.glare <= 0.001 || sunDir.y <= -0.02) {
+      u.uSunGlare.value = 0;
+      return;
+    }
+    this.camera.getWorldDirection(this._camFwd);
+    const align = this._camFwd.dot(sunDir);
+    if (align <= 0.05) {
+      u.uSunGlare.value = 0;
+      return;
+    }
+    // Project a far point along sunDir into screen UV
+    this._sunVec.copy(this.camera.position).addScaledVector(sunDir, 2000).project(this.camera);
+    const sx = this._sunVec.x * 0.5 + 0.5;
+    const sy = this._sunVec.y * 0.5 + 0.5;
+    u.uSunScreen.value.set(sx, sy);
+    u.uSunColor.value.copy(sunColor);
+    const fade = THREE.MathUtils.smoothstep(align, 0.05, 0.85);
+    const horizBoost = THREE.MathUtils.lerp(1.25, 0.65, THREE.MathUtils.clamp(sunDir.y, 0, 1));
+    u.uSunGlare.value = p.glare * fade * horizBoost;
+  }
+
+  render(dt) {
+    if (this.quality === 'low') {
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+    this.composer.render(dt);
+  }
+}

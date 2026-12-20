@@ -1,0 +1,172 @@
+import * as THREE from 'three';
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Procedural volumetric-looking cloud dome + night starfield, always centred on the camera.
+export class SkyLayers {
+  constructor(scene) {
+    this.scene = scene;
+
+    const geo = new THREE.SphereGeometry(2600, 64, 24, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    this.cloudMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: new THREE.Vector3(0.85, 0.25, 0.3) },
+        uSunColor: { value: new THREE.Color(0xffe0b0) },
+        uLit: { value: new THREE.Color(0xffffff) },
+        uShade: { value: new THREE.Color(0x9aa6b8) },
+        uCoverage: { value: 0.46 },
+        uOpacity: { value: 0.92 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          p.z = p.w * 0.99999; // pin to the far plane so all geometry draws in front
+          gl_Position = p;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uLit;
+        uniform vec3 uShade;
+        uniform float uCoverage;
+        uniform float uOpacity;
+        varying vec3 vDir;
+
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0; float a = 0.5;
+          mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+          for (int i = 0; i < 6; i++) { v += a * noise(p); p = m * p; a *= 0.5; }
+          return v;
+        }
+
+        void main() {
+          vec3 d = normalize(vDir);
+          if (d.y <= 0.0) discard;
+          vec2 wind = vec2(uTime * 0.0035, uTime * 0.0012);
+          vec2 uv = d.xz / (d.y + 0.12) * 1.15 + wind;
+          float n = fbm(uv * 1.3);
+          float density = smoothstep(1.0 - uCoverage, 1.0 - uCoverage + 0.32, n);
+          // Self-shadowing: sample again offset towards the sun
+          vec2 toSun = normalize(uSunDir.xz + 1e-4) * 0.06;
+          float n2 = fbm(uv * 1.3 + toSun);
+          float lightAmt = clamp(0.75 + (n - n2) * 4.0, 0.15, 1.25);
+          vec3 col = mix(uShade, uLit, lightAmt);
+          // Silver lining / forward scattering around the sun
+          float sunAmt = pow(max(dot(d, normalize(uSunDir)), 0.0), 6.0);
+          col += uSunColor * sunAmt * (1.0 - density * 0.6) * 0.9;
+          float horizon = smoothstep(0.0, 0.16, d.y);
+          float a = density * uOpacity * horizon;
+          gl_FragColor = vec4(col, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.BackSide,
+      fog: false,
+    });
+    this.clouds = new THREE.Mesh(geo, this.cloudMat);
+    this.clouds.frustumCulled = false;
+    this.clouds.renderOrder = -10;
+    this.clouds.name = 'SkyClouds';
+    this.clouds.userData.ignoreGTAO = true;
+    scene.add(this.clouds);
+
+    // Night starfield (Points are ignored by the GTAO normal pass)
+    const rnd = mulberry32(99);
+    const N = 2200;
+    const pos = new Float32Array(N * 3);
+    const col = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const u = rnd();
+      const v = rnd() * 0.95 + 0.05;
+      const theta = u * Math.PI * 2;
+      const phi = Math.acos(v);
+      pos[i * 3] = Math.sin(phi) * Math.cos(theta) * 2500;
+      pos[i * 3 + 1] = Math.cos(phi) * 2500;
+      pos[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * 2500;
+      const b = 0.5 + rnd() * 0.9;
+      const tint = rnd();
+      col[i * 3] = b * (tint < 0.2 ? 1.0 : 0.85);
+      col[i * 3 + 1] = b * 0.9;
+      col[i * 3 + 2] = b * (tint > 0.8 ? 1.0 : 0.95);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.stars = new THREE.Points(
+      sg,
+      new THREE.PointsMaterial({
+        size: 2.2,
+        sizeAttenuation: false,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    this.stars.frustumCulled = false;
+    this.stars.renderOrder = -11;
+    this.stars.visible = false;
+    this.stars.userData.ignoreGTAO = true;
+    scene.add(this.stars);
+  }
+
+  applyPreset(mode, sunDir, sunColor) {
+    const u = this.cloudMat.uniforms;
+    u.uSunDir.value.copy(sunDir);
+    u.uSunColor.value.copy(sunColor);
+    // Brightness scaled to match origin/main's calibrated Preetham sky (uSkyGain)
+    if (mode === 'noon') {
+      u.uLit.value.setRGB(1.0, 1.0, 1.0);
+      u.uShade.value.setRGB(0.46, 0.56, 0.72);
+      u.uCoverage.value = 0.42;
+      u.uOpacity.value = 0.78;
+    } else if (mode === 'sunset') {
+      u.uLit.value.setRGB(0.95, 0.62, 0.42);
+      u.uShade.value.setRGB(0.32, 0.24, 0.34);
+      u.uCoverage.value = 0.5;
+      u.uOpacity.value = 0.85;
+    } else if (mode === 'night') {
+      u.uLit.value.setRGB(0.06, 0.09, 0.16);
+      u.uShade.value.setRGB(0.015, 0.025, 0.045);
+      u.uCoverage.value = 0.38;
+      u.uOpacity.value = 0.52;
+    } else {
+      u.uLit.value.setRGB(0.92, 0.78, 0.66);
+      u.uShade.value.setRGB(0.38, 0.44, 0.56);
+      u.uCoverage.value = 0.46;
+      u.uOpacity.value = 0.82;
+    }
+    this.stars.visible = mode === 'night';
+  }
+
+  update(timeSec, camPos) {
+    this.cloudMat.uniforms.uTime.value = timeSec;
+    this.clouds.position.set(camPos.x, 0, camPos.z);
+    this.stars.position.set(camPos.x, 0, camPos.z);
+  }
+}

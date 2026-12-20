@@ -501,6 +501,7 @@ export function buildDaLatCity(RAPIER, world, parent, asphaltMat, pbr = {}, wate
   waterMaterials.push(lakeMat);
   const lake = new THREE.Mesh(lakeGeo, lakeMat);
   lake.position.set(CX, Y + 0.06, CZ);
+  lake.userData.ignoreGTAO = true;
   g.add(lake);
 
   // Suối Cam Ly outlet stream flowing West under Cầu Ông Đạo!
@@ -510,6 +511,7 @@ export function buildDaLatCity(RAPIER, world, parent, asphaltMat, pbr = {}, wate
   );
   stream.rotation.x = -Math.PI / 2;
   stream.position.set(CX - 155, Y + 0.05, CZ + 4);
+  stream.userData.ignoreGTAO = true;
   g.add(stream);
 
   // Curved Lakeside Ring Road (Đường Trần Quốc Toản + Cầu Ông Đạo)
@@ -839,6 +841,7 @@ export function buildHaNoiCity(RAPIER, world, parent, asphaltMat, pbr = {}, wate
   waterMaterials.push(hoGuomMat);
   const hoGuom = new THREE.Mesh(lakeGeo, hoGuomMat);
   hoGuom.position.set(CX, 0.05, CZ);
+  hoGuom.userData.ignoreGTAO = true;
   g.add(hoGuom);
 
   // Smooth Oval Lakeside Ring Road (Hàng Khay S, Đinh Tiên Hoàng E, Lê Thái Tổ W, Cầu Gỗ N)

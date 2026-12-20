@@ -8,6 +8,7 @@ import { VehicleAudio } from './audio.js?v=20261219aud';
 import { VehicleHUD } from './hud.js?v=20261220city';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261219col';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
+import { PostFX } from './postfx.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
@@ -48,11 +49,13 @@ async function boot() {
     // [MỚI khuôn thành phố] tầm nhìn xa 26 km (trước 3,2 km): Hòn Tre cách 6–14 km, núi quanh vịnh xa hơn. Độ chính xác
     // độ sâu gần như chỉ phụ thuộc mặt phẳng gần (0,12 m) nên không đổi.
     const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.12, 26000);
+    const postfx = new PostFX(renderer, scene, camera);
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      postfx.setSize(window.innerWidth, window.innerHeight);
     });
 
     // Build World + Load GLBs (pass renderer for live PMREM Sky Environment Reflections!)
@@ -85,7 +88,7 @@ async function boot() {
     // Expose debug handle for automated browser verification & quick inspection
     // [SỬA chân thật] Đầu người lái có lò xo-giảm chấn, bù nghiêng chân trời, FOV nới theo tốc độ (cockpitcam.js)
     const head = new CockpitHead();
-    window.__SIM = { car, map, mirrors, dash, hud, TELEPORTS, head };
+    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
@@ -523,8 +526,19 @@ async function boot() {
       car.parkingBrake = !car.parkingBrake;
     });
     document.getElementById('time-select')?.addEventListener('change', (e) => {
-      const isNight = map.setTimePreset(e.target.value);
+      const mode = e.target.value;
+      const isNight = map.setTimePreset(mode);
+      postfx.setTimeProfile(mode);
       car.headlightsOn = isNight;
+    });
+    document.getElementById('quality-select')?.addEventListener('change', (e) => {
+      const q = e.target.value;
+      postfx.setQuality(q);
+      map.setShadowQuality(q);
+      const pr = q === 'ultra' ? Math.min(window.devicePixelRatio, 1.5) : (q === 'high' ? Math.min(window.devicePixelRatio, 1.25) : 1);
+      renderer.setPixelRatio(pr);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      postfx.setSize(window.innerWidth, window.innerHeight);
     });
 
     // Hide loading screen
@@ -684,7 +698,8 @@ async function boot() {
       map.update(now / 1000, carPos, camera); // [SỬA chân thật] camera: vùng bóng lệch về phía đang nhìn
       dash.update(frameDt);
       mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
-      renderer.render(scene, camera);
+      postfx.updateSunGlare(map.sunDir, map.sunColor);
+      postfx.render(frameDt);
 
       audio.update(car, camMode === 'Cockpit'); // [SỬA chân thật] trong khoang lái nghe khác ngoài xe
       hud.update(car, carPos, yawRad, steerMode);
