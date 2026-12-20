@@ -54,12 +54,19 @@ LANDMARK_SPECS = [
     ('vinpearl_bf', 'way', 650939315, 'VINPEARL BEACHFRONT', 120.0, 41, 'vinpearl'),
     ('vincom_tn', 'way', 776810945, 'VINCOM PLAZA', 20.0, 4, 'vincom'),
     ('lotte_mart', 'way', 753496267, 'LOTTE MART', 14.5, 2, 'lottemart'),
+    # 5 công trình mặt đường Trần Phú xác nhận trực tiếp từ 9 video TikTok
+    ('novotel_nt', 'way', 232453983, 'NOVOTEL', 68.0, 18, 'novotel'),
+    ('starcity_nt', 'way', 473947870, 'STARCITY', 78.0, 21, 'starcity'),
+    ('the_costa_nt', 'way', 208414282, 'THE COSTA', 104.0, 29, 'thecosta'),
+    ('nt_lodge', 'way', 207742944, 'NHA TRANG LODGE', 52.0, 14, 'ntlodge'),
+    ('muong_thanh_kh', 'way', 776829600, 'MƯỜNG THANH KHÁNH HÒA', 138.0, 40, 'muongthanh'),
 ]
 
 EXCLUDE_BLD_IDS = {
     162818208, -21159862, 232453953, 776807565, 650959856,
     232453945, 206245067, 267171701, 650959852, 650939315,
     776810945, 753496267,
+    232453983, 473947870, 208414282, 207742944, 776829600,
 }
 
 

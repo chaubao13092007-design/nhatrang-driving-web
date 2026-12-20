@@ -10,8 +10,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   assets/models/nt_city_water.glb      : mặt biển + sông hồ
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
-const V = '20261220real';
-const V_JSON = '20261220real';
+const V = '20261220tp9';
+const V_JSON = '20261220tp9';
 const UV_SCALE = 0.12;
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
@@ -383,8 +383,24 @@ function makeLampPoolTexture() {
   return t;
 }
 
+// Tô vôi trắng gốc cây (0..1,45 m đặc trưng phố biển Trần Phú Nha Trang — 0 draw call thêm!)
+function paintWhiteBase(geo, hBase = 1.45, barkHex = 0x6f5038) {
+  const pos = geo.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const wCol = new THREE.Color(0xeef1f3);
+  const bCol = new THREE.Color(barkHex);
+  for (let i = 0; i < pos.count; i++) {
+    const c = pos.getY(i) < hBase ? wCol : bCol;
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+
 function makePropKit() {
-  // Dừa biển cong nhẹ có đốt (gộp 3 đoạn cong tạo dáng dừa Trần Phú thật thay cột thẳng)
+  // Dừa biển cong nhẹ có đốt (gộp 4 đoạn cong + quét vôi trắng gốc 1,45 m đúng thực tế Trần Phú)
   const pSegs = [];
   let px = 0, py = 0;
   for (let i = 0; i < 4; i++) {
@@ -397,7 +413,7 @@ function makePropKit() {
     py += Math.cos(0.04 * (i + 1)) * h - 0.06;
     pSegs.push(sg);
   }
-  const palmTrunk = mergeGeometries(pSegs, false);
+  const palmTrunk = paintWhiteBase(mergeGeometries(pSegs, false), 1.45, 0x7a593f);
   pSegs.forEach((g) => g.dispose());
   // Tàu lá dừa cong rũ 3 đốt + nhọn mũi (thay thanh gỗ thẳng)
   const f1 = new THREE.BoxGeometry(0.54, 0.06, 1.3).toNonIndexed();
@@ -416,7 +432,7 @@ function makePropKit() {
   tBr1.rotateZ(0.55); tBr1.translate(-0.48, 3.35, 0.22);
   const tBr2 = new THREE.CylinderGeometry(0.07, 0.12, 1.7, 5).toNonIndexed();
   tBr2.rotateZ(-0.52); tBr2.rotateY(1.1); tBr2.translate(0.42, 3.25, -0.25);
-  const treeTrunk = mergeGeometries([tMain, tBr1, tBr2], false);
+  const treeTrunk = paintWhiteBase(mergeGeometries([tMain, tBr1, tBr2], false), 1.35, 0x564131);
   tMain.dispose(); tBr1.dispose(); tBr2.dispose();
 
   const crParts = [
@@ -460,6 +476,9 @@ function makePropKit() {
   lampArm.dispose();
   const lampHead = new THREE.BoxGeometry(0.32, 0.12, 0.6);
   lampHead.translate(0, 7.78, -1.7);
+  // Dải LED trắng dọc thân cột đèn đường (chuẩn video 18h30 Trần Phú — chỉ bật ban đêm!)
+  const lampLed = new THREE.BoxGeometry(0.065, 6.4, 0.065);
+  lampLed.translate(0, 4.4, -0.10);
   // Đèn tín hiệu giao thông chuẩn Việt Nam: trụ thép 5,6 m + tay vươn 2,8 m + hộp đèn 3 bóng đỏ/vàng/xanh phát sáng
   const sigPoleV = new THREE.CylinderGeometry(0.08, 0.11, 5.6, 6);
   sigPoleV.translate(0, 2.8, 0);
@@ -492,15 +511,21 @@ function makePropKit() {
   signPole.translate(0, 1.675, 0);
   const poolTex = makeLampPoolTexture();
   return {
-    palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead, lampPool, waterTank,
+    palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead, lampLed, lampPool, waterTank,
     sigPole, sigBox, sigLensR, sigLensY, sigLensG, bsFrame, bsRoof, signPole,
-    palmTrunkMat: new THREE.MeshStandardMaterial({ color: 0x7a593f, roughness: 0.9 }),
+    palmTrunkMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
     palmFrondMat: new THREE.MeshStandardMaterial({ color: 0x2d7b31, roughness: 0.72 }),
-    treeTrunkMat: new THREE.MeshStandardMaterial({ color: 0x564131, roughness: 0.92 }),
+    treeTrunkMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }),
     treeCrownMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, flatShading: true }),
     steel: new THREE.MeshStandardMaterial({ color: 0x8f969c, metalness: 0.5, roughness: 0.45 }),
     tankMat: new THREE.MeshStandardMaterial({ color: 0xdbe2e8, metalness: 0.86, roughness: 0.24 }),
     lampHeadMat: new THREE.MeshStandardMaterial({ color: 0xd7d7d2, roughness: 0.4, emissive: 0xffc77a, emissiveIntensity: 0 }),
+    lampLedMat: (() => {
+      const lm = new THREE.MeshBasicMaterial({ color: 0xfff3db, transparent: true, opacity: 0.92 });
+      lm.userData.keepBasic = true;
+      return lm;
+    })(),
+    lampLedMeshes: [],
     lampPoolMat: Object.assign(new THREE.MeshBasicMaterial({
       map: poolTex,
       transparent: true,
@@ -715,14 +740,18 @@ function buildTrees(kit, parent, list, castShadow = true) {
   return [trunks, crowns];
 }
 
-// Cột đèn đường (cột 8 m + tay vươn + chao đèn tự sáng ban đêm + quầng sáng vàng ấm dưới mặt đường, 0 đèn động!)
+// Cột đèn đường (cột 8 m + tay vươn + chao đèn + dải LED dọc cột + quầng sáng vàng ấm dưới mặt đường, 0 đèn động!)
 function buildLamps(kit, parent, list) {
   if (!list.length) return;
   const n = list.length;
   const poles = new THREE.InstancedMesh(kit.lampPoleArm, kit.steel, n);
   const heads = new THREE.InstancedMesh(kit.lampHead, kit.lampHeadMat, n);
+  const leds = new THREE.InstancedMesh(kit.lampLed, kit.lampLedMat, n);
   const pools = new THREE.InstancedMesh(kit.lampPool, kit.lampPoolMat, n);
   poles.castShadow = false;
+  leds.castShadow = false;
+  leds.layers.set(LAYER_MAIN_ONLY);
+  leds.visible = kit.lampPoolMat.opacity > 0.01;
   pools.castShadow = false;
   pools.receiveShadow = false;
   pools.renderOrder = 2;
@@ -737,14 +766,16 @@ function buildLamps(kit, parent, list) {
     d.updateMatrix();
     poles.setMatrixAt(i, d.matrix);
     heads.setMatrixAt(i, d.matrix);
+    leds.setMatrixAt(i, d.matrix);
     // Quầng sáng đặt sát mặt đường dưới đầu tay vươn đèn
     dp.position.set(x, by - 0.15 + 0.04, z);
     dp.rotation.set(0, yaw, 0);
     dp.updateMatrix();
     pools.setMatrixAt(i, dp.matrix);
   });
+  kit.lampLedMeshes.push(leds);
   kit.lampPoolMeshes.push(pools);
-  parent.add(poles, heads, pools);
+  parent.add(poles, heads, leds, pools);
 }
 
 // Đèn tín hiệu giao thông tại nút OSM highway=traffic_signals (trụ tay vươn 5,6 m + 3 bóng đỏ/vàng/xanh)
@@ -1414,6 +1445,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
     setNight(isNight) {
       kit.lampHeadMat.emissiveIntensity = isNight ? 2.2 : 0;
       kit.lampPoolMat.opacity = isNight ? 0.54 : 0.0;
+      for (const lm of kit.lampLedMeshes) lm.visible = !!isNight;
       for (const pm of kit.lampPoolMeshes) pm.visible = !!isNight;
       if (kit.signPlateMat) kit.signPlateMat.emissiveIntensity = isNight ? 0.18 : 0;
       if (mats.NT_Building.userData.facadeUniforms) mats.NT_Building.userData.facadeUniforms.uNight.value = isNight ? 1.0 : 0.0;

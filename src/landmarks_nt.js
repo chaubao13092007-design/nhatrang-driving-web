@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220street';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220tp9';
 
 // Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
 const SIGN_STYLES = {
@@ -346,6 +346,13 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     ['lm_lm', 'LOTTE MART', 'landmark_red'],
     ['lm_cd', 'CHỢ ĐẦM', 'landmark_red'],
     ['lm_vinpearl_hill', 'VINPEARL', 'landmark_dark'],
+    ['lm_novotel', 'NOVOTEL', 'landmark_blue'],
+    ['lm_starcity', 'STARCITY', 'landmark_gold'],
+    ['lm_costa', 'THE COSTA', 'landmark_gold'],
+    ['lm_lodge', 'NHA TRANG LODGE', 'landmark_blue'],
+    ['lm_lotte_cin', 'LOTTE CINEMA', 'landmark_red'],
+    ['lm_winmart', 'WINMART', 'landmark_red'],
+    ['lm_phuclong', 'PHÚC LONG', 'phuclong'],
   ];
   lmSignMeta.forEach(([key, text, cat]) => signEntries.push({ key, text, cat }));
 
@@ -377,6 +384,21 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     const addSign = (key, lx, ly, lz, ry, sw, sh, dbl = false) => {
       const [wx, wz] = toW(lx, lz);
       lmSigns.addPlate(wx, ly, wz, yaw + ry, sw, sh, atlas.uvMap.get(key), dbl);
+    };
+    // Tìm mặt cục bộ hướng về phía Đông (+X thế giới = nhìn thẳng ra đường biển Trần Phú!)
+    const eastDir = () => {
+      const dirs = [
+        [1, 0, Math.PI * 0.5],
+        [-1, 0, -Math.PI * 0.5],
+        [0, 1, 0],
+        [0, -1, Math.PI],
+      ];
+      let best = dirs[0], bestDot = -999;
+      for (const dd of dirs) {
+        const dot = dd[0] * cy + dd[1] * sy;
+        if (dot > bestDot) { bestDot = dot; best = dd; }
+      }
+      return best; // [ex, ez, ery]
     };
     const y0 = 0.15;
 
@@ -583,9 +605,21 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       addLocalBoxCollider(RAPIER, world, cx, y0 + 16, cz, w * 0.94, 32, d * 0.92, yaw);
 
     } else if (style === 'vinpearl') {
-      // Vinpearl Beachfront (78–80 Trần Phú): khối đế Vincom đỏ/kính + tháp trắng xanh 41 tầng (120 m)
-      addBox(matGlassBlue, w * 0.96, 17, d * 0.94, 0, y0 + 8.5, 0);
+      // Vinpearl Beachfront (78–80 Trần Phú): khối đế Vincom tối + viền LED ấm từng tầng + biển WinMart / Lotte / Phúc Long quay ra Trần Phú!
+      addBox(matSlate, w * 0.96, 17, d * 0.94, 0, y0 + 8.5, 0);
+      for (let fy = 4.5; fy <= 16.5; fy += 4.0) {
+        addBox(matGlowWarm, w * 0.975, 0.34, d * 0.955, 0, y0 + fy, 0, 0, false);
+      }
       addBox(matRedBrand, w * 0.97, 2.2, d * 0.95, 0, y0 + 17.5, 0, 0, false);
+      // Mặt hướng Đông (+X thế giới = Trần Phú): đặt biển đúng mặt trước thay vì mặt sau!
+      const [ex, ez, ery] = eastDir();
+      const eOff = Math.abs(ex) > 0.5 ? w * 0.49 + 0.45 : d * 0.48 + 0.45;
+      const sideT = (s) => (Math.abs(ex) > 0.5 ? [ex * eOff, ez * eOff + s * d * 0.22] : [ex * eOff + s * w * 0.22, ez * eOff]);
+      addSign('lm_vc', ex * eOff, y0 + 17.5, ez * eOff, ery, 18, 3.4, false);
+      addSign('lm_lotte_cin', ...sideT(1).slice(0, 1), y0 + 11.2, sideT(1)[1], ery, 9.2, 2.2, false);
+      addSign('lm_winmart', ...sideT(1).slice(0, 1), y0 + 8.4, sideT(1)[1], ery, 8.2, 2.0, false);
+      addSign('lm_phuclong', ...sideT(-1).slice(0, 1), y0 + 3.8, sideT(-1)[1], ery, 8.0, 2.0, false);
+      // Biển phụ mặt hông phía Bắc để dễ nhận diện khi lái từ bắc xuống
       addSign('lm_vc', w * 0.50 + 0.4, y0 + 17.5, 0, Math.PI * 0.5, 16, 3.2, false);
       const tw = w * 0.78, td = d * 0.72;
       addBox(matGlassBlue, tw, h - 22, td, 0, y0 + 18 + (h - 22) * 0.5, 0, 0, false);
@@ -594,8 +628,70 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       }
       addBox(matWhite, tw + 2.4, 5.2, td + 2.4, 0, y0 + h - 2.6, 0, 0, false);
       addBox(matGoldTrim, tw + 2.8, 1.1, td + 2.8, 0, y0 + h - 0.6, 0, 0, false);
-      addSign('lm_vp', tw * 0.52 + 0.4, y0 + h - 2.6, 0, Math.PI * 0.5, 22, 4.0, false);
+      const teOff = Math.abs(ex) > 0.5 ? tw * 0.52 + 0.4 : td * 0.52 + 0.4;
+      addSign('lm_vp', ex * teOff, y0 + h - 2.6, ez * teOff, ery, 22, 4.0, false);
+      addSign('lm_vp', tw * 0.52 + 0.4, y0 + h - 2.6, 0, Math.PI * 0.5, 20, 3.8, false);
       addLocalBoxCollider(RAPIER, world, cx, y0 + 20, cz, w * 0.96, 40, d * 0.94, yaw);
+
+    } else if (style === 'novotel') {
+      // Novotel Nha Trang (50 Trần Phú): tháp trắng xám + chữ NOVOTEL xanh + màn LED đứng khổng lồ hướng ĐÔNG ra Trần Phú!
+      const tw = Math.max(22, w * 0.88), td = Math.max(16, d * 0.82);
+      addBox(matCream, tw, 12, td, 0, y0 + 6, 0);
+      addBox(matMtGrid, tw * 0.92, h - 14, td * 0.90, 0, y0 + 12 + (h - 14) * 0.5, 0, 0, false);
+      // Màn hình LED đứng sáng lớn quay đúng ra mặt đường Trần Phú (eastDir!)
+      const [ex, ez, ery] = eastDir();
+      if (Math.abs(ex) > 0.5) {
+        addBox(matGlowCyan, 0.9, 19, 11.5, ex * (tw * 0.475), y0 + 25, 0, 0, false);
+        addSign('lm_novotel', ex * (tw * 0.49 + 0.45), y0 + h - 1.9, 0, ery, 17, 3.6, false);
+      } else {
+        addBox(matGlowCyan, 11.5, 19, 0.9, 0, y0 + 25, ez * (td * 0.475), 0, false);
+        addSign('lm_novotel', 0, y0 + h - 1.9, ez * (td * 0.49 + 0.45), ery, 17, 3.6, false);
+      }
+      addBox(matBlueBrand, tw * 0.94, 3.8, td * 0.92, 0, y0 + h - 1.9, 0, 0, false);
+      // Biển phụ 2 mặt bắc/nam để lái hướng nào dọc Trần Phú cũng đọc rõ NOVOTEL
+      addSign('lm_novotel', 0, y0 + h - 1.9, td * 0.48 + 0.3, 0, 15, 3.2, false);
+      addSign('lm_novotel', 0, y0 + h - 1.9, -td * 0.48 - 0.3, Math.PI, 15, 3.2, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 18, cz, tw, 36, td, yaw);
+
+    } else if (style === 'starcity') {
+      // StarCity Hotel (72–74 Trần Phú, cạnh Vincom): tháp kem vàng + chữ STARCITY + các ngôi sao sáng vàng trên vách hông!
+      const tw = Math.max(22, w * 0.86), td = Math.max(16, d * 0.82);
+      addBox(matCream, tw, 12, td, 0, y0 + 6, 0);
+      addBox(matGlassBronze, tw * 0.92, h - 14, td * 0.90, 0, y0 + 12 + (h - 14) * 0.5, 0, 0, false);
+      addBox(matCream, tw * 0.94, h - 14, 1.4, 0, y0 + 12 + (h - 14) * 0.5, -td * 0.46, 0, false);
+      // Viền LED dọc góc & ngôi sao phát sáng vàng đặc trưng StarCity
+      addBox(matGlowWarm, 0.7, h - 12, 0.7, tw * 0.47, y0 + 12 + (h - 12) * 0.5, td * 0.44, 0, false);
+      for (let i = 0; i < 6; i++) {
+        addBox(matGlowWarm, 1.4, 1.4, 0.6, (i % 2 ? 4.2 : -3.5), y0 + 36 + i * 5.8, -td * 0.49, 0.78, false);
+      }
+      addSign('lm_starcity', 0, y0 + h - 2.2, -td * 0.49 - 0.3, Math.PI, 16, 3.4, false);
+      addSign('lm_starcity', tw * 0.48 + 0.3, y0 + h - 2.2, 0, Math.PI * 0.5, 16, 3.4, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 18, cz, tw, 36, td, yaw);
+
+    } else if (style === 'thecosta') {
+      // The Costa Nha Trang (32–34 Trần Phú): tháp lưới trắng/xám trên khối đế đá cát vàng ấm 4 tầng
+      const tw = Math.max(24, w * 0.76), td = Math.max(18, d * 0.74);
+      addBox(matChampagne, w * 0.94, 15, d * 0.92, 0, y0 + 7.5, 0);
+      addBox(matMtGrid, tw, h - 18, td, 0, y0 + 15 + (h - 18) * 0.5, 0, 0, false);
+      addBox(matWhite, tw + 2.0, 4.2, td + 2.0, 0, y0 + h - 2.1, 0, 0, false);
+      addSign('lm_costa', w * 0.49 + 0.3, y0 + 11.2, 0, Math.PI * 0.5, 14, 3.0, false);
+      addSign('lm_costa', 0, y0 + 11.2, d * 0.48 + 0.3, 0, 14, 3.0, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + 20, cz, w * 0.94, 40, d * 0.92, yaw);
+
+    } else if (style === 'ntlodge') {
+      // Nha Trang Lodge Hotel (42 Trần Phú): 14 tầng trắng kem + kính xanh cả 4 mặt + viền mái xanh dương
+      const tw = Math.max(20, w * 0.88), td = Math.max(14, d * 0.84);
+      addBox(matWhite, tw, 8.2, td, 0, y0 + 4.1, 0);
+      addBox(matGlassBlue, tw * 0.98, h - 10.6, td * 0.98, 0, y0 + 8.2 + (h - 10.6) * 0.5, 0, 0, false);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          addBox(matWhite, 2.2, h - 2.5, 2.2, sx * (tw * 0.47), y0 + (h - 2.5) * 0.5, sz * (td * 0.47), 0, false);
+        }
+      }
+      addBox(matBlueBrand, tw + 1.0, 2.8, td + 1.0, 0, y0 + h - 1.4, 0, 0, false);
+      addSign('lm_lodge', tw * 0.52 + 0.3, y0 + h - 1.4, 0, Math.PI * 0.5, 18, 3.2, false);
+      addSign('lm_lodge', 0, y0 + h - 1.4, td * 0.52 + 0.3, 0, 18, 3.2, false);
+      addLocalBoxCollider(RAPIER, world, cx, y0 + h * 0.5, cz, tw, h, td, yaw);
 
     } else if (style === 'vincom') {
       // Vincom Plaza Thái Nguyên (4 tầng, trắng + kính + viền đỏ nổi bật)
@@ -621,12 +717,106 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   (data.landmarks || []).forEach(addLM);
 
   // Chi tiết đặc trưng từ 3 video TikTok Nha Trang thật:
-  // 1) Dãy cổng đèn vòm RGB dọc công viên biển Trần Phú (Quảng trường 2/4)
+  // 1) Cổng chào LED đỏ–vàng bắc ngang Trần Phú (căn giữa đúng tâm đường OSM từ nt_city.json!)
+  for (const [az, ax, ayaw] of [[190, -24.5, 0.11], [28, -41.8, 0.11]]) {
+    const r = 12.6;
+    const cxP = Math.cos(ayaw) * r, czP = -Math.sin(ayaw) * r;
+    B.addBox(matRedBrand, 0.85, 8.6, 0.85, ax - cxP, 4.3, az - czP, ayaw, false);
+    B.addBox(matRedBrand, 0.85, 8.6, 0.85, ax + cxP, 4.3, az + czP, ayaw, false);
+    B.add(matGlowRed, new THREE.TorusGeometry(r, 0.42, 6, 24, Math.PI), ax, 8.1, az, 0, ayaw, 0, 1, 0.36, 1, false);
+    B.add(matGlowWarm, new THREE.TorusGeometry(r, 0.24, 6, 24, Math.PI), ax, 8.85, az, 0, ayaw, 0, 1, 0.38, 1, false);
+    // Nan LED vàng trang trí giữa hai vòm đỏ–vàng
+    for (let s = 1; s < 10; s++) {
+      const ang = (s / 10) * Math.PI;
+      const lx = Math.cos(ang) * r, ly = Math.sin(ang) * r * 0.37;
+      B.addBox(matGlowWarm, 0.18, 0.72, 0.18, ax + lx * Math.cos(ayaw), 8.45 + ly, az - lx * Math.sin(ayaw), ayaw, false);
+    }
+  }
+  // Bụi cây xén vuông xanh đậm dọc công viên biển Trần Phú (theo video mặt đường)
+  for (let i = 0; i < 64; i++) {
+    const hz = -420 + i * 16;
+    const hx = -52 + (hz / 200) * 18 + 25.0;
+    B.addBox(matFoliage, 1.4, 0.85, 9.5, hx, 0.58, hz, 0.08, false);
+  }
+  // Dây đèn quạt LED trắng/ấm & cờ Việt Nam trên đúng trục OSM Cầu Trần Phú: (175.0, -2141.0) → (301.4, -2529.0)!
+  const brLinePos = [];
+  const brDotPos = [];
+  const brSX = 175.0, brSZ = -2141.0, brEX = 301.4, brEZ = -2529.0;
+  const brDX = brEX - brSX, brDZ = brEZ - brSZ;
+  const brLen = Math.hypot(brDX, brDZ);
+  const brNx = -brDZ / brLen, brNz = brDX / brLen; // pháp tuyến ngang mặt cầu (hướng Đông)
+  for (let i = 0; i < 9; i++) {
+    const t = (i + 0.5) / 9;
+    const bx = brSX + brDX * t;
+    const bz = brSZ + brDZ * t;
+    // Độ cao mặt cầu chuẩn từ OSM (0,64 m đầu cầu → 6,0 m giữa nhịp)
+    const by = t < 0.35 ? 0.64 + (t / 0.35) * 5.36 : (t > 0.65 ? 0.64 + ((1 - t) / 0.35) * 5.36 : 6.0);
+    // Trụ đèn quạt & cặp cờ Tổ quốc 2 bên thành cầu (cách tim 9,6 m → không chắn làn xe!)
+    for (const side of [-1, 1]) {
+      const px = bx + brNx * side * 9.6;
+      const pz = bz + brNz * side * 9.6;
+      B.addBox(matConcrete, 0.22, 6.2, 0.22, px, by + 3.1, pz, 0, false);
+      if (i % 2 === 0) {
+        B.addBox(matRedBrand, 0.08, 0.88, 1.32, px, by + 5.7, pz, -0.31, false);
+        B.addBox(matGlowWarm, 0.10, 0.26, 0.26, px, by + 5.7, pz, -0.31, false);
+      }
+      // Chùm dây đèn LED rũ hình quạt (chỉ bật ban đêm, dạng tia sợi mảnh + chấm bóng sáng thay hình nón đặc!)
+      const apexY = by + 7.4;
+      const rays = 10;
+      const span = 5.4;
+      for (let rIdx = 0; rIdx < rays; rIdx++) {
+        const ang = (rIdx / (rays - 1) - 0.5) * 1.65;
+        const ex = px + (brDX / brLen) * Math.sin(ang) * span - brNx * side * Math.cos(ang) * 0.4;
+        const ez = pz + (brDZ / brLen) * Math.sin(ang) * span - brNz * side * Math.cos(ang) * 0.4;
+        const ey = by + 1.5;
+        brLinePos.push(px, apexY, pz, ex, ey, ez);
+        for (let d = 1; d <= 5; d++) {
+          const u = d / 5;
+          brDotPos.push(px + (ex - px) * u, apexY + (ey - apexY) * u - Math.sin(u * Math.PI) * 0.35, pz + (ez - pz) * u);
+        }
+      }
+    }
+  }
+  // Hàng rào thép trắng dải phân cách giữa cầu Trần Phú
+  const brYaw = Math.atan2(brDX, brDZ);
+  for (let i = 0; i < 42; i++) {
+    const t = (i + 0.5) / 42;
+    const rx = brSX + brDX * t;
+    const rz = brSZ + brDZ * t;
+    const ry = t < 0.35 ? 0.64 + (t / 0.35) * 5.36 : (t > 0.65 ? 0.64 + ((1 - t) / 0.35) * 5.36 : 6.0);
+    B.addBox(matWhite, 0.14, 0.95, 7.6, rx, ry + 0.55, rz, brYaw, false);
+  }
+  // Nhóm đèn quạt LED Cầu Trần Phú (chỉ hiển thị ban đêm, keepBasic:true để giữ màu sáng ấm!)
+  const bridgeNightGroup = new THREE.Group();
+  bridgeNightGroup.name = 'NT_Bridge_FanLEDs';
+  const brLineGeo = new THREE.BufferGeometry();
+  brLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(brLinePos, 3));
+  const brLineMat = new THREE.LineBasicMaterial({ color: 0xffdf99, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false });
+  brLineMat.userData.keepBasic = true;
+  bridgeNightGroup.add(new THREE.LineSegments(brLineGeo, brLineMat));
+  const brDotGeo = new THREE.BufferGeometry();
+  brDotGeo.setAttribute('position', new THREE.Float32BufferAttribute(brDotPos, 3));
+  const dotCv = document.createElement('canvas');
+  dotCv.width = dotCv.height = 32;
+  const dCtx = dotCv.getContext('2d');
+  const dGr = dCtx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  dGr.addColorStop(0.0, 'rgba(255,250,220,1)');
+  dGr.addColorStop(0.45, 'rgba(255,214,130,0.85)');
+  dGr.addColorStop(1.0, 'rgba(255,180,60,0)');
+  dCtx.fillStyle = dGr;
+  dCtx.fillRect(0, 0, 32, 32);
+  const brDotTex = new THREE.CanvasTexture(dotCv);
+  const brDotMat = new THREE.PointsMaterial({ map: brDotTex, color: 0xfff1c7, size: 0.72, sizeAttenuation: true, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+  brDotMat.userData.keepBasic = true;
+  bridgeNightGroup.add(new THREE.Points(brDotGeo, brDotMat));
+  bridgeNightGroup.visible = false;
+  group.add(bridgeNightGroup);
+  // Hàng cổng đèn vòm công viên biển Trần Phú (đặt lùi vào dải công viên)
   const archMats = [matGlowEmerald, matGlowCyan, matGlowViolet, matGlowWarm];
-  for (let i = 0; i < 12; i++) {
-    const z = -90 + i * 28;
-    const x = -22.5 + (z / 200) * 18; // lùi gọn vào lối đi bộ công viên biển, tránh sát mép đường
-    B.add(archMats[i % archMats.length], new THREE.TorusGeometry(4.2, 0.24, 6, 16, Math.PI), x, 0.2, z, 0, Math.PI * 0.5 + 0.08, 0, 1, 1, 1, false);
+  for (let i = 0; i < 10; i++) {
+    const z = -90 + i * 32;
+    const x = -21.5 + (z / 200) * 18;
+    B.add(archMats[i % archMats.length], new THREE.TorusGeometry(4.0, 0.22, 6, 16, Math.PI), x, 0.2, z, 0, Math.PI * 0.5 + 0.08, 0, 1, 1, 1, false);
   }
 
   // 2) Thuyền đánh cá gỗ xanh–trắng neo trên Sông Cái giữa Cầu Xóm Bóng và Cầu Trần Phú
@@ -681,6 +871,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       const k = isNight ? 1 : 0;
       towerNightU.value = k;
       farNightGroup.visible = !!isNight;
+      bridgeNightGroup.visible = !!isNight;
       signMat.emissiveIntensity = 0.08 + 0.72 * k;
       matGlowCyan.emissiveIntensity = 0.05 + 1.25 * k;
       matGlowViolet.emissiveIntensity = 0.04 + 1.05 * k;
