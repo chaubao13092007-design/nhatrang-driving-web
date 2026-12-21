@@ -200,6 +200,31 @@ export class VehicleAudio {
     this.scrapeGain = gain();
     noise().connect(this.scrapeFilter); this.scrapeFilter.connect(this.scrapeGain); this.scrapeGain.connect(this.fxIn);
 
+    // --- [MỚI AAA] Sóng biển Nha Trang, tiếng lốp rít nước ướt, tiếng mưa rơi & mái tôn khoang lái ---
+    this.surfLP = filt('lowpass', 380, 0.7);
+    this.surfG = gain();
+    this.surfLfo = ctx.createOscillator(); this.surfLfo.frequency.value = 0.13;
+    const surfLfoG = gain(0.14); this.surfLfo.connect(surfLfoG); surfLfoG.connect(this.surfG.gain);
+    this.surfLfo.start();
+    noise().connect(this.surfLP); this.surfLP.connect(this.surfG);
+    send(this.surfG, 0.42, 0.10);
+
+    this.wetBP = filt('bandpass', 2600, 0.85);
+    this.wetG = gain();
+    noise().connect(this.wetBP); this.wetBP.connect(this.wetG);
+    send(this.wetG, 0.55, 0.22);
+
+    this.rainExtBP = filt('bandpass', 1900, 0.55);
+    this.rainExtG = gain();
+    noise().connect(this.rainExtBP); this.rainExtBP.connect(this.rainExtG);
+    this.rainExtG.connect(this.extBus);
+
+    this.rainCabBP = filt('bandpass', 920, 0.85);
+    this.rainCabG = gain();
+    noise().connect(this.rainCabBP); this.rainCabBP.connect(this.rainCabG);
+    this.rainCabG.connect(this.cabBus);
+    this._stepT = 0;
+
     // --- tiếng ngắn dựng sẵn thành bộ đệm (không tạo lại mỗi lần phát) ---
     this.bufTick = this._makeClick(sr, 3100, 0.0012, 0.003, 0);
     this.bufTock = this._makeClick(sr, 1650, 0.002, 0.005, 0.5);
@@ -270,7 +295,7 @@ export class VehicleAudio {
     param._last = undefined;
   }
 
-  update(state, cabin = false) {
+  update(state, cabin = false, env = null) {
     if (!this.started || !this.ctx) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
@@ -433,6 +458,33 @@ export class VehicleAudio {
     const sl = Math.min(1, state.scrapeLevel || 0), sv = state.scrapeSpeed || 0;
     this._set(this.scrapeGain.gain, sl * 0.32 * Math.min(1, sv / 3), 0.03);
     this._set(this.scrapeFilter.frequency, 500 + Math.min(sv, 25) * 90, 0.05);
+
+    // --- [MỚI AAA] Âm thanh môi trường Nha Trang (sóng biển, lốp ướt, mưa, bước chân đi bộ) ---
+    if (env) {
+      const px = env.pos ? env.pos.x : -999;
+      const seaProx = px > -140 ? clamp((px + 140) / 170, 0, 1) : 0;
+      const surfVol = seaProx * (cabin ? 0.12 : 0.24) * (1.0 + (env.rain || 0) * 0.45);
+      this._set(this.surfG.gain, surfVol, 0.25);
+
+      const wet = clamp(env.wetness || 0, 0, 1);
+      const sprayVol = wet > 0.42 ? (wet - 0.42) * 1.4 * Math.min(1.4, Math.pow(v / 22, 1.35)) * gnd : 0;
+      this._set(this.wetG.gain, sprayVol, 0.08);
+
+      const rain = clamp(env.rain || 0, 0, 1);
+      this._set(this.rainExtG.gain, rain * 0.36, 0.18);
+      this._set(this.rainCabG.gain, rain * 0.48, 0.18);
+
+      if (env.onFoot && (env.walkSpeed || 0) > 0.6) {
+        const stepPeriod = (env.walkSpeed || 0) > 3.2 ? 0.31 : 0.50;
+        this._stepT += env.dt || dt;
+        if (this._stepT >= stepPeriod) {
+          this._stepT = 0;
+          this.playFootstep((env.walkSpeed || 0) > 3.2, px > 42);
+        }
+      } else {
+        this._stepT = 0.22;
+      }
+    }
   }
 
   // ---------- bộ đệm tiếng ngắn (dựng một lần) ----------
@@ -560,5 +612,47 @@ export class VehicleAudio {
   // [MỚI] Tiếng nghiến bánh răng khi sang số không vào được (rột rột ~0,3 s)
   playGrind() {
     this._playBuf(this.bufGrind, 0.5, 0.08);
+  }
+
+  // [MỚI AAA] Tiếng sấm rền ngoài vịnh biển khi mưa giông
+  playThunder(intensity = 0.9) {
+    if (!this.started || !this.ctx || !this.noiseBuf) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const dur = 2.6 + intensity * 1.4;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(160, t);
+    lp.frequency.exponentialRampToValueAtTime(48, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.55 * intensity, t + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.24 * intensity, t + 0.55);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(lp); lp.connect(g); g.connect(this.master);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.05);
+  }
+
+  // [MỚI AAA] Tiếng bước chân đi bộ / chạy trên vỉa hè & cát biển Nha Trang
+  playFootstep(isRun = false, onSand = false) {
+    if (!this.started || !this.ctx || !this.noiseBuf) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = onSand ? 620 + Math.random() * 140 : 280 + Math.random() * 120;
+    bp.Q.value = onSand ? 0.65 : 1.3;
+    const g = ctx.createGain();
+    const peak = (isRun ? 0.22 : 0.12) * (onSand ? 0.85 : 1.0);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (onSand ? 0.14 : 0.08));
+    src.connect(bp); bp.connect(g); g.connect(this.master);
+    src.start(t, Math.random() * 1.4);
+    src.stop(t + 0.18);
   }
 }

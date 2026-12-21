@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mô Phỏng Lái Xe Toyota Vios 1.5E MT — Nha Trang • Đà Lạt • Hà Nội (Web 3D)</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230b4f9c'/%3E%3Cpath d='M16 5l4 10-4 12-4-12z' fill='%23f8fafc'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=20261220audit1" />
+  <link rel="stylesheet" href="./styles.css?v=20261221aaa2" />
   <script type="importmap">
   {
     "imports": {
@@ -33,7 +33,16 @@
     </div>
   </div>
 
-  <!-- Top Bar: Region Info + Quick Teleports + Settings -->
+  <!-- Rain Windshield Overlay (Cockpit View) -->
+  <canvas id="rain-glass" aria-hidden="true"></canvas>
+
+  <!-- Street Arrival Banner (Forza Horizon / GTA V style) -->
+  <div id="street-banner" aria-hidden="true">
+    <small>TP. NHA TRANG</small>
+    <div id="street-banner-name">ĐƯỜNG TRẦN PHÚ</div>
+  </div>
+
+  <!-- Top Bar: Sleek Uncluttered AAA Action Strip -->
   <header id="top-hud">
     <div class="region-pill">
       <span class="compass-chip" id="hud-compass">BẮC 0°</span>
@@ -43,37 +52,58 @@
       </div>
     </div>
 
-    <div class="teleport-bar">
-      <button class="tp-btn" data-tp="nhatrang" title="Dịch chuyển về Tháp Trầm Hương - Nha Trang">1. Nha Trang</button>
-      <button class="tp-btn" data-tp="pass" title="Dịch chuyển tới chân Đèo Khánh Lê QL.27C">2. Đèo Khánh Lê</button>
-      <button class="tp-btn" data-tp="dalat" title="Dịch chuyển lên Hồ Xuân Hương - Đà Lạt">3. Đà Lạt</button>
-      <button class="tp-btn" data-tp="hanoi" title="Dịch chuyển ra Hồ Hoàn Kiếm & Ba Đình - Hà Nội">4. Hà Nội</button>
-      <button class="tp-btn" data-tp="ga" title="Dịch chuyển tới Ga Nha Trang (Đường Thái Nguyên)">5. Ga Nha Trang</button>
-      <button class="tp-btn" data-tp="haquang2" title="Dịch chuyển tới KĐT Hà Quang 2 (Lê Hồng Phong II)">6. Hà Quang 2</button>
-    </div>
-
     <div class="quick-toggles">
       <select id="time-select" title="Chọn thời gian & ánh sáng">
-        <option value="dawn" selected>🌅 Bình minh (6:30)</option>
-        <option value="noon">☀️ Trưa nắng biển (11:30)</option>
-        <option value="sunset">🌇 Hoàng hôn (17:40)</option>
-        <option value="night">🌙 Đêm phố đèn (20:30)</option>
+        <option value="dawn" selected>🌅 Bình minh</option>
+        <option value="noon">☀️ Trưa nắng</option>
+        <option value="sunset">🌇 Hoàng hôn</option>
+        <option value="night">🌙 Đêm đèn</option>
+        <option value="auto">⏱️ Tự động 24h</option>
       </select>
-      <select id="gfx-select" title="Chế độ đồ hoạ: Thấp / Vừa / Cao (máy nhớ lựa chọn). Chỉ đổi phần ở xa, gương, bóng đổ, độ nét — không đổi vật lý">
+      <select id="weather-select" title="Chọn thời tiết Nha Trang">
+        <option value="clear" selected>☀️ Nắng biển</option>
+        <option value="cloudy">⛅ Mây gió</option>
+        <option value="rain">🌦️ Mưa rào</option>
+        <option value="storm">⛈️ Giông bão</option>
+      </select>
+      <button id="btn-cam" class="ctrl-btn">🎥 Góc nhìn (V)</button>
+      <button id="btn-mode" class="ctrl-btn" title="Xuống xe đi bộ / Lên xe (P)">🚶 Đi bộ (P)</button>
+      <button id="btn-cinema" class="ctrl-btn" title="Chế độ chụp ảnh điện ảnh (O)">📷 Ảnh (O)</button>
+      <button id="btn-drawer" class="ctrl-btn" title="Mở bảng dịch chuyển & cài đặt">☰ Tiện ích</button>
+    </div>
+  </header>
+
+  <!-- Sleek Collapsible Quick Drawer -->
+  <aside id="quick-drawer" class="hidden">
+    <div class="drawer-section-label">DỊCH CHUYỂN NHANH</div>
+    <div class="teleport-bar drawer-grid">
+      <button class="tp-btn" data-tp="nhatrang" title="Tháp Trầm Hương - Nha Trang">1. Nha Trang</button>
+      <button class="tp-btn" data-tp="pass" title="Chân Đèo Khánh Lê QL.27C">2. Đèo Khánh Lê</button>
+      <button class="tp-btn" data-tp="dalat" title="Hồ Xuân Hương - Đà Lạt">3. Đà Lạt</button>
+      <button class="tp-btn" data-tp="hanoi" title="Hồ Hoàn Kiếm - Hà Nội">4. Hà Nội</button>
+      <button class="tp-btn" data-tp="ga" title="Ga Nha Trang">5. Ga Nha Trang</button>
+      <button class="tp-btn" data-tp="haquang2" title="KĐT Hà Quang 2">6. Hà Quang 2</button>
+    </div>
+    <div class="drawer-section-label">ĐỒ HOẠ & LÁI XE</div>
+    <div class="drawer-stack">
+      <select id="gfx-select" title="Chế độ đồ hoạ: Thấp / Vừa / Cao">
         <option value="Thap">🖥️ Đồ hoạ: Thấp</option>
         <option value="Vua" selected>🖥️ Đồ hoạ: Vừa</option>
         <option value="Cao">🖥️ Đồ hoạ: Cao</option>
       </select>
-      <button id="btn-gfx-auto" class="ctrl-btn active" title="FPS trung bình dưới 45 trong 5 giây thì tự hạ đồ hoạ một bậc">⚡ Tự hạ khi giật: BẬT</button>
-      <button id="btn-mode" class="ctrl-btn" title="Xuống xe đi bộ / Lên xe (P)">🚶 Đi bộ (P)</button>
-      <button id="btn-cam" class="ctrl-btn">🎥 Góc nhìn: Khoang lái (V)</button>
+      <button id="btn-gfx-auto" class="ctrl-btn active">⚡ Tự hạ khi giật: BẬT</button>
       <button id="btn-trans" class="ctrl-btn active">⚙️ Số sàn 5MT (M)</button>
       <button id="btn-autoclutch" class="ctrl-btn">🦶 Hỗ trợ côn: TẮT (U)</button>
-      <button id="btn-mirrors" class="ctrl-btn active" title="Hình phản chiếu trên 3 gương gắn trên xe">🪞 Gương phản chiếu: BẬT</button>
-      <span id="gp-badge" class="ctrl-btn" title="Cắm tay cầm Xbox/PS và bấm 1 nút bất kỳ để kích hoạt">🎮 Tay cầm: Chưa cắm</span>
-      <button id="btn-help" class="ctrl-btn">❓ Phím tắt (/)</button>
+      <button id="btn-mirrors" class="ctrl-btn active">🪞 Gương phản chiếu: BẬT</button>
+      <span id="gp-badge" class="ctrl-btn">🎮 Tay cầm: Chưa cắm</span>
+      <button id="btn-help" class="ctrl-btn">❓ Hướng dẫn phím tắt (/)</button>
     </div>
-  </header>
+  </aside>
+
+  <!-- Live Rotating GPS Radar Minimap (Bottom-Left) -->
+  <div id="minimap-wrap" title="Nhấp để phóng to / thu nhỏ bản đồ">
+    <canvas id="minimap-canvas" width="184" height="184"></canvas>
+  </div>
 
   <!-- Center Toast Notification -->
   <div id="toast-msg" class="toast-hidden">Giữ phím I (hoặc bấm nút Đề Máy) để nổ máy</div>
@@ -188,6 +218,6 @@
   </div>
   <!-- [MỚI khuôn thành phố] Ghi công dữ liệu OSM (giấy phép ODbL) — nhỏ, góc dưới phải, chỉ hiện ở bản đồ Nha Trang -->
   <div id="osm-attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
-  <script type="module" src="./src/main.js?v=20261220m3d1"></script>
+  <script type="module" src="./src/main.js?v=20261221aaa2"></script>
 </body>
 </html>

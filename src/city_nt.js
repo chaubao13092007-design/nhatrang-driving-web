@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
-import { createWaterShaderMaterial } from './textures.js?v=20261220m3d1';
+import { createWaterShaderMaterial } from './textures.js?v=20261221aaa2';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
@@ -160,7 +160,7 @@ function makeRoadMaterial(asphaltMat) {
           vec3 _neonCol = mix(vec3(1.0, 0.68, 0.28), _coolSign, _inUrban * smoothstep(0.38, 0.72, _shopHue) * 0.58);
           vec3 _nightSkyRefl = vec3(0.06, 0.11, 0.20) * (0.3 + 0.7 * _rdFres) * _rdPuddle * _rdWetEff * uNight;
           vec3 _nightRefl = _neonCol * (_lampBands * 0.78 + 0.24) * _streak * (0.36 + 0.95 * _rdFres) * (_rdPuddle * 1.05 + _rdDamp * 0.18) * _rdWetEff * uNight;
-          totalEmissiveRadiance += _sunRefl + _skyMirror + _nightSkyRefl + _nightRefl * 0.82;
+          totalEmissiveRadiance += min(_sunRefl + _skyMirror + _nightSkyRefl + _nightRefl * 0.72, vec3(0.62));
         }`
       );
   };
@@ -1917,13 +1917,21 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
     setQuality({ drawRadius, propRadius, parkTrees }) {
       if (drawRadius) {
         cfg.drawRadius = drawRadius;
+        this._wetCap = drawRadius <= 560 ? 0.0 : (drawRadius >= 1100 ? 1.0 : 0.78);
         if (mats.NT_Road.userData.roadUniforms) {
-          mats.NT_Road.userData.roadUniforms.uWet.value = drawRadius <= 560 ? 0.0 : (drawRadius >= 1100 ? 0.92 : 0.72);
+          mats.NT_Road.userData.roadUniforms.uWet.value = this._wetCap * (this._weatherWet !== undefined ? this._weatherWet : 0.72);
         }
       }
       if (propRadius) cfg.propRadius = propRadius;
       if (parkTrees !== undefined) cfg.parkTrees = parkTrees;
       for (const t of tileList) applyVis(t);
+    },
+    setWetness(w) {
+      this._weatherWet = Math.max(0, Math.min(1, w));
+      if (mats.NT_Road.userData.roadUniforms) {
+        const cap = this._wetCap !== undefined ? this._wetCap : 0.92;
+        mats.NT_Road.userData.roadUniforms.uWet.value = cap * this._weatherWet;
+      }
     },
     streamStats() {
       let near = 0, propsOn = 0;

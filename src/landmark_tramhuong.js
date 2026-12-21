@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220m3d1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa2';
 
 // Khu vực Tháp Trầm Hương & Quảng trường 2/4 Nha Trang — Hậu kiểm định vòng 2:
 // - Tháp Trầm Hương (tram_huong.glb v6): 5 vòm kính nhọn Gothic thật khép kín trên đỉnh, sóng đá 3 tầng đặc chắc

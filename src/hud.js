@@ -27,6 +27,11 @@ export class VehicleHUD {
     this.elRegionTitle = document.getElementById('hud-region-title');
     this.elRegionSub = document.getElementById('hud-region-sub');
     this.elToast = document.getElementById('toast-msg');
+    this.elStreetBanner = document.getElementById('street-banner');
+    this.elStreetName = document.getElementById('street-banner-name');
+    this.elCluster = document.getElementById('bottom-cluster');
+    this._lastRoad = null;
+    this._streetTimer = null;
 
     this.lastToastText = '';
     this.toastTimer = null;
@@ -133,6 +138,7 @@ export class VehicleHUD {
         : 'AT';
     }
     if (this.elSpeed) this.elSpeed.textContent = String(Math.round(Math.abs(car.speedMS) * 3.6));
+    if (this.elCluster) this.elCluster.classList.toggle('redline', (car.rpm || 0) > 5850);
 
     // Pedals
     if (this.barClutch) this.barClutch.style.height = `${Math.round(car.clutchPedal * 100)}%`;
@@ -197,6 +203,14 @@ export class VehicleHUD {
 
     if (this.elRegionTitle && this.elRegionSub) {
       let region = 'TP. NHA TRANG • ĐƯỜNG TRẦN PHÚ & THÁP TRẦM HƯƠNG';
+      const roadNow = (this.map && this.map.city && this.map.city.nearestRoad) ? this.map.city.nearestRoad(carPos.x, carPos.z) : null;
+      if (roadNow && roadNow !== this._lastRoad && this.elStreetBanner && this.elStreetName) {
+        this._lastRoad = roadNow;
+        this.elStreetName.textContent = roadNow.toLocaleUpperCase('vi-VN');
+        this.elStreetBanner.classList.add('show');
+        if (this._streetTimer) clearTimeout(this._streetTimer);
+        this._streetTimer = setTimeout(() => this.elStreetBanner.classList.remove('show'), 2600);
+      }
       // [MỚI khuôn thành phố] Nha Trang 1:1 (OSM): hiện tên đường gần nhất; 3 bản đồ kia đã dời nên trừ độ dời trước khi so
       const off = this.otherOffset || { x: 0, z: 0 };
       const lx = carPos.x - off.x, lz = carPos.z - off.z;

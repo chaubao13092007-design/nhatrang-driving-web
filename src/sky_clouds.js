@@ -215,8 +215,27 @@ export class SkyLayers {
       u.uCoverage.value = 0.46;
       u.uOpacity.value = 0.82;
     }
+    this._baseLit = u.uLit.value.clone();
+    this._baseShade = u.uShade.value.clone();
+    this._baseCoverage = u.uCoverage.value;
+    this._baseOpacity = u.uOpacity.value;
+    this._weatherBoost = this._weatherBoost || 0;
+    this._weatherDarken = this._weatherDarken || 0;
+    this.setWeather(this._weatherBoost, this._weatherDarken);
     this.stars.visible = mode === 'night';
     if (this.nightDome) this.nightDome.visible = mode === 'night';
+  }
+
+  setWeather(cloudBoost = 0, darken = 0) {
+    this._weatherBoost = cloudBoost;
+    this._weatherDarken = darken;
+    if (!this._baseLit) return;
+    const u = this.cloudMat.uniforms;
+    u.uCoverage.value = Math.min(0.95, this._baseCoverage + cloudBoost);
+    u.uOpacity.value = Math.min(0.98, this._baseOpacity + cloudBoost * 0.3);
+    const dk = 1.0 - darken * 0.58;
+    u.uLit.value.copy(this._baseLit).multiplyScalar(dk);
+    u.uShade.value.copy(this._baseShade).multiplyScalar(1.0 - darken * 0.45);
   }
 
   update(timeSec, camPos) {

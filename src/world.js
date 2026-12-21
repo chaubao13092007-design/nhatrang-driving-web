@@ -11,15 +11,15 @@ import {
   buildDaLatCity,
   buildHaNoiCity,
 } from './world_cities.js';
-import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220m3d1';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220m3d1';
+import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261221aaa2';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa2';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220aaa1';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220aaa1';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261220aaa1';
-import { buildNhaTrangHeroFacades } from './facades_nt.js?v=20261220fac1';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220fac1';
-import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261221aaa2';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261221aaa2';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261221aaa2';
+import { buildNhaTrangHeroFacades } from './facades_nt.js?v=20261221aaa2';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261221aaa2';
+import { SkyLayers } from './sky_clouds.js?v=20261221aaa2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
@@ -207,6 +207,7 @@ export class OpenWorldMap {
       l.intensity = isNight ? 9.5 : 0;
     });
     this._timeMode = mode;
+    this._baseFogDensity = P.fog;
     this._isNight = isNight;
     if (this.city) {
       this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
@@ -497,6 +498,7 @@ export class OpenWorldMap {
       const poiRes = await fetch('./assets/data/nt_real_pois.json?v=20261220m3d1');
       if (poiRes.ok) {
         poiData = await poiRes.json();
+        this.poiData = poiData;
         this.realLandmarks = buildNhaTrangLandmarksAndPois({
           RAPIER: this.RAPIER,
           world: this.world,

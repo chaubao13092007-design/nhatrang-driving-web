@@ -23,6 +23,10 @@ const GradingShader = {
     uAspect: { value: 1.777 },
     uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
     uSharpen: { value: 0.18 },
+    uSpeedFrac: { value: 0.0 },
+    uImpactPulse: { value: 0.0 },
+    uTime: { value: 0.0 },
+    uGrain: { value: 0.013 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -45,12 +49,43 @@ const GradingShader = {
     uniform float uAspect;
     uniform vec2 uTexelSize;
     uniform float uSharpen;
+    uniform float uSpeedFrac;
+    uniform float uImpactPulse;
+    uniform float uTime;
+    uniform float uGrain;
     varying vec2 vUv;
 
     void main() {
+      vec2 toCenter = vUv - vec2(0.5, 0.46);
+      float edgeDist = length(vUv - 0.5);
+      float edgeMask = smoothstep(0.18, 0.72, edgeDist);
       vec4 c = texture2D(tDiffuse, vUv);
       vec3 baseRgb = c.rgb;
-      if (uSharpen > 0.001) {
+
+      // Edge-only 6-tap radial speed blur + subtle peripheral chromatic aberration at high speed / crash impact
+      float caAmt = (0.0014 * uSpeedFrac + 0.0042 * uImpactPulse) * edgeMask;
+      if (uSpeedFrac > 0.01 || uImpactPulse > 0.01) {
+        vec2 radDir = toCenter;
+        float blurAmt = uSpeedFrac * edgeMask * 0.022;
+        if (blurAmt > 0.0002) {
+          vec3 acc = baseRgb * 0.28;
+          acc += texture2D(tDiffuse, clamp(vUv - radDir * blurAmt * 0.30, 0.001, 0.999)).rgb * 0.18;
+          acc += texture2D(tDiffuse, clamp(vUv - radDir * blurAmt * 0.60, 0.001, 0.999)).rgb * 0.14;
+          acc += texture2D(tDiffuse, clamp(vUv - radDir * blurAmt * 0.90, 0.001, 0.999)).rgb * 0.10;
+          acc += texture2D(tDiffuse, clamp(vUv - radDir * blurAmt * 1.25, 0.001, 0.999)).rgb * 0.08;
+          acc += texture2D(tDiffuse, clamp(vUv + radDir * blurAmt * 0.35, 0.001, 0.999)).rgb * 0.12;
+          acc += texture2D(tDiffuse, clamp(vUv + radDir * blurAmt * 0.70, 0.001, 0.999)).rgb * 0.10;
+          baseRgb = acc;
+        }
+        if (caAmt > 0.0001) {
+          vec2 caOff = radDir * caAmt;
+          float rCh = texture2D(tDiffuse, clamp(vUv + caOff, 0.001, 0.999)).r;
+          float bCh = texture2D(tDiffuse, clamp(vUv - caOff, 0.001, 0.999)).b;
+          baseRgb = vec3(mix(baseRgb.r, rCh, 0.55), baseRgb.g, mix(baseRgb.b, bCh, 0.55));
+        }
+      }
+
+      if (uSharpen > 0.001 && uSpeedFrac < 0.85) {
         vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexelSize.y)).rgb;
         vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexelSize.y)).rgb;
         vec3 e = texture2D(tDiffuse, vUv + vec2(uTexelSize.x, 0.0)).rgb;
@@ -58,17 +93,19 @@ const GradingShader = {
         vec3 avg = (n + s + e + w) * 0.25;
         vec3 mn = min(baseRgb, min(min(n, s), min(e, w)));
         vec3 mx = max(baseRgb, max(max(n, s), max(e, w)));
-        baseRgb = clamp(baseRgb + (baseRgb - avg) * uSharpen, mn, mx);
+        float shEff = uSharpen * (1.0 - edgeMask * uSpeedFrac * 0.75);
+        baseRgb = clamp(baseRgb + (baseRgb - avg) * shEff, mn, mx);
       }
       vec3 col = max(baseRgb * uExposure, 0.0);
 
-      // Soft directional sun veiling glare (mimics atmospheric Mie scatter + camera optics)
+      // Soft directional sun veiling glare + sleek horizontal anamorphic flare streak (golden hour cinema lens)
       if (uSunGlare > 0.001) {
         vec2 sd = (vUv - uSunScreen);
         sd.x *= uAspect;
         float dist = length(sd);
         float halo = exp(-dist * 2.6) * 0.24 + exp(-dist * 9.0) * 0.42;
-        col += uSunColor * halo * uSunGlare;
+        float anam = exp(-abs(sd.y) * 28.0) * exp(-abs(sd.x) * 2.2) * 0.28;
+        col += uSunColor * (halo + anam) * uSunGlare;
       }
 
       // Film-style saturation, pivot contrast around middle grey (0.18), warm/cool split toning
@@ -78,11 +115,18 @@ const GradingShader = {
       float w = clamp(l / (l + 0.55), 0.0, 1.0);
       col *= mix(uShadowTint, uHighlightTint, w);
 
-      // Gentle optical vignette
+      // Gentle optical vignette (subtly tightens on impact / high speed)
       vec2 d = vUv - 0.5;
-      col *= clamp(1.0 - dot(d, d) * uVignette * 1.9, 0.0, 1.0);
+      float vig = uVignette + uSpeedFrac * 0.12 + uImpactPulse * 0.18;
+      col *= clamp(1.0 - dot(d, d) * vig * 1.9, 0.0, 1.0);
 
-      gl_FragColor = vec4(col, c.a);
+      // Filmic micro-grain eliminates 8-bit sky banding
+      if (uGrain > 0.0005) {
+        float g = fract(sin(dot(vUv * 1200.0 + uTime * 17.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        col += g * uGrain * (0.45 + 0.55 * (1.0 - w));
+      }
+
+      gl_FragColor = vec4(max(col, 0.0), c.a);
     }
   `,
 };
@@ -232,8 +276,17 @@ export class PostFX {
       this.gtao.updateGtaoMaterial({ radius: 1.20, distanceExponent: 1.6, thickness: 1.8, scale: 1.0, samples: 8, distanceFallOff: 1.0, screenSpaceRadius: false });
     }
     this.grading.uniforms.uSharpen.value = q === 'low' ? 0.0 : 0.18;
+    this.grading.uniforms.uGrain.value = q === 'low' ? 0.0 : 0.013;
     this.bloom.enabled = q !== 'low';
     this.grading.enabled = q !== 'low';
+  }
+
+  setDrivingFX(speedKmh, impactPulse = 0, timeSec = 0) {
+    const u = this.grading.uniforms;
+    const sf = THREE.MathUtils.clamp((speedKmh - 60) / 95, 0, 1);
+    u.uSpeedFrac.value = sf * sf * (3 - 2 * sf);
+    u.uImpactPulse.value = THREE.MathUtils.clamp(impactPulse, 0, 1);
+    u.uTime.value = timeSec % 60;
   }
 
   setTimeProfile(mode) {

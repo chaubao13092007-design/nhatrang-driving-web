@@ -284,8 +284,8 @@ function ackermann(steerRad, isLeft, wb, track) {
 // bên phải như Việt Nam), điểm nóng chúc xuống ~1,3°, trên đường cắt chỉ còn ~1 % (chống loá).
 // Pha: điểm nóng hẹp ngay trục ngang, không có đường cắt.
 const BEAM_HALF_ANGLE = THREE.MathUtils.degToRad(40);
-const HEAD_LOW_CD = 24000; // đỉnh chùm cốt mỗi bên (ước tính theo đèn halogen phổ biến, chưa kiểm chứng cho Vios)
-const HEAD_HIGH_CD = 100000; // pha mạnh mỗi bên (ước tính; giới hạn ECE tổng 430 000 cd)
+const HEAD_LOW_CD = 110; // cường độ cân chỉnh theo ánh sáng cảnh (sun=3..5, moon=0.22) để chiếu ~45 m không bị loá trắng
+const HEAD_HIGH_CD = 240; // pha mạnh gấp >2× cốt, chiếu xa hơn mà không nổ bloom trên cột đèn/thân dừa
 function makeBeamTexture(kind) {
   const N = 512;
   const cv = document.createElement('canvas');
@@ -927,7 +927,7 @@ export class ViosVehicle {
     // Trục đèn song song mặt đường, độ chúc của chùm cốt nằm trong ảnh chiếu.
     this.beamTex = { low: makeBeamTexture('low'), high: makeBeamTexture('high') };
     const mkHeadSpot = (x) => {
-      const s = new THREE.SpotLight(0xfff1dc, 0, 0, BEAM_HALF_ANGLE, 0.08, 2);
+      const s = new THREE.SpotLight(0xfff1dc, 0, 90, BEAM_HALF_ANGLE, 0.14, 1.6);
       s.map = this.beamTex.low;
       s.position.set(x, 0.22, -2.08);
       s.target.position.set(x, 0.22, -40);

@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261220perf2';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261220m3d1';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220m3d1';
+import { ViosVehicle } from './physics.js?v=20261221aaa2';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221aaa2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa2';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
 import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220opt1';
 import { DashCluster } from './cluster.js?v=20261219k';
-import { VehicleAudio } from './audio.js?v=20261219aud';
-import { VehicleHUD } from './hud.js?v=20261220perf2';
+import { VehicleAudio } from './audio.js?v=20261221aaa2';
+import { VehicleHUD } from './hud.js?v=20261221aaa2';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
-import { PostFX } from './postfx.js?v=20261220aaa1';
-import { PlayerCharacter } from './character.js?v=20261220char1';
+import { PostFX } from './postfx.js?v=20261221aaa2';
+import { PlayerCharacter } from './character.js?v=20261221aaa2';
+import { WeatherSystem } from './weather.js?v=20261221aaa2';
+import { VehicleVFX } from './vfx_car.js?v=20261221aaa2';
+import { GPSMinimap } from './minimap.js?v=20261221aaa2';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
@@ -92,6 +95,15 @@ async function boot() {
     const dash = new DashCluster(car);
     const audio = new VehicleAudio();
     const hud = new VehicleHUD();
+    hud.map = map;
+    const weather = new WeatherSystem(scene, {
+      onThunder: (delaySec, intensity) => {
+        setTimeout(() => audio.playThunder(intensity), Math.max(0, delaySec * 1000));
+      },
+    });
+    const vfx = new VehicleVFX(scene, car);
+    const minimap = new GPSMinimap('minimap-canvas');
+    if (map.city?.data) minimap.init(map.city.data, map.poiData || null);
     // [HIỆU NĂNG] chế độ đồ hoạ Thấp/Vừa/Cao (nhớ lựa chọn) + bảng hiệu năng F3
     const elGfx = document.getElementById('gfx-select');
     const elGfxAuto = document.getElementById('btn-gfx-auto');
@@ -131,13 +143,32 @@ async function boot() {
     // Expose debug handle for automated browser verification & quick inspection
     // [SỬA chân thật] Đầu người lái có lò xo-giảm chấn, bù nghiêng chân trời, FOV nới theo tốc độ (cockpitcam.js)
     const head = new CockpitHead();
-    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player };
+    let camMode = 'Chase'; // Cycles: Chase -> ChaseFar -> Hood -> Cockpit
+    let cinemaMode = false;
+    let cinemaYaw = 0.65, cinemaPitch = 0.22, cinemaDist = 7.8;
+    const setCamMode = (m) => {
+      camMode = m;
+      mouseYaw = 0; mousePitch = 0;
+      camera.fov = (m === 'Cockpit' ? 60 : (m === 'Hood' ? 64 : 62)) + fovOffset;
+      camera.updateProjectionMatrix();
+      updateCamButton();
+    };
+    const setCinemaMode = (on) => {
+      cinemaMode = !!on;
+      document.body.classList.toggle('cinema-mode', cinemaMode);
+      const btn = document.getElementById('btn-cinema');
+      if (btn) btn.classList.toggle('active', cinemaMode);
+      if (cinemaMode) {
+        document.getElementById('quick-drawer')?.classList.add('hidden');
+        hud.showToast('Chế độ Ảnh Điện Ảnh — kéo chuột để xoay • bấm O hoặc Esc để thoát', 3000);
+      }
+    };
+    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, setCamMode, setCinemaMode };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
     // Input & Camera State
     const keys = {};
-    let camMode = 'Chase'; // Press V or A (gamepad) to switch Cockpit <-> Chase
     let steerMode = 'Pad'; // 'Pad' = auto-return, 'Real' = hold-angle wheel (K)
     let steerModeChosen = false;
     let steerAngle = 0;
@@ -266,6 +297,9 @@ async function boot() {
 
     const elBtnMode = document.getElementById('btn-mode');
     const elBtnCam = document.getElementById('btn-cam');
+    const elBtnCinema = document.getElementById('btn-cinema');
+    const elBtnDrawer = document.getElementById('btn-drawer');
+    const elQuickDrawer = document.getElementById('quick-drawer');
     const elBtnTrans = document.getElementById('btn-trans');
     const elBtnAutoClutch = document.getElementById('btn-autoclutch');
     const elBtnMirrors = document.getElementById('btn-mirrors');
@@ -273,12 +307,15 @@ async function boot() {
     const elHelpPanel = document.getElementById('help-panel');
     const elGpBadge = document.getElementById('gp-badge');
 
+    const CAM_LABELS = {
+      Chase: '🎥 Sau xe (V)',
+      ChaseFar: '🎥 Xa điện ảnh (V)',
+      Hood: '🎥 Nắp ca-pô (V)',
+      Cockpit: '🎥 Khoang lái (V)',
+    };
     const updateCamButton = () => {
-      // [MỚI] Ngồi trong xe: ẩn bảng đồng hồ phụ (xem đồng hồ thật trên táp-lô); N để hiện lại
       document.body.classList.toggle('cockpit-view', camMode === 'Cockpit');
-      if (elBtnCam) {
-        elBtnCam.textContent = camMode === 'Cockpit' ? '🎥 Góc nhìn: Khoang lái (V/A)' : '🎥 Góc nhìn: Sau xe (V/A)';
-      }
+      if (elBtnCam) elBtnCam.textContent = CAM_LABELS[camMode] || '🎥 Góc nhìn (V)';
     };
     updateCamButton();
 
@@ -321,13 +358,10 @@ async function boot() {
         hud.showToast(player.firstPerson ? 'Góc nhìn đi bộ: Thứ nhất' : 'Góc nhìn đi bộ: Thứ ba');
         return;
       }
-      camMode = camMode === 'Cockpit' ? 'Chase' : 'Cockpit';
-      mouseYaw = 0;
-      mousePitch = 0;
-      camera.fov = (camMode === 'Cockpit' ? 60 : 62) + fovOffset;
-      camera.updateProjectionMatrix();
-      updateCamButton();
-      if (camMode === 'Cockpit' && !cockpitTipShown) {
+      const order = ['Chase', 'ChaseFar', 'Hood', 'Cockpit'];
+      const next = order[(order.indexOf(camMode) + 1) % order.length];
+      setCamMode(next);
+      if (next === 'Cockpit' && !cockpitTipShown) {
         cockpitTipShown = true;
         hud.showToast('Đồng hồ nằm trên táp-lô sau vô lăng • N: hiện bảng phụ • , / . : nhìn gương cửa', 4200);
       }
@@ -501,6 +535,10 @@ async function boot() {
         perf.toggle(); // [HIỆU NĂNG] bảng hiệu năng (Chrome: F3 vốn là "tìm tiếp", đã chặn ở trên)
       } else if (code === 'KeyP') {
         toggleOnFoot();
+      } else if (code === 'KeyO') {
+        setCinemaMode(!cinemaMode);
+      } else if (code === 'Escape' && cinemaMode) {
+        setCinemaMode(false);
       } else if (code === 'Slash') {
         e.preventDefault();
         elHelpPanel?.classList.toggle('hidden');
@@ -606,6 +644,11 @@ async function boot() {
       if (e.button === 2) rmbDown = false;
     });
     window.addEventListener('mousemove', (e) => {
+      if (cinemaMode && (lmbDown || rmbDown)) {
+        cinemaYaw -= e.movementX * 0.008;
+        cinemaPitch = THREE.MathUtils.clamp(cinemaPitch + e.movementY * 0.006, 0.04, 1.15);
+        return;
+      }
       if (player.active && (lmbDown || rmbDown)) {
         charOrbitDx += e.movementX * 0.0065;
         charOrbitDy += e.movementY * 0.20;
@@ -628,6 +671,13 @@ async function boot() {
 
     if (elBtnMode) elBtnMode.addEventListener('click', toggleOnFoot);
     if (elBtnCam) elBtnCam.addEventListener('click', toggleCam);
+    if (elBtnCinema) elBtnCinema.addEventListener('click', () => setCinemaMode(!cinemaMode));
+    if (elBtnDrawer && elQuickDrawer) {
+      elBtnDrawer.addEventListener('click', () => {
+        const open = !elQuickDrawer.classList.toggle('hidden');
+        elBtnDrawer.classList.toggle('active', open);
+      });
+    }
     if (elBtnTrans) elBtnTrans.addEventListener('click', toggleTrans);
     if (elBtnAutoClutch) elBtnAutoClutch.addEventListener('click', toggleAutoClutch);
     if (elBtnMirrors) {
@@ -650,11 +700,29 @@ async function boot() {
       audio.init();
       car.parkingBrake = !car.parkingBrake;
     });
+    let autoTimeCycle = false;
+    let cycleHour = 17.5;
+    const cycleOrder = ['dawn', 'noon', 'sunset', 'night'];
+    let lastCycleSlot = '';
     document.getElementById('time-select')?.addEventListener('change', (e) => {
       const mode = e.target.value;
-      const isNight = map.setTimePreset(mode);
-      postfx.setTimeProfile(mode);
-      car.headlightsOn = isNight;
+      if (mode === 'auto') {
+        autoTimeCycle = true;
+        hud.showToast('⏱️ Đã bật chu kỳ Ngày/Đêm tự động (mỗi ~2 phút = 1 ngày)', 3200);
+      } else {
+        autoTimeCycle = false;
+        const isNight = map.setTimePreset(mode);
+        postfx.setTimeProfile(mode);
+        car.headlightsOn = isNight;
+      }
+      e.target.blur();
+    });
+    document.getElementById('weather-select')?.addEventListener('change', (e) => {
+      const wm = e.target.value;
+      const wp = weather.setMode(wm);
+      hud.showToast(`Thời tiết: ${wp.label}`, 2400);
+      if (wm === 'rain' || wm === 'storm') car.headlightsOn = true;
+      e.target.blur();
     });
 
     // Hide loading screen
@@ -670,6 +738,10 @@ async function boot() {
       new THREE.Vector3(0, 2.3, 6.5).applyQuaternion(car.carGroup.quaternion)
     );
     const chaseLookAt = new THREE.Vector3();
+    let prevCarVel = new THREE.Vector3();
+    let smoothLongG = 0, smoothLatG = 0;
+    let impactPulse = 0, lastCrashSeqFX = car.crashSeq || 0;
+    let introTimer = 0; // 1.6 s cinematic opening sweep behind Vios on Trần Phú
 
     function animate(now) {
       requestAnimationFrame(animate);
@@ -808,12 +880,53 @@ async function boot() {
         }
       }
 
-      // Update Camera (1st-Person Driver Cockpit or Smooth 3rd-Person Chase)
+      // Update AAA Dynamic Camera (Intro Sweep / Cinema Orbit / 1st-Person Cockpit / Hood / Forza Chase!)
       car.carGroup.updateMatrixWorld(true);
       const carPos = car.carGroup.position;
       const carQuat = car.carGroup.quaternion;
+      const carLv = car.body.linvel();
+      const speedKmh = Math.abs(car.speedMS || 0) * 3.6;
 
-      if (player.active) {
+      // Track acceleration G-forces & crash shock pulse for camera inertia + PostFX
+      const invQ = carQuat.clone().invert();
+      const accW = new THREE.Vector3(carLv.x - prevCarVel.x, 0, carLv.z - prevCarVel.z).divideScalar(Math.max(0.008, frameDt));
+      prevCarVel.set(carLv.x, carLv.y, carLv.z);
+      const accL = accW.applyQuaternion(invQ);
+      smoothLongG += (THREE.MathUtils.clamp(-accL.z / 9.81, -1.5, 1.5) - smoothLongG) * Math.min(1, frameDt * 7.5);
+      smoothLatG += (THREE.MathUtils.clamp(accL.x / 9.81, -1.5, 1.5) - smoothLatG) * Math.min(1, frameDt * 7.5);
+      if ((car.crashSeq || 0) !== lastCrashSeqFX) {
+        lastCrashSeqFX = car.crashSeq || 0;
+        impactPulse = Math.min(1, ((car.lastCrash?.speed || 4) / 14));
+      }
+      impactPulse = Math.max(0, impactPulse - frameDt * 3.2);
+
+      // Optional auto 24h day-night cycle
+      if (autoTimeCycle && !paused) {
+        cycleHour = (cycleHour + frameDt * 0.22) % 24;
+        const slot = cycleHour >= 5 && cycleHour < 9 ? 'dawn' : (cycleHour >= 9 && cycleHour < 16.5 ? 'noon' : (cycleHour >= 16.5 && cycleHour < 19.2 ? 'sunset' : 'night'));
+        if (slot !== lastCycleSlot) {
+          lastCycleSlot = slot;
+          const isNightC = map.setTimePreset(slot);
+          postfx.setTimeProfile(slot);
+          car.headlightsOn = isNightC;
+        }
+      }
+
+      // Yield cinematic intro sweep immediately when user starts driving
+      if (introTimer < 1.6) {
+        introTimer += frameDt;
+        if (Math.abs(thr) > 0.05 || Math.abs(brk) > 0.05 || Math.abs(strCmd) > 0.05 || player.active || cinemaMode) {
+          introTimer = 1.6;
+        }
+      }
+
+      if (cinemaMode) {
+        const cx = carPos.x + Math.sin(cinemaYaw) * Math.cos(cinemaPitch) * cinemaDist;
+        const cy = carPos.y + 1.1 + Math.sin(cinemaPitch) * cinemaDist;
+        const cz = carPos.z + Math.cos(cinemaYaw) * Math.cos(cinemaPitch) * cinemaDist;
+        camera.position.lerp(new THREE.Vector3(cx, cy, cz), 1 - Math.exp(-8 * frameDt));
+        camera.lookAt(carPos.x, carPos.y + 0.85, carPos.z);
+      } else if (player.active) {
         player.step(frameDt, {
           fwd: charFwd,
           right: charRight,
@@ -839,36 +952,87 @@ async function boot() {
           )
         );
         camera.quaternion.copy(carQuat).multiply(head.compQuat()).multiply(lookQ);
+      } else if (camMode === 'Hood') {
+        const hoodLocal = new THREE.Vector3(0, 1.06 - car.comHeightOffset, -1.18).add(head.off.clone().multiplyScalar(0.35));
+        camera.position.copy(hoodLocal.applyMatrix4(car.carGroup.matrixWorld));
+        const lookQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(lookPitch - 1.5), THREE.MathUtils.degToRad(smoothLookYaw), 0, 'YXZ'));
+        camera.quaternion.copy(carQuat).multiply(lookQ);
       } else {
+        const isFar = camMode === 'ChaseFar';
+        const baseDist = isFar ? 8.1 : 6.2;
+        const baseH = isFar ? 2.85 : 2.18;
         const yawLookRad = THREE.MathUtils.degToRad(smoothLookYaw);
-        const offset = new THREE.Vector3(Math.sin(yawLookRad) * 6.4, 2.25 - lookPitch * 0.04, Math.cos(yawLookRad) * 6.4);
-        offset.applyQuaternion(carQuat);
-        const desired = carPos.clone().add(offset);
-        chaseCamPos.lerp(desired, 1 - Math.exp(-14.0 * frameDt));
-        camera.position.copy(chaseCamPos);
-        chaseLookAt.copy(carPos).add(new THREE.Vector3(0, 0.72, 0));
-        camera.lookAt(chaseLookAt);
+        const accelPull = THREE.MathUtils.clamp(smoothLongG * 0.62, -0.45, 0.82);
+        const latSwing = THREE.MathUtils.clamp(-smoothLatG * 0.52, -0.68, 0.68);
+        const distNow = baseDist + accelPull + Math.min(0.65, speedKmh / 220);
+        const vib = speedKmh > 95 ? Math.min(0.025, (speedKmh - 95) / 3600) : 0;
+        const shakeX = (Math.sin(now * 0.055) * impactPulse * 0.16) + Math.sin(now * 0.09) * vib;
+        const shakeY = (Math.cos(now * 0.072) * impactPulse * 0.12) + Math.cos(now * 0.11) * vib;
+        if (introTimer < 1.6) {
+          const u = introTimer / 1.6;
+          const ease = 1 - Math.pow(1 - u, 3);
+          const ang = (1 - ease) * 1.15;
+          const sweepOff = new THREE.Vector3(Math.sin(ang) * (distNow + 3.2 * (1 - ease)), baseH + 1.2 * (1 - ease), Math.cos(ang) * (distNow + 3.2 * (1 - ease))).applyQuaternion(carQuat);
+          camera.position.copy(carPos).add(sweepOff);
+          chaseLookAt.copy(carPos).add(new THREE.Vector3(0, 0.82, 0));
+          camera.lookAt(chaseLookAt);
+        } else {
+          const offset = new THREE.Vector3(
+            Math.sin(yawLookRad) * distNow + latSwing + shakeX,
+            baseH - lookPitch * 0.04 + shakeY,
+            Math.cos(yawLookRad) * distNow
+          );
+          offset.applyQuaternion(carQuat);
+          const desired = carPos.clone().add(offset);
+          chaseCamPos.lerp(desired, 1 - Math.exp(-13.0 * frameDt));
+          camera.position.copy(chaseCamPos);
+          chaseLookAt.copy(carPos).add(new THREE.Vector3(0, 0.78, 0));
+          camera.lookAt(chaseLookAt);
+          // Subtle Forza-style Dutch horizon lean in hard corners!
+          camera.rotation.z += THREE.MathUtils.clamp(-smoothLatG * 0.022, -0.032, 0.032);
+        }
       }
 
-      // [SỬA chân thật] FOV = mặc định + phím [ ] + phần nới theo tốc độ (chỉ trong khoang lái)
-      const fovWant = player.active ? 60 : ((camMode === 'Cockpit' ? 60 + head.fovAdd : 62) + fovOffset);
-      if (Math.abs(camera.fov - fovWant) > 0.01) { camera.fov = fovWant; camera.updateProjectionMatrix(); }
+      // Dynamic speed-reactive FOV (+11° in Chase / +4° in Cockpit)
+      const spdFracFov = THREE.MathUtils.clamp((speedKmh - 45) / 110, 0, 1);
+      const dynFovChase = spdFracFov * spdFracFov * (3 - 2 * spdFracFov) * 11.0;
+      const baseFov = camMode === 'Cockpit' ? 60 + head.fovAdd : (camMode === 'Hood' ? 64 + dynFovChase * 0.7 : (camMode === 'ChaseFar' ? 64 + dynFovChase : 62 + dynFovChase));
+      const fovWant = (player.active || cinemaMode) ? 60 : (baseFov + fovOffset);
+      if (Math.abs(camera.fov - fovWant) > 0.02) { camera.fov = fovWant; camera.updateProjectionMatrix(); }
 
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(carQuat);
       const yawRad = Math.atan2(fwd.x, -fwd.z);
 
       const focusPos = player.active ? player.pos : carPos;
+      weather.update(frameDt, focusPos, carLv, camera, map._timeMode || 'dawn', !player.active && !cinemaMode && camMode === 'Cockpit', paused);
+      if (map.city?.setWetness) map.city.setWetness(weather.wetness);
+      if (map.skyLayers?.setWeather) map.skyLayers.setWeather(weather.cloudBoost, weather.darken);
+      if (scene.fog && map._baseFogDensity) scene.fog.density = map._baseFogDensity * weather.fogMult;
+      if (weather.lightningFlash > 0.01 && map.sun) {
+        map.sun.intensity = 1.0 + weather.lightningFlash * 9.5;
+      }
+      vfx.update(frameDt, weather.wetness, !!map._isNight, weather.rainIntensity, paused);
+
       map.update(now / 1000, focusPos, camera, paused); // [SỬA chân thật] paused dừng cả xe AI, cờ, nước, mây!
       if (!player.active) dash.update(frameDt);
       const tDraw0 = performance.now();
-      if (!player.active) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
+      if (!player.active && !cinemaMode) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
       postfx.updateSunGlare(map.sunDir, map.sunColor);
+      postfx.setDrivingFX((player.active || cinemaMode) ? 0 : speedKmh, impactPulse, now / 1000);
       postfx.render(frameDt);
       perf.frame(frameDt, physMs, nSteps, performance.now() - tDraw0);
       gfx.update(frameDt, paused);
 
-      audio.update(car, !player.active && camMode === 'Cockpit'); // [SỬA chân thật] trong khoang lái nghe khác ngoài xe
+      audio.update(car, !player.active && camMode === 'Cockpit', {
+        pos: focusPos,
+        wetness: weather.wetness,
+        rain: weather.rainIntensity,
+        onFoot: player.active,
+        walkSpeed: player.speed || 0,
+        dt: frameDt,
+      });
       hud.update(car, focusPos, player.active ? -player.yaw : yawRad, steerMode);
+      minimap.update(focusPos, player.active ? -player.yaw : yawRad, speedKmh, now);
     }
 
     requestAnimationFrame(animate);
