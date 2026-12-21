@@ -295,7 +295,8 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
     addBatched(root, new THREE.CylinderGeometry(1.42, 1.42, 0.22, 18, 1, false, 0, Math.PI), px, 4.5, -7.96, trimMat, false, Math.PI / 2, Math.PI / 2, 0);
     addBatched(root, new THREE.CircleGeometry(1.25, 18, 0, Math.PI), px, 4.5, -8.14, fanlightMat, false, 0, Math.PI, 0);
   }
-  addBatched(root, new THREE.PlaneGeometry(5.6, 0.92), 0, 5.26, -8.18, welcomeMat, false, 0, Math.PI, 0);
+  // Biển "KÍNH CHÀO QUÝ KHÁCH" chuyển xuống mặt tiền mái sảnh đón (-12.18) để KHÔNG bị mái hiên che khuất!
+  addBatched(root, new THREE.PlaneGeometry(5.6, 0.86), 0, 4.92, -12.18, welcomeMat, false, 0, Math.PI, 0);
 
   // Trán mái + Bảng hiệu chữ lớn "GA NHA TRANG" (mặt trước Thái Nguyên -Z và mặt sau sân ga +Z)
   addBoxBatched(root, 22.0, 3.2, 0.85, 0, 13.7, -7.8, wallMat);
@@ -343,8 +344,17 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
     addBatched(root, new THREE.PlaneGeometry(4.4, 1.38), bx, 4.35, 20.42, platSignMat, false, 0, Math.PI, 0);
   }
 
-  // --- 3. Đoàn tàu ĐSVN đỗ trên ray số 1 (tim ray z = +23.35 m cục bộ, khổ 1000 mm) ---
-  const train = { position: new THREE.Vector3(4, 0.02 - yGround, 23.35) };
+  // --- 3. Đoàn tàu ĐSVN đỗ trên ray số 1 (tim ray z = +23.35 m cục bộ, khổ 1000 mm, bánh xe tiếp xúc khít mặt ray!) ---
+  const train = { position: new THREE.Vector3(4, -yGround, 23.35) };
+  const railSteel = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.42, metalness: 0.82 });
+  const sleeperWood = new THREE.MeshStandardMaterial({ color: 0x453528, roughness: 0.92 });
+  // 2 thanh ray thép khổ 1000 mm (z = ±0.50 m, đỉnh ray y = 0.14) + tà vẹt gỗ sát nền y = 0.0
+  for (const rz of [-0.50, 0.50]) {
+    addBoxBatched(train, 108.0, 0.14, 0.10, 4.0, 0.07, rz, railSteel, false);
+  }
+  for (let sx = -48; sx <= 56; sx += 2.2) {
+    addBoxBatched(train, 0.24, 0.08, 1.95, sx, 0.04, 0, sleeperWood, false);
+  }
   const locoRed = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.25 });
   const locoBlue = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.42, metalness: 0.25 });
   const coachWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45, metalness: 0.18 });
@@ -353,27 +363,37 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   const locoLampMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xfff3c4, emissiveIntensity: 0 });
   const coachWinMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.22, metalness: 0.45, emissive: 0xffd28a, emissiveIntensity: 0 });
 
-  // Đầu máy D19E ("Đổi Mới"): dài 15.2 m, rộng 2.8 m, cao 3.8 m
+  const addWheelset = (wx) => {
+    for (const wz of [-0.50, 0.50]) {
+      addBatched(train, new THREE.CylinderGeometry(0.42, 0.42, 0.14, 12), wx, 0.56, wz, railSteel, false, Math.PI / 2, 0, 0);
+    }
+    addBoxBatched(train, 0.14, 0.14, 1.16, wx, 0.56, 0, bogieMat, false);
+  };
+
+  // Đầu máy D19E ("Đổi Mới"): dài 15.2 m, rộng 2.8 m, cao 3.8 m, bánh xe chạm khít đỉnh ray (y = 0.14)!
   const lx = -34;
   addBoxBatched(train, 15.2, 1.55, 2.82, lx, 1.65, 0, locoRed);
-  addBoxBatched(train, 15.0, 1.45, 2.76, lx, 3.05, 0, locoBlue);
+  addBoxBatched(train, 14.8, 1.45, 2.76, lx, 3.05, 0, locoBlue);
   addBoxBatched(train, 15.26, 0.22, 2.86, lx, 2.38, 0, stripeGold, false);
-  addBoxBatched(train, 14.6, 0.35, 2.4, lx, 3.92, 0, bogieMat, false);
-  addBoxBatched(train, 14.6, 0.72, 2.2, lx, 0.62, 0, bogieMat);
+  addBoxBatched(train, 14.2, 0.35, 2.4, lx, 3.92, 0, bogieMat, false);
+  addBoxBatched(train, 13.6, 0.48, 2.1, lx, 0.78, 0, bogieMat);
+  for (const bx of [-5.4, -3.4, 3.4, 5.4]) addWheelset(lx + bx);
   for (const dir of [-1, 1]) {
-    addBoxBatched(train, 0.14, 0.72, 2.1, lx + dir * 7.56, 3.0, 0, coachWinMat, false);
+    addBoxBatched(train, 0.20, 0.76, 2.25, lx + dir * 7.45, 3.02, 0, coachWinMat, false);
     addBatched(train, new THREE.CylinderGeometry(0.18, 0.18, 0.14, 8), lx + dir * 7.64, 1.85, 0, locoLampMat, false, 0, 0, Math.PI / 2);
   }
-  // 3 toa khách SE (mỗi toa 19.6 m, cách nhau 0.8 m)
+  // 3 toa khách SE (mỗi toa 19.6 m, có bánh xe, giá chuyển hướng & ống nối cao su gangway!)
   for (let c = 0; c < 3; c++) {
     const tx = -15.5 + c * 20.6;
-    addBoxBatched(train, 19.6, 0.95, 2.8, tx, 1.35, 0, locoBlue);
-    addBoxBatched(train, 19.6, 1.35, 2.8, tx, 2.48, 0, coachWhite);
-    addBoxBatched(train, 19.64, 0.20, 2.84, tx, 1.85, 0, locoRed, false);
-    addBoxBatched(train, 19.4, 0.42, 2.72, tx, 3.36, 0, canopyMat);
-    addBoxBatched(train, 18.0, 0.65, 2.1, tx, 0.56, 0, bogieMat);
+    addBoxBatched(train, 19.6, 0.95, 2.8, tx, 1.42, 0, locoBlue);
+    addBoxBatched(train, 19.6, 1.35, 2.8, tx, 2.55, 0, coachWhite);
+    addBoxBatched(train, 19.64, 0.20, 2.84, tx, 1.92, 0, locoRed, false);
+    addBoxBatched(train, 19.4, 0.42, 2.72, tx, 3.42, 0, canopyMat);
+    addBoxBatched(train, 17.6, 0.42, 2.0, tx, 0.80, 0, bogieMat);
+    for (const bx of [-7.4, -5.6, 5.6, 7.4]) addWheelset(tx + bx);
+    if (c < 2) addBoxBatched(train, 1.15, 2.2, 2.05, tx + 10.3, 2.08, 0, bogieMat, false);
     for (let w = -3; w <= 3; w++) {
-      addBoxBatched(train, 1.55, 0.72, 2.85, tx + w * 2.45, 2.52, 0, coachWinMat, false);
+      addBoxBatched(train, 1.55, 0.72, 2.85, tx + w * 2.45, 2.58, 0, coachWinMat, false);
     }
   }
 

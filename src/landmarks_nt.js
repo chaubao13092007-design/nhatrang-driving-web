@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220wet1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220m3d1';
 
 // Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
 const SIGN_STYLES = {
@@ -499,7 +499,7 @@ function makeKhanhHoaMedallionTex() {
   });
 }
 
-export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNight }) {
+export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNight, buddhaRoot = null }) {
   if (!data) return { nightMats: [], draws: 0 };
 
   const group = new THREE.Group();
@@ -526,7 +526,11 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   const matPagodaSign = new THREE.MeshStandardMaterial({ map: makePagodaSignTex('CHÙA LONG SƠN'), roughness: 0.45 });
   const matChoDamSign = new THREE.MeshStandardMaterial({ map: makePagodaSignTex('CHỢ ĐẦM', '#d47a2a', '#24180c'), roughness: 0.48 });
   const matChoDamOrange = new THREE.MeshStandardMaterial({ color: 0xd47a2a, roughness: 0.58 });
-  const matChoDamBanner = new THREE.MeshStandardMaterial({ map: makeChoDamBannerTex(), roughness: 0.50, side: THREE.DoubleSide });
+  const matChoDamBannerTex = makeChoDamBannerTex();
+  matChoDamBannerTex.wrapS = THREE.RepeatWrapping;
+  matChoDamBannerTex.wrapT = THREE.ClampToEdgeWrapping;
+  matChoDamBannerTex.repeat.set(4, 1);
+  const matChoDamBanner = new THREE.MeshStandardMaterial({ map: matChoDamBannerTex, roughness: 0.50, side: THREE.DoubleSide });
   const matChoDamRoof = new THREE.MeshStandardMaterial({ color: 0xb04832, roughness: 0.82, flatShading: true });
   const matChoDamApron = new THREE.MeshStandardMaterial({ color: 0x7aa395, roughness: 0.78 });
   const matChoDamBlue = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.65 });
@@ -554,6 +558,21 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   const matGlowWarm = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.65, roughness: 0.3 });
   const matParkLawn = new THREE.MeshStandardMaterial({ color: 0x3f6b33, roughness: 0.95 });
   const matFoliage = new THREE.MeshStandardMaterial({ color: 0x264c24, roughness: 0.92, flatShading: true });
+  // Thẻ lá botanical alpha-cutout dùng chung cho cây quanh Tháp Bà Po Nagar (đồng bộ phong cách cây phố!)
+  const makeLmLeafTex = () => makeLmCanvasTex(256, 256, (ctx) => {
+    ctx.clearRect(0, 0, 256, 256);
+    const cols = ['#1f4f20', '#2b6a27', '#3a802d', '#4c9436'];
+    for (let i = 0; i < 42; i++) {
+      const a = i * 2.39996;
+      const r = Math.sqrt((i + 0.5) / 42) * 88;
+      const lx = 128 + Math.cos(a) * r, ly = 128 + Math.sin(a) * r;
+      ctx.save(); ctx.translate(lx, ly); ctx.rotate(a + 0.4);
+      ctx.fillStyle = cols[i % 4];
+      ctx.beginPath(); ctx.ellipse(0, 0, 28, 13, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  });
+  const matLeafCards = new THREE.MeshStandardMaterial({ map: makeLmLeafTex(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.80 });
   const matTrunk = new THREE.MeshStandardMaterial({ color: 0x4c3626, roughness: 0.95 });
   const matBoatBlue = new THREE.MeshStandardMaterial({ color: 0x1e5c8c, roughness: 0.78 });
   const khTex = makeKhanhHoaMedallionTex();
@@ -648,7 +667,8 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
         const a = (i / 20) * Math.PI * 2;
         if (Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))) < 0.24) continue; // chừa lối cầu thang chính (-X)
         const sx = Math.cos(a) * 24.6, sz = Math.sin(a) * 24.6;
-        addBox(matGothicStone, 0.9, 1.35, 6.2, sx, hY + 0.68, sz, -a, true);
+        addBox(matGothicStone, 0.95, 1.38, 8.0, sx, hY + 0.69, sz, -a, true);
+        addBox(matStoneTrim, 1.12, 0.24, 8.2, sx, hY + 1.44, sz, -a, false);
         if (i % 2 === 0) {
           // 10 tượng thánh đá trắng dọc lan can vòng cung
           addBox(matStoneTrim, 0.85, 0.9, 0.85, sx * 0.985, hY + 1.55, sz * 0.985, 0, false);
@@ -700,7 +720,9 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
         // Cửa kính nhọn cánh bên + 2 cây trắc bách diệp hình nón trong chậu đất nung đỏ trước cửa!
         addBox(matGlassBlue, 0.32, 4.8, 1.9, frontX - 0.12, hY + 7.2, side * 5.2, 0, false);
         addM(matCham, new THREE.CylinderGeometry(0.68, 0.52, 1.05, 8), frontX - 4.2, hY + 0.52, side * 3.8, 0, 0, 0, 1, 1, 1, false);
-        addM(matCypress, new THREE.ConeGeometry(1.18, 3.9, 10), frontX - 4.2, hY + 2.9, side * 3.8, 0, 0, 0, 1, 1, 1, true);
+        addM(matCypress, new THREE.ConeGeometry(1.18, 2.0, 10), frontX - 4.2, hY + 1.95, side * 3.8, 0, 0, 0, 1, 1, 1, true);
+        addM(matCypress, new THREE.ConeGeometry(0.95, 1.9, 10), frontX - 4.2, hY + 3.05, side * 3.8, 0, 0.35, 0, 1, 1, 1, true);
+        addM(matCypress, new THREE.ConeGeometry(0.65, 1.6, 10), frontX - 4.2, hY + 4.10, side * 3.8, 0, 0.7, 0, 1, 1, 1, true);
       }
 
       // Tháp chuông/đồng hồ vuông 3 tầng kiểu Pháp (38 m, KHÔNG có kim nhọn dài, đỉnh bằng châu mai + 4 chóp góc + thánh giá!)
@@ -828,9 +850,17 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
         const tx = Math.cos(a) * rr * 1.12, tz = Math.sin(a) * rr * 0.86;
         if (Math.abs(a) < 0.35 && tx > 20) continue; // chừa thoáng mặt trước Mandapa
         const sc = 0.88 + (i % 4) * 0.16;
-        addM(matTrunk, new THREE.CylinderGeometry(0.26, 0.40, 4.0 * sc, 6), tx, y0 + 1.4 + 2.0 * sc, tz, 0, 0, 0, 1, 1, 1, false);
-        addM(matFoliage, new THREE.IcosahedronGeometry(3.2 * sc, 1), tx, y0 + 1.4 + 4.8 * sc, tz, 0, i * 0.9, 0, 1.25, 0.72, 1.18, false);
-        addM(matFoliage, new THREE.IcosahedronGeometry(2.3 * sc, 1), tx + 1.4 * sc, y0 + 1.4 + 5.6 * sc, tz - 0.8 * sc, 0, i, 0, 1.1, 0.70, 1.05, false);
+        addM(matTrunk, new THREE.CylinderGeometry(0.24, 0.38, 4.0 * sc, 7), tx, y0 + 1.4 + 2.0 * sc, tz, 0, 0, 0, 1, 1, 1, false);
+        for (let ci = 0; ci < 12; ci++) {
+          const phi = ci * 2.39996 + i;
+          const ct = (ci + 0.5) / 12;
+          const cr = Math.pow(ct, 0.55) * 2.4 * sc;
+          const cxCard = tx + Math.cos(phi) * cr;
+          const czCard = tz + Math.sin(phi) * cr;
+          const cyCard = y0 + 1.4 + (4.2 + (1 - ct * 0.45) * 1.9) * sc;
+          const cSz = (2.6 + (ci % 3) * 0.4) * sc;
+          addM(matLeafCards, new THREE.PlaneGeometry(cSz, cSz * 0.88), cxCard, cyCard, czCard, (ci % 2 ? 0.55 : -0.45), phi, 0.25, 1, 1, 1, false);
+        }
       }
       addLocalBoxCollider(RAPIER, world, cx, y0 + 6, cz, 34, 12, 26, yaw);
 
@@ -866,48 +896,29 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       const flagCols = [matBlueBrand, matGoldTrim, matRedBrand, matWhite, matTempleRoof];
       for (let f = 0; f < 10; f++) {
         const fx = bx - 10.8 + f * 2.4;
-        addBox(flagCols[f % 5], 0.9, 1.2, 0.08, fx, by + 2.1, bz + 12.2, 0, false);
+        addM(matSlate, new THREE.CylinderGeometry(0.035, 0.045, 2.5, 5), fx - 0.44, by + 1.85, bz + 12.2, 0, 0, 0, 1, 1, 1, false);
+        addBox(flagCols[f % 5], 0.9, 1.15, 0.06, fx, by + 2.55, bz + 12.2, 0, false);
       }
       // Bệ đá xám bát giác 2 bậc + Trống bát giác gắn phù điêu lửa đỏ chư tăng (makeLongSonDrumTex!)
       addM(matSlate, new THREE.CylinderGeometry(7.8, 8.4, 0.9, 8), bx, by + 0.45, bz);
       addM(matConcrete, new THREE.CylinderGeometry(6.8, 7.2, 0.85, 8), bx, by + 1.32, bz);
       addM(matLongSonDrum, new THREE.CylinderGeometry(6.2, 6.4, 4.4, 8, 1, false), bx, by + 3.95, bz);
-      // Đài sen 16 cánh trắng tinh xảo
-      addM(matBuddhaWhite, new THREE.CylinderGeometry(6.6, 5.4, 1.4, 16), bx, by + 6.85, bz);
-      for (let p = 0; p < 16; p++) {
-        const pa = (p / 16) * Math.PI * 2;
-        addM(matBuddhaWhite, new THREE.SphereGeometry(0.95, 8, 6), bx + Math.cos(pa) * 5.6, by + 6.95, bz + Math.sin(pa) * 5.6, 0, -pa, 0.45, 0.72, 1.35, 1.05, false);
+      if (buddhaRoot) {
+        // Dùng mô hình Kim Thân Phật Tổ điêu khắc Blender (longson_buddha.glb) đặt khít mặt trống bát giác!
+        const bInst = buddhaRoot.clone(true);
+        const [bwx, bwz] = toW(bx, bz);
+        bInst.position.set(bwx, by + 6.15, bwz);
+        bInst.rotation.y = yaw;
+        bInst.traverse((o) => {
+          if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+        });
+        group.add(bInst);
+      } else {
+        // Fallback nếu chưa nạp được GLB
+        addM(matBuddhaWhite, new THREE.CylinderGeometry(6.6, 5.4, 1.4, 16), bx, by + 6.85, bz);
+        addM(matBuddhaWhite, new THREE.CylinderGeometry(2.65, 3.85, 7.6, 14), bx, by + 13.1, bz - 0.1);
+        addM(matBuddhaWhite, new THREE.SphereGeometry(2.02, 14, 12), bx, by + 19.65, bz);
       }
-      // Tượng Phật ngồi kiết già (chân bắt chéo, đùi, đầu gối, áo cà sa liền vai thanh thoát, tay thiền ấn dhyana mudra, khuôn mặt hiền từ & nhục kế!)
-      const sy = by + 7.5;
-      addM(matBuddhaWhite, new THREE.CylinderGeometry(1.65, 1.75, 7.4, 12), bx, sy + 1.35, bz + 1.8, 0, 0, Math.PI * 0.5, 1, 1, 1.25); // chân xếp bằng
-      for (const s of [-1, 1]) {
-        addM(matBuddhaWhite, new THREE.SphereGeometry(1.88, 12, 10), bx + s * 3.7, sy + 1.45, bz + 1.65, 0, 0, 0, 1.05, 0.82, 1.15); // đầu gối
-        addM(matBuddhaWhite, new THREE.SphereGeometry(1.32, 12, 10), bx + s * 2.55, sy + 8.4, bz - 0.05, 0, 0, 0, 1.05, 0.85, 0.90); // vai thon liền thân
-        // Cánh tay trên & cẳng tay khép vào lòng bắt ấn thiền
-        addM(matBuddhaWhite, new THREE.CylinderGeometry(0.76, 0.90, 4.5, 10), bx + s * 2.95, sy + 6.0, bz + 0.55, 0.35, 0, s * -0.16);
-        addM(matBuddhaWhite, new THREE.CylinderGeometry(0.64, 0.72, 2.9, 10), bx + s * 1.75, sy + 3.4, bz + 1.95, 0, 0, s * 1.15);
-      }
-      // Bàn tay đặt chồng trong lòng (dhyana mudra)
-      addM(matBuddhaWhite, new THREE.SphereGeometry(1.05, 10, 8), bx, sy + 2.95, bz + 2.55, 0, 0, 0, 1.45, 0.55, 0.95);
-      // Thân áo cà sa & ngực vạm vỡ thanh thoát + nếp áo chéo ngực
-      addM(matBuddhaWhite, new THREE.CylinderGeometry(2.65, 3.85, 7.6, 14), bx, sy + 5.6, bz - 0.1, 0, 0, 0, 1.10, 1.0, 0.82);
-      addBox(matBuddhaWhite, 5.4, 0.45, 0.55, bx, sy + 7.2, bz + 1.65, 0, false);
-      // Cổ, đầu, tai dài, ngũ quan hiền hòa & nhục kế (ushnisha) nghiêng nhẹ ra sau để lộ vầng trán trắng!
-      addM(matBuddhaWhite, new THREE.CylinderGeometry(1.05, 1.25, 1.6, 10), bx, sy + 10.1, bz);
-      addM(matBuddhaWhite, new THREE.SphereGeometry(2.02, 14, 12), bx, sy + 12.15, bz, 0, 0, 0, 0.94, 1.12, 0.96);
-      // Nét mặt thiền định phía +Z (chân mày cong, mắt nhắm an yên, mũi cao, môi mỉm cười nhẹ)
-      addBox(matBuddhaHair, 0.52, 0.08, 0.12, bx - 0.58, sy + 12.38, bz + 1.88, 0, false);
-      addBox(matBuddhaHair, 0.52, 0.08, 0.12, bx + 0.58, sy + 12.38, bz + 1.88, 0, false);
-      addBox(matBuddhaHair, 0.44, 0.07, 0.12, bx - 0.56, sy + 12.12, bz + 1.90, 0, false);
-      addBox(matBuddhaHair, 0.44, 0.07, 0.12, bx + 0.56, sy + 12.12, bz + 1.90, 0, false);
-      addM(matBuddhaWhite, new THREE.ConeGeometry(0.22, 0.58, 6), bx, sy + 11.88, bz + 1.96, 0.25, 0, 0, 0.7, 1, 0.8, false);
-      addBox(matStoneTrim, 0.56, 0.09, 0.10, bx, sy + 11.38, bz + 1.86, 0, false);
-      for (const s of [-1, 1]) {
-        addM(matBuddhaWhite, new THREE.CylinderGeometry(0.24, 0.32, 1.85, 8), bx + s * 1.95, sy + 11.45, bz, 0, 0, s * 0.08);
-      }
-      addM(matBuddhaHair, new THREE.SphereGeometry(2.04, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.44), bx, sy + 12.55, bz - 0.32, -0.35, 0, 0, 1, 1, 1, false);
-      addM(matBuddhaHair, new THREE.SphereGeometry(0.92, 10, 8), bx, sy + 14.35, bz - 0.22, 0, 0, 0, 1, 1, 1, false);
       addLocalBoxCollider(RAPIER, world, cx, y0 + 4, cz, 22, 8, 15, yaw);
 
     } else if (style === 'chodam') {
@@ -935,9 +946,9 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       addM(matChoDamRoof, new THREE.CylinderGeometry(rad * 0.24, rad * 0.88, 3.8, 24), 0, y0 + 13.7, 0);
       for (let i = 0; i < 18; i++) {
         const a = (i / 18) * Math.PI * 2;
-        const ribGeo = new THREE.BoxGeometry(0.42, 0.52, rad * 0.66);
+        const ribGeo = new THREE.BoxGeometry(0.42, 0.48, rad * 0.61);
         ribGeo.rotateX(Math.atan2(3.8, rad * 0.64));
-        addM(matWhite, ribGeo, Math.sin(a) * rad * 0.55, y0 + 13.72, Math.cos(a) * rad * 0.55, 0, a, 0, 1, 1, 1, false);
+        addM(matWhite, ribGeo, Math.sin(a) * rad * 0.54, y0 + 13.72, Math.cos(a) * rad * 0.54, 0, a, 0, 1, 1, 1, false);
       }
       addM(matWhite, new THREE.CylinderGeometry(rad * 0.22, rad * 0.24, 2.0, 18), 0, y0 + 16.0, 0, 0, 0, 0, 1, 1, 1, false);
       // Cờ đuôi nheo nhiều màu trên nóc vành băng rôn
@@ -947,8 +958,8 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
         addBox(penCols[p % 4], 0.12, 2.4, 0.75, Math.sin(a) * rad * 1.15, y0 + 11.4, Math.cos(a) * rad * 1.15, a, false);
       }
 
-      // Toà nhà Chợ Đầm MỚI (2021+) chữ U trắng kem 3 tầng mái xanh dương sẫm ngay phía sau Chợ Đầm Tròn!
-      const rearZ = -rad - 18.0;
+      // Toà nhà Chợ Đầm MỚI (2021+) chữ U trắng kem 3 tầng mái xanh dương sẫm — cách Chợ Đầm Tròn 6 m sân đi bộ!
+      const rearZ = -rad - 24.5;
       addBox(matCream, 66.0, 12.8, 16.0, 0, y0 + 6.4, rearZ);
       addBox(matChoDamBlue, 68.0, 3.4, 18.0, 0, y0 + 14.3, rearZ);
       addBox(matWhite, 16.0, 15.2, 18.2, 0, y0 + 7.6, rearZ + 1.5); // sảnh chính giữa
@@ -958,18 +969,20 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
         addBox(matGlassBlue, 4.2, 3.8, 16.3, b * 6.8, y0 + 9.2, rearZ, 0, false);
       }
       for (const sx of [-1, 1]) {
-        addBox(matCream, 14.0, 11.8, 30.0, sx * 29.0, y0 + 5.9, rearZ + 16.0);
-        addBox(matChoDamBlue, 15.4, 3.0, 31.2, sx * 29.0, y0 + 13.2, rearZ + 16.0);
+        addBox(matCream, 14.0, 11.8, 20.0, sx * 29.0, y0 + 5.9, rearZ + 11.0);
+        addBox(matChoDamBlue, 15.4, 3.0, 21.2, sx * 29.0, y0 + 13.2, rearZ + 11.0);
       }
 
-      // Cổng chào 3 nhịp MÀU CAM "CHỢ ĐẦM" phía trước đường (chỉ gắn chữ mặt trước/sau, không kéo chữ trên cột/nóc!)
+      // Cổng chào 3 nhịp MÀU CAM "CHỢ ĐẦM" phía trước đường (có chân đế đá trắng & gờ mái phào!)
       const gateZ = rad + 12.5;
-      addBox(matChoDamOrange, 16.5, 2.2, 1.2, 0, y0 + 7.2, gateZ);
+      addBox(matChoDamOrange, 16.8, 2.2, 1.25, 0, y0 + 7.2, gateZ);
+      addBox(matWhite, 17.6, 0.36, 1.65, 0, y0 + 8.48, gateZ, 0, false);
       for (const gx of [-7.5, -2.5, 2.5, 7.5]) {
-        addBox(matChoDamOrange, 1.1, 6.8, 1.2, gx, y0 + 3.4, gateZ);
+        addBox(matWhite, 1.5, 0.55, 1.65, gx, y0 + 0.275, gateZ, 0, false);
+        addBox(matChoDamOrange, 1.1, 6.5, 1.2, gx, y0 + 3.55, gateZ);
       }
-      addM(matChoDamSign, new THREE.PlaneGeometry(11.0, 1.95), 0, y0 + 7.2, gateZ + 0.64, 0, 0, 0, 1, 1, 1, false);
-      addM(matChoDamSign, new THREE.PlaneGeometry(11.0, 1.95), 0, y0 + 7.2, gateZ - 0.64, 0, Math.PI, 0, 1, 1, 1, false);
+      addM(matChoDamSign, new THREE.PlaneGeometry(11.0, 1.95), 0, y0 + 7.2, gateZ + 0.66, 0, 0, 0, 1, 1, 1, false);
+      addM(matChoDamSign, new THREE.PlaneGeometry(11.0, 1.95), 0, y0 + 7.2, gateZ - 0.66, 0, Math.PI, 0, 1, 1, 1, false);
 
       addLocalBoxCollider(RAPIER, world, cx, y0 + 6, cz, rad * 1.65, 12, rad * 1.65, yaw);
 

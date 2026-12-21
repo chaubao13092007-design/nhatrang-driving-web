@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
-import { createWaterShaderMaterial } from './textures.js?v=20261220wet1';
+import { createWaterShaderMaterial } from './textures.js?v=20261220m3d1';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
@@ -10,8 +10,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   assets/models/nt_city_water.glb      : mặt biển + sông hồ
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
-const V = '20261220tp9';
-const V_JSON = '20261220tp9';
+const V = '20261220m3d1';
+const V_JSON = '20261220m3d1';
 const UV_SCALE = 0.12;
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
@@ -691,8 +691,8 @@ function makePalmFrondTex() {
   for (let i = 0; i < 22; i++) {
     const u = i / 21;
     const x = 22 + u * (W - 44);
-    const len = (Math.sin(u * Math.PI * 0.92 + 0.14) * 108) + 14;
-    const wLeaf = 7.5 - u * 2.5;
+    const len = (Math.sin(u * Math.PI * 0.92 + 0.14) * 110) + 18;
+    const wLeaf = 14.5 - u * 4.5;
     for (const s of [-1, 1]) {
       ctx.fillStyle = i % 3 === 0 ? '#4d822a' : (u > 0.65 ? '#5b8e30' : '#2d6624');
       ctx.beginPath();
@@ -713,30 +713,53 @@ function makePropKit() {
   const barkTex = makeBarkTex();
   const treeLeafTex = makeTreeLeafTex();
   const palmFrondTex = makePalmFrondTex();
-  // Thân dừa cong tự nhiên: đốt gốc quét vôi trắng ngà phong hóa + 4 trái dừa dưới ngọn!
+  // Thân dừa cong liên mạch 10 đốt loft mượt + vôi gốc mờ dần (1.05..1.35 m) + 4 trái dừa dưới cổ tán!
   const pSegs = [];
-  let px = 0, py = 0;
-  for (let i = 0; i < 6; i++) {
-    const r0 = 0.21 - i * 0.020, r1 = 0.185 - i * 0.020;
-    const h = i === 0 ? 1.15 : 1.38;
-    const sg = new THREE.CylinderGeometry(r1, r0, h, 8).toNonIndexed();
-    sg.rotateZ(-0.04 * (i + 1));
-    sg.translate(px, py + h * 0.5, 0);
-    const pCnt = sg.attributes.position.count;
-    const cols = new Float32Array(pCnt * 3);
-    const c = new THREE.Color(i === 0 ? 0xdde2e4 : 0x7a5c44);
-    for (let k = 0; k < pCnt; k++) { cols[k * 3] = c.r; cols[k * 3 + 1] = c.g; cols[k * 3 + 2] = c.b; }
-    sg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    px += Math.sin(0.04 * (i + 1)) * h;
-    py += Math.cos(0.04 * (i + 1)) * h - 0.04;
-    pSegs.push(sg);
+  const ptRings = 10, ptRadSegs = 8, ptH = 7.75, ptLean = 1.08;
+  const ptPos = [], ptNor = [], ptUv = [], ptCol = [], ptIdx = [];
+  const cLime = new THREE.Color(0xdde2e4), cBark = new THREE.Color(0x7a5c44), cTmp = new THREE.Color();
+  for (let i = 0; i <= ptRings; i++) {
+    const t = i / ptRings;
+    const cx = ptLean * t * t;
+    const cy = t * ptH;
+    const r = 0.215 * (1 - t * 0.56);
+    const limeT = 1.0 - Math.max(0, Math.min(1, (cy - 1.02) / 0.36));
+    cTmp.copy(cBark).lerp(cLime, limeT);
+    const dxdt = 2 * ptLean * t;
+    const tilt = Math.atan2(dxdt, ptH);
+    const ct = Math.cos(tilt), st = Math.sin(tilt);
+    for (let j = 0; j <= ptRadSegs; j++) {
+      const a = (j / ptRadSegs) * Math.PI * 2;
+      const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+      const wx = cx + lx * ct, wy = cy - lx * st, wz = lz;
+      ptPos.push(wx, wy, wz);
+      const nx = Math.cos(a) * ct, ny = -Math.cos(a) * st, nz = Math.sin(a);
+      ptNor.push(nx, ny, nz);
+      ptUv.push(j / ptRadSegs, t * 4.0);
+      ptCol.push(cTmp.r, cTmp.g, cTmp.b);
+    }
   }
-  // Chùm 4 trái dừa xanh nâu dưới cổ tán (1.06, 7.52, 0)
+  const ptStride = ptRadSegs + 1;
+  for (let i = 0; i < ptRings; i++) {
+    for (let j = 0; j < ptRadSegs; j++) {
+      const a = i * ptStride + j, b = a + 1, c = a + ptStride, d = c + 1;
+      ptIdx.push(a, c, b, b, c, d);
+    }
+  }
+  const loftTrunk = new THREE.BufferGeometry();
+  loftTrunk.setAttribute('position', new THREE.Float32BufferAttribute(ptPos, 3));
+  loftTrunk.setAttribute('normal', new THREE.Float32BufferAttribute(ptNor, 3));
+  loftTrunk.setAttribute('uv', new THREE.Float32BufferAttribute(ptUv, 2));
+  loftTrunk.setAttribute('color', new THREE.Float32BufferAttribute(ptCol, 3));
+  loftTrunk.setIndex(ptIdx);
+  pSegs.push(loftTrunk.toNonIndexed());
+  loftTrunk.dispose();
+  // Chùm 4 trái dừa xanh nâu sát cổ tán (1.06, 7.52, 0)
   for (let ci = 0; ci < 4; ci++) {
     const ca = (ci / 4) * Math.PI * 2;
-    const coco = new THREE.SphereGeometry(0.14, 7, 6).toNonIndexed();
+    const coco = new THREE.SphereGeometry(0.145, 7, 6).toNonIndexed();
     coco.scale(0.92, 1.12, 0.92);
-    coco.translate(1.06 + Math.cos(ca) * 0.22, 7.50 - (ci % 2) * 0.12, Math.sin(ca) * 0.22);
+    coco.translate(ptLean + Math.cos(ca) * 0.22, ptH - 0.26 - (ci % 2) * 0.10, Math.sin(ca) * 0.22);
     const cCnt = coco.attributes.position.count;
     const cCols = new Float32Array(cCnt * 3);
     const cc = new THREE.Color(ci % 2 === 0 ? 0x5c7230 : 0x6f552b);
@@ -768,26 +791,37 @@ function makePropKit() {
   palmFrond.setIndex(pfIdx);
   palmFrond.computeVertexNormals();
 
-  // Cây bóng mát nhiệt đới: bồn đất mùn tối màu + thân phân nhánh gọn bên trong tán + 30 cụm thẻ lá botanical dày đầy đặn!
-  const tMain = new THREE.CylinderGeometry(0.16, 0.29, 3.85, 7).toNonIndexed();
-  tMain.translate(0, 1.92, 0);
-  const tBr1 = new THREE.CylinderGeometry(0.08, 0.13, 1.85, 6).toNonIndexed();
-  tBr1.rotateZ(0.46); tBr1.translate(-0.36, 3.55, 0.16);
-  const tBr2 = new THREE.CylinderGeometry(0.08, 0.13, 1.75, 6).toNonIndexed();
-  tBr2.rotateZ(-0.44); tBr2.rotateY(1.15); tBr2.translate(0.32, 3.50, -0.18);
+  // Cây bóng mát nhiệt đới: bồn bó vỉa đá granite + thân heightSegments=6 (vôi chỉ sơn 1.15 m gốc!) + nhánh cắm sâu trong lõi thân!
+  const tMain = new THREE.CylinderGeometry(0.16, 0.29, 3.85, 7, 6).toNonIndexed();
+  tMain.translate(0, 1.925, 0);
+  const tBr1 = new THREE.CylinderGeometry(0.075, 0.13, 1.75, 6).toNonIndexed();
+  tBr1.translate(0, 0.875, 0); tBr1.rotateZ(0.46); tBr1.rotateY(0.35); tBr1.translate(0, 3.08, 0);
+  const tBr2 = new THREE.CylinderGeometry(0.075, 0.13, 1.70, 6).toNonIndexed();
+  tBr2.translate(0, 0.85, 0); tBr2.rotateZ(-0.44); tBr2.rotateY(1.95); tBr2.translate(0, 3.06, 0);
   const tBr3 = new THREE.CylinderGeometry(0.07, 0.11, 1.60, 5).toNonIndexed();
-  tBr3.rotateX(0.40); tBr3.translate(0.06, 3.58, 0.34);
-  const soilRing = new THREE.CylinderGeometry(0.55, 0.62, 0.04, 8).toNonIndexed();
-  soilRing.translate(0, 0.02, 0);
+  tBr3.translate(0, 0.80, 0); tBr3.rotateX(0.40); tBr3.rotateY(3.8); tBr3.translate(0, 3.12, 0);
+  const soilBed = new THREE.BoxGeometry(1.12, 0.04, 1.12).toNonIndexed();
+  soilBed.translate(0, 0.02, 0);
   const trunkMerged = paintWhiteBase(mergeGeometries([tMain, tBr1, tBr2, tBr3], false), 1.15, 0x624b37);
-  // Nền đất mùn tối tự nhiên hợp cả vỉa hè lẫn bãi cỏ công viên
-  const sPos = soilRing.attributes.position;
+  const sPos = soilBed.attributes.position;
   const sCol = new Float32Array(sPos.count * 3);
   const sc = new THREE.Color(0x3a2e23);
   for (let k = 0; k < sPos.count; k++) { sCol[k * 3] = sc.r; sCol[k * 3 + 1] = sc.g; sCol[k * 3 + 2] = sc.b; }
-  soilRing.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
-  const treeTrunk = mergeGeometries([trunkMerged, soilRing], false);
-  tMain.dispose(); tBr1.dispose(); tBr2.dispose(); tBr3.dispose(); trunkMerged.dispose(); soilRing.dispose();
+  soilBed.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
+  // Viền bó vỉa đá granite vuông 1.28 m bao quanh bồn đất cây xanh vỉa hè
+  const pitParts = [soilBed];
+  const curbC = new THREE.Color(0xc2c6cc);
+  for (const [bx, bz, bw, bd] of [[0, 0.60, 1.28, 0.08], [0, -0.60, 1.28, 0.08], [0.60, 0, 0.08, 1.12], [-0.60, 0, 0.08, 1.12]]) {
+    const cg = new THREE.BoxGeometry(bw, 0.07, bd).toNonIndexed();
+    cg.translate(bx, 0.035, bz);
+    const cnt = cg.attributes.position.count;
+    const cols = new Float32Array(cnt * 3);
+    for (let k = 0; k < cnt; k++) { cols[k * 3] = curbC.r; cols[k * 3 + 1] = curbC.g; cols[k * 3 + 2] = curbC.b; }
+    cg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    pitParts.push(cg);
+  }
+  const treeTrunk = mergeGeometries([trunkMerged, ...pitParts], false);
+  tMain.dispose(); tBr1.dispose(); tBr2.dispose(); tBr3.dispose(); trunkMerged.dispose(); pitParts.forEach((g) => g.dispose());
 
   const crParts = [];
   for (let i = 0; i < 30; i++) {
@@ -1085,7 +1119,7 @@ function buildPalms(kit, parent, list) {
   if (!list.length) return;
   const n = list.length;
   const trunks = new THREE.InstancedMesh(kit.palmTrunk, kit.palmTrunkMat, n);
-  const fronds = new THREE.InstancedMesh(kit.palmFrond, kit.palmFrondMat, n * 12);
+  const fronds = new THREE.InstancedMesh(kit.palmFrond, kit.palmFrondMat, n * 16);
   trunks.castShadow = fronds.castShadow = true;
   fronds.userData.ignoreGTAO = true;
   const d = new THREE.Object3D();
@@ -1098,13 +1132,13 @@ function buildPalms(kit, parent, list) {
     d.scale.setScalar(s);
     d.updateMatrix();
     trunks.setMatrixAt(li, d.matrix);
-    // Khớp đỉnh thân dừa cong (6 đốt: x≈1.09, y≈7.78)
-    top.set(1.09, 7.78, 0).applyMatrix4(d.matrix);
-    for (let j = 0; j < 12; j++) {
+    // Khớp chính xác đỉnh thân dừa cong liên mạch (ptLean=1.08, ptH=7.75)
+    top.set(1.08, 7.75, 0).applyMatrix4(d.matrix);
+    for (let j = 0; j < 16; j++) {
       f.position.copy(top);
       const tier = j % 3;
-      f.rotation.set(-0.08 + tier * 0.24, (j / 12) * Math.PI * 2 + i * 0.5 + tier * 0.15, 0, 'YXZ');
-      f.scale.set(s, s, s * (0.86 + tier * 0.12));
+      f.rotation.set(-0.10 + tier * 0.25, (j / 16) * Math.PI * 2 + i * 0.5 + tier * 0.18, 0, 'YXZ');
+      f.scale.set(s, s, s * (0.86 + tier * 0.13));
       f.updateMatrix();
       fronds.setMatrixAt(k++, f.matrix);
     }

@@ -206,7 +206,7 @@ bm = bmesh.new()
 add_box(bm, 0.0, -0.42, 3.97, 4.42, 0.07, 0.05)
 add_box(bm, 0.0, -0.42, 3.03, 4.42, 0.07, 0.05)
 add_box(bm, 0.0, -0.60, 4.00, 3.95, 0.32, 0.03)
-for sx in (-1.08, 0.0, 1.08):
+for sx in (-1.18, 1.18):
     add_box(bm, sx, -0.07, 1.55, 0.05, 0.06, 2.82)
 box_uv(bm, 1.0)
 finalize_obj("GC_Trim", bm, mat_dark, m_gc)
@@ -219,10 +219,24 @@ finalize_obj("GC_Awning", bm, mat_awning, m_gc, add_edge_split=False)
 
 bm = bmesh.new()
 for sx in (-2.05, 2.05):
-    for (ox, oy, oz, r) in [(0.0, -0.46, 0.72, 0.24), (-0.14, -0.44, 0.62, 0.18), (0.14, -0.48, 0.64, 0.18), (0.02, -0.42, 0.88, 0.16)]:
-        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=r, matrix=Matrix.Translation((sx + ox, oy, oz)) @ Matrix.Diagonal((1.0, 0.9, 1.15, 1.0)))
+    lobes = [
+        (0.0, -0.46, 0.72, 0.25, 1.05),
+        (-0.15, -0.44, 0.62, 0.19, 0.95),
+        (0.15, -0.48, 0.64, 0.19, 0.92),
+        (-0.08, -0.50, 0.84, 0.17, 1.08),
+        (0.10, -0.42, 0.86, 0.16, 1.05),
+        (0.0, -0.45, 0.98, 0.14, 1.15),
+    ]
+    for (ox, oy, oz, r, sz) in lobes:
+        ret = bmesh.ops.create_icosphere(
+            bm, subdivisions=2, radius=r,
+            matrix=Matrix.Translation((sx + ox, oy, oz)) @ Matrix.Diagonal((1.0, 0.92, sz, 1.0))
+        )
+        for v in ret['verts']:
+            for f in v.link_faces:
+                f.smooth = True
 box_uv(bm, 1.0)
-finalize_obj("GC_Plant", bm, mat_plant, m_gc)
+finalize_obj("GC_Plant", bm, mat_plant, m_gc, add_edge_split=False)
 
 # ============================================================
 # 3. Mod_Upper_Shophouse (h = 3.3 m)
@@ -286,11 +300,16 @@ box_uv(bm, 0.35)
 finalize_obj("UH_Wall", bm, mat_upper, m_uh)
 
 bm = bmesh.new()
-# Full-width coastal hotel glass sliding door + frameless tinted-glass balcony balustrade
+# Full-width coastal hotel glass sliding door ONLY (emissive interior room glow)
 add_box(bm, 0.0, -0.06, 1.56, 4.46, 0.07, 2.74)
-add_box(bm, 0.0, -0.88, 0.63, 4.54, 0.04, 0.86)
 box_uv(bm, 0.4)
 finalize_obj("UH_Glass", bm, mat_glass, m_uh, add_edge_split=False)
+
+bm = bmesh.new()
+# Exterior frameless tinted-glass balcony balustrade (NON-emissive reflective glass!)
+add_box(bm, 0.0, -0.88, 0.63, 4.54, 0.04, 0.86)
+box_uv(bm, 0.4)
+finalize_obj("UH_Balustrade", bm, mat_glass, m_uh, add_edge_split=False)
 
 bm = bmesh.new()
 # Brushed aluminum top handrail & sleek vertical door mullions

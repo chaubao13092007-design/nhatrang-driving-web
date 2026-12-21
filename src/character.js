@@ -57,7 +57,7 @@ export class PlayerCharacter {
     this._camTarget = new THREE.Vector3();
   }
 
-  load(loader, url = './assets/models/player_char.glb?v=20261220char1') {
+  load(loader, url = './assets/models/player_char.glb?v=20261220m3d1') {
     if (this.loadingPromise) return this.loadingPromise;
     this.loadingPromise = new Promise((resolve, reject) => {
       loader.load(
@@ -67,7 +67,7 @@ export class PlayerCharacter {
           this.model.traverse((o) => {
             if (o.isMesh) {
               o.castShadow = true;
-              o.receiveShadow = false;
+              o.receiveShadow = true;
               if (o.isSkinnedMesh) o.frustumCulled = false;
               if (o.material) {
                 o.material.side = THREE.FrontSide;

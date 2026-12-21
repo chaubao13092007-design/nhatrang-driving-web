@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220wet1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220m3d1';
 
 // Hệ thống mặt tiền kiến trúc 3D mô-đun điêu khắc bằng Blender 5.3 (tools/city/build_shop_kit.py)
 // Rải đúng tọa độ 1:1 mặt tiền nhà thật dọc Trần Phú (mặt Tây), Nguyễn Thiện Thuật, Hùng Vương, Lê Thánh Tôn.
@@ -71,9 +71,14 @@ function makeShopPBRMaterial(texLoader) {
           float _s = floor(aShopSlot + 0.5);
           float _col = mod(_s, 8.0);
           float _row = floor(_s / 8.0);
+          float _uy = clamp(uv.y, 0.004, 0.996);
+          if (_row > 0.5) {
+            // Row 1 (slots 8..15) có viền mái trống 0..0.195 trên ảnh atlas gốc → ánh xạ lại signboard vào đúng 0.195..0.365!
+            _uy = (_uy < 0.23) ? mix(0.195, 0.365, _uy / 0.23) : mix(0.375, 0.996, (_uy - 0.23) / 0.766);
+          }
           vec2 _shopUv = vec2(
             (_col + clamp(uv.x, 0.004, 0.996)) / 8.0,
-            (_row + clamp(uv.y, 0.004, 0.996)) / 2.0
+            (_row + _uy) / 2.0
           );
           #ifdef USE_MAP
             vMapUv = _shopUv;
@@ -90,7 +95,7 @@ function makeShopPBRMaterial(texLoader) {
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntShopKitPBR1';
+  m.customProgramCacheKey = () => 'ntShopKitPBR2';
   return m;
 }
 
@@ -136,8 +141,8 @@ export async function buildNhaTrangHeroFacades({ loader, parent, yPlaza = 0.15 }
   parent.add(group);
 
   const [data, gltf] = await Promise.all([
-    fetch('./assets/data/nt_hero_facades.json?v=20261220fac1').then((r) => r.json()),
-    new Promise((resolve, reject) => loader.load('./assets/models/nt_shop_kit.glb?v=20261220fac1', resolve, undefined, reject)),
+    fetch('./assets/data/nt_hero_facades.json?v=20261220m3d1').then((r) => r.json()),
+    new Promise((resolve, reject) => loader.load('./assets/models/nt_shop_kit.glb?v=20261220m3d1', resolve, undefined, reject)),
   ]);
 
   const bays = data?.bays || [];
@@ -158,6 +163,14 @@ export async function buildNhaTrangHeroFacades({ loader, parent, yPlaza = 0.15 }
   const mats = {
     shop: makeShopPBRMaterial(texLoader),
     glass: makeBalconyGlassMaterial(),
+    balustrade: new THREE.MeshPhysicalMaterial({
+      color: 0x102232,
+      roughness: 0.08,
+      metalness: 0.25,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.5,
+    }),
     stucco: new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.84 }),
     woodstone: new THREE.MeshStandardMaterial({ color: 0xae8966, roughness: 0.76 }),
     upper: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }),
@@ -181,14 +194,17 @@ export async function buildNhaTrangHeroFacades({ loader, parent, yPlaza = 0.15 }
     if (style === 0) instGS.push(groundRec);
     else instGC.push(groundRec);
 
-    const nFloors = Math.floor((h - 4.1) / 3.3);
-    const maxF = style === 2 ? Math.min(6, nFloors) : Math.min(5, nFloors);
-    for (let f = 0; f < maxF; f++) {
-      const litRoll = hash01(i * 13.7 + f * 5.3);
-      const winLit = litRoll > 0.62 ? (litRoll > 0.84 ? 0.90 : 0.45) : 0.0;
-      const uRec = { x, y: yPlaza + 4.1 + f * 3.3, z, yaw, sx, shopSlot: 0, colorIdx, winLit, seed: i * 17 + f };
-      if (style === 2) instUH.push(uRec);
-      else instUS.push(uRec);
+    if (h > 5.4) {
+      const nFloors = Math.max(1, Math.round((h - 4.1) / 3.3));
+      const maxF = style === 2 ? Math.min(7, nFloors) : Math.min(6, nFloors);
+      const sy = Math.max(0.84, Math.min(1.18, (h - 4.1) / (maxF * 3.3)));
+      for (let f = 0; f < maxF; f++) {
+        const litRoll = hash01(i * 13.7 + f * 5.3);
+        const winLit = litRoll > 0.62 ? (litRoll > 0.84 ? 0.90 : 0.45) : 0.0;
+        const uRec = { x, y: yPlaza + 4.1 + f * 3.3 * sy, z, yaw, sx, sy, shopSlot: 0, colorIdx, winLit, seed: i * 17 + f };
+        if (style === 2) instUH.push(uRec);
+        else instUS.push(uRec);
+      }
     }
   }
 
@@ -216,7 +232,7 @@ export async function buildNhaTrangHeroFacades({ loader, parent, yPlaza = 0.15 }
       const r = records[i];
       dummy.position.set(r.x, r.y, r.z);
       dummy.rotation.set(0, r.yaw, 0);
-      dummy.scale.set(r.sx, 1, 1);
+      dummy.scale.set(r.sx, r.sy || 1, 1);
       dummy.updateMatrix();
       im.setMatrixAt(i, dummy.matrix);
       if (opts.colorMode === 'wall') {
@@ -258,6 +274,7 @@ export async function buildNhaTrangHeroFacades({ loader, parent, yPlaza = 0.15 }
   // Upper Coastal Hotel (style 2)
   buildIM('UH_Wall', instUH, mats.upper, { colorMode: 'wall', cast: true });
   buildIM('UH_Glass', instUH, mats.glass, { glassAttr: true, cast: false });
+  buildIM('UH_Balustrade', instUH, mats.balustrade, { cast: false });
   buildIM('UH_Metal', instUH, mats.silver, { cast: false });
 
   return {

@@ -380,19 +380,20 @@ def build_character():
     add_uv_sphere(bm, Vector((0, 0.121, 1.368)), (0.006, 0.005, 0.006), segments=10, rings=6, mat_index=mid["Shoe_White"])
     add_uv_sphere(bm, Vector((0, 0.129, 1.320)), (0.006, 0.005, 0.006), segments=10, rings=6, mat_index=mid["Shoe_White"])
 
-    # Short polo sleeves + smooth rounded deltoid shoulder caps
+    # Short polo sleeves (smooth deltoid blended into torso, NO detached bulbous sphere ball!)
     for side, s in (("L", -1.0), ("R", 1.0)):
-        add_uv_sphere(bm, Vector((s * 0.180, -0.002, 1.345)), (0.076, 0.078, 0.074), segments=16, rings=10, mat_index=mid["Shirt_Teal"])
-        p0 = Vector((s * 0.165, -0.002, 1.345))
-        p1 = Vector((s * 0.214, -0.005, 1.298))
-        p2 = Vector((s * 0.249, -0.009, 1.236))
-        t = (p2 - p0).normalized()
+        p0 = Vector((s * 0.145, -0.002, 1.350))
+        p1 = Vector((s * 0.195, -0.004, 1.320))
+        p2 = Vector((s * 0.232, -0.007, 1.274))
+        p3 = Vector((s * 0.252, -0.009, 1.236))
+        t = (p3 - p0).normalized()
         add_loft_along(
             bm,
             [
-                (p0, t, 0.074, 0.072),
+                (p0, t, 0.068, 0.066),
                 (p1, t, 0.070, 0.068),
-                (p2, t, 0.064, 0.062),
+                (p2, t, 0.066, 0.064),
+                (p3, t, 0.062, 0.060),
             ],
             segs=16,
             cap_start=True,
@@ -403,8 +404,8 @@ def build_character():
         add_loft_along(
             bm,
             [
-                (p2 + t * (-0.012), t, 0.067, 0.065),
-                (p2 + t * 0.014, t, 0.065, 0.063),
+                (p3 + t * (-0.012), t, 0.065, 0.063),
+                (p3 + t * 0.014, t, 0.063, 0.061),
             ],
             segs=16,
             cap_start=False,
@@ -443,20 +444,20 @@ def build_character():
     # Zip accent bar & top handle
     add_rounded_box(bm, Vector((0, -0.249, 1.224)), (0.168, 0.010, 0.014), bevel=0.003, mat_index=mid["Shirt_Teal"], segments=1)
     add_rounded_box(bm, Vector((0, -0.150, 1.398)), (0.088, 0.020, 0.020), bevel=0.008, mat_index=mid["Dark_Leather"], segments=2)
-    # Continuous ribbon shoulder straps hugging the shirt silhouette cleanly
+    # Continuous ribbon shoulder straps hugging the shirt silhouette cleanly (pulled flush inward!)
     for s in (-1.0, 1.0):
         pts = [
-            Vector((s * 0.095, -0.122, 1.355)),
-            Vector((s * 0.104, -0.072, 1.402)),
-            Vector((s * 0.112, 0.000, 1.414)),
-            Vector((s * 0.120, 0.068, 1.390)),
-            Vector((s * 0.126, 0.108, 1.320)),
-            Vector((s * 0.128, 0.118, 1.235)),
-            Vector((s * 0.140, 0.108, 1.155)),
-            Vector((s * 0.162, 0.055, 1.095)),
-            Vector((s * 0.164, -0.020, 1.072)),
-            Vector((s * 0.132, -0.105, 1.068)),
-            Vector((s * 0.108, -0.138, 1.068)),
+            Vector((s * 0.092, -0.118, 1.352)),
+            Vector((s * 0.100, -0.068, 1.396)),
+            Vector((s * 0.108, 0.000, 1.404)),
+            Vector((s * 0.114, 0.062, 1.378)),
+            Vector((s * 0.118, 0.098, 1.314)),
+            Vector((s * 0.118, 0.104, 1.232)),
+            Vector((s * 0.128, 0.094, 1.152)),
+            Vector((s * 0.146, 0.048, 1.095)),
+            Vector((s * 0.148, -0.018, 1.074)),
+            Vector((s * 0.122, -0.098, 1.070)),
+            Vector((s * 0.104, -0.132, 1.070)),
         ]
         rings = []
         for i, p in enumerate(pts):
@@ -498,15 +499,21 @@ def build_character():
                 f.smooth = True
 
     pack_obj = make_object("Char_Backpack", bm, all_mats, col)
-    bind(pack_obj, lambda co: {"Chest": 1.0})
+    def pack_w(co: Vector):
+        if co.z < 1.18:
+            t = smoothstep(1.06, 1.18, co.z)
+            return {"Chest": 0.50 + 0.50 * t, "Spine": 0.50 * (1.0 - t)}
+        return {"Chest": 1.0}
+    bind(pack_obj, pack_w)
 
-    # 3. PELVIS + BELT + LEGS (continuous smooth pants mesh, zero step at hips)
+    # 3. PELVIS + BELT + LEGS (smoothly tapered pelvis overlapping thighs + 3 knee edge loops!)
     bm = bmesh.new()
     add_loft(
         bm,
         [
-            (Vector((0, 0.0, 0.785)), 0.168, 0.104, 0.0),
-            (Vector((0, 0.0, 0.855)), 0.174, 0.111, 0.0),
+            (Vector((0, 0.0, 0.805)), 0.156, 0.094, 0.0),
+            (Vector((0, 0.0, 0.838)), 0.168, 0.104, 0.0),
+            (Vector((0, 0.0, 0.878)), 0.172, 0.109, 0.0),
             (Vector((0, 0.0, 0.922)), 0.164, 0.107, 0.0),
         ],
         segs=24,
@@ -532,11 +539,13 @@ def build_character():
                 (Vector((lx, -0.008, 0.105)), 0.045, 0.048, 0.002),
                 (Vector((lx, -0.012, 0.220)), 0.052, 0.055, -0.004),
                 (Vector((lx, -0.014, 0.340)), 0.061, 0.065, -0.006),
-                (Vector((lx, -0.004, 0.455)), 0.058, 0.061, 0.004),
-                (Vector((lx, 0.002, 0.505)), 0.061, 0.063, 0.006),
+                (Vector((lx, -0.006, 0.430)), 0.059, 0.062, 0.002),
+                (Vector((lx, -0.001, 0.475)), 0.059, 0.062, 0.005),
+                (Vector((lx, 0.002, 0.520)), 0.062, 0.064, 0.006),
                 (Vector((lx, 0.000, 0.625)), 0.072, 0.077, 0.004),
-                (Vector((lx, -0.002, 0.760)), 0.081, 0.086, 0.000),
-                (Vector((lx, -0.004, 0.870)), 0.081, 0.088, -0.004),
+                (Vector((lx, -0.002, 0.760)), 0.080, 0.085, 0.000),
+                (Vector((lx, -0.003, 0.845)), 0.079, 0.086, -0.002),
+                (Vector((lx, -0.003, 0.892)), 0.074, 0.080, -0.003),
             ],
             segs=18,
             mat_index=mid["Pants_Slate"],
@@ -559,7 +568,7 @@ def build_character():
         if z > 0.89:
             return {"Hips": 1.0}
         side = "L" if co.x < 0 else "R"
-        hip_blend = smoothstep(0.80, 0.90, z)
+        hip_blend = smoothstep(0.78, 0.91, z)
         if z > 0.54:
             return {"Hips": hip_blend, f"Thigh.{side}": 1.0 - hip_blend}
         if z > 0.44:
@@ -600,7 +609,9 @@ def build_character():
             [
                 (p_sh, t1, 0.052, 0.050),
                 (p_sl, t1, 0.049, 0.047),
+                (p_el - t1 * 0.030, t1, 0.045, 0.044),
                 (p_el, (t1 + t2).normalized(), 0.044, 0.043),
+                (p_el + t2 * 0.030, t2, 0.043, 0.042),
                 (p_fa, t2, 0.040, 0.039),
                 (p_wr, t2, 0.031, 0.026),
                 (p_wr + t2 * 0.024, t2, 0.027, 0.022),
@@ -775,19 +786,19 @@ def build_character():
     #   +rx on upward bone (dir +Z): moves +Z toward -Y (lean BACK)
     #   -rx on upward bone (dir +Z): moves +Z toward +Y (lean FORWARD)
 
-    # 1. IDLE (2.5 s loop @ 24 fps -> 61 frames)
+    # 1. IDLE (2.5 s loop @ 24 fps -> 61 frames; strictly periodic ph so t=0 matches t=1!)
     def anim_idle(t):
         ph = t * 2.0 * math.pi
         br = math.sin(ph)
-        sw = math.sin(ph * 0.5)
-        set_pose_world("Hips", ry_deg=sw * 1.2, loc=(sw * 0.008, 0.0, br * 0.005))
-        set_pose_world("Spine", rx_deg=br * -1.4, ry_deg=-sw * 1.0)
-        set_pose_world("Chest", rx_deg=br * 2.0, rz_deg=math.sin(ph * 0.5 + 0.6) * 1.8)
-        set_pose_world("Head", rx_deg=-br * 1.2, rz_deg=math.sin(ph * 0.5 + 1.0) * 3.5)
-        set_pose_world("UpperArm.L", rx_deg=3.0 + br * 1.8, ry_deg=-3.0 - br * 1.2)
-        set_pose_world("UpperArm.R", rx_deg=3.0 + br * 1.8, ry_deg=3.0 + br * 1.2)
-        set_pose_world("Forearm.L", rx_deg=12.0 + br * 2.0)
-        set_pose_world("Forearm.R", rx_deg=12.0 + br * 2.0)
+        sw = math.sin(ph)
+        set_pose_world("Hips", ry_deg=sw * 1.1, loc=(sw * 0.006, 0.0, br * 0.004))
+        set_pose_world("Spine", rx_deg=br * -1.2, ry_deg=-sw * 0.9)
+        set_pose_world("Chest", rx_deg=br * 1.8, rz_deg=math.sin(ph + 0.6) * 1.4)
+        set_pose_world("Head", rx_deg=-br * 1.0, rz_deg=math.sin(ph + 1.0) * 2.6)
+        set_pose_world("UpperArm.L", rx_deg=2.0 + br * 1.5, ry_deg=8.0 - br * 1.0)
+        set_pose_world("UpperArm.R", rx_deg=2.0 + br * 1.5, ry_deg=-8.0 + br * 1.0)
+        set_pose_world("Forearm.L", rx_deg=11.0 + br * 1.8)
+        set_pose_world("Forearm.R", rx_deg=11.0 + br * 1.8)
 
     # 2. WALK (1.0 s loop @ 24 fps -> 25 frames)
     def anim_walk(t):
@@ -840,34 +851,21 @@ def build_character():
             set_pose_world(f"UpperArm.{side}", rx_deg=arm_rx, ry_deg=(-6.0 if side == "L" else 6.0))
             set_pose_world(f"Forearm.{side}", rx_deg=elbow_rx)
 
-    # 4. JUMP (0.83 s -> 21 frames)
+    # 4. JUMP (0.83 s -> 21 frames; starts directly in airborne takeoff pose so no mid-air crouch!)
     def anim_jump(t):
-        if t < 0.25:
-            u = t / 0.25
-            k = math.sin(u * math.pi * 0.5)
-            set_pose_world("Hips", rx_deg=-10.0 * k, loc=(0, 0, -0.14 * k))
-            set_pose_world("Spine", rx_deg=-10.0 * k)
-            set_pose_world("Thigh.L", rx_deg=34.0 * k)
-            set_pose_world("Thigh.R", rx_deg=34.0 * k)
-            set_pose_world("Shin.L", rx_deg=-58.0 * k)
-            set_pose_world("Shin.R", rx_deg=-58.0 * k)
-            set_pose_world("UpperArm.L", rx_deg=-28.0 * k)
-            set_pose_world("UpperArm.R", rx_deg=-28.0 * k)
-            set_pose_world("Forearm.L", rx_deg=32.0 * k)
-            set_pose_world("Forearm.R", rx_deg=32.0 * k)
-        elif t < 0.72:
-            u = (t - 0.25) / 0.47
+        if t < 0.72:
+            u = t / 0.72
             k = math.sin(u * math.pi)
             set_pose_world("Hips", rx_deg=-6.0 * k, loc=(0, 0, 0.08 * k))
             set_pose_world("Spine", rx_deg=-4.0 * k)
-            set_pose_world("Thigh.L", rx_deg=42.0 * k)
-            set_pose_world("Shin.L", rx_deg=-68.0 * k)
-            set_pose_world("Thigh.R", rx_deg=-16.0 * k)
-            set_pose_world("Shin.R", rx_deg=-38.0 * k)
-            set_pose_world("UpperArm.L", rx_deg=42.0 * k, ry_deg=-18.0 * k)
-            set_pose_world("UpperArm.R", rx_deg=32.0 * k, ry_deg=18.0 * k)
-            set_pose_world("Forearm.L", rx_deg=48.0 * k)
-            set_pose_world("Forearm.R", rx_deg=42.0 * k)
+            set_pose_world("Thigh.L", rx_deg=38.0 * k)
+            set_pose_world("Shin.L", rx_deg=-62.0 * k)
+            set_pose_world("Thigh.R", rx_deg=-14.0 * k)
+            set_pose_world("Shin.R", rx_deg=-26.0 * k)
+            set_pose_world("UpperArm.L", rx_deg=32.0 * k, ry_deg=6.0)
+            set_pose_world("UpperArm.R", rx_deg=32.0 * k, ry_deg=-6.0)
+            set_pose_world("Forearm.L", rx_deg=24.0 * k)
+            set_pose_world("Forearm.R", rx_deg=24.0 * k)
         else:
             u = (t - 0.72) / 0.28
             k = math.sin(u * math.pi)

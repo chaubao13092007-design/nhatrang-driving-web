@@ -50,7 +50,13 @@ corridors = [
 ]
 
 # Precompute landmark exclusions (avoid covering custom 3D hero landmarks, 2/4 Square, Tháp Trầm Hương)
-exclusions = [(0.0, 0.0, 48.0), (15.2, 140.0, 52.0)]  # Tháp Trầm Hương & Quảng trường 2/4
+exclusions = [
+    (0.0, 0.0, 48.0), (15.2, 140.0, 52.0),  # Tháp Trầm Hương & Quảng trường 2/4
+    (-960.58, -689.19, 36.0),                # Nhà Thờ Núi & bậc thang
+    (-192.23, -2732.70, 54.0),               # Tháp Bà Po Nagar
+    (-1779.73, -1182.34, 30.0),              # Chùa Long Sơn
+    (-571.41, -1626.56, 52.0),               # Chợ Đầm
+]
 for lm in poi_data.get("landmarks", []):
     r = max(lm.get("w", 20.0), lm.get("d", 20.0)) * 0.65 + 10.0
     exclusions.append((lm["x"], lm["z"], r))
@@ -238,7 +244,7 @@ print(f"Raw street-facing wall candidates: {len(candidates)}")
 # Sort by priority so OSM real walls & prime corridors claim spots first
 candidates.sort(key=lambda c: c[0])
 
-OPEN_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14]
+OPEN_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 ALL_SLOTS = list(range(16))
 
 occupied = {}  # spatial hash grid 2.8 m

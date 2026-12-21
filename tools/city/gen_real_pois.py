@@ -17,8 +17,8 @@ from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PYDEPS = r'C:\Users\chaub\.gemini\antigravity\brain\1963eff0-98d7-441a-88a3-d412bb5778ef\scratch\pydeps'
-if os.path.isdir(PYDEPS):
-    sys.path.insert(0, PYDEPS)
+if os.path.isdir(PYDEPS) and PYDEPS not in sys.path:
+    sys.path.append(PYDEPS)
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
@@ -63,7 +63,7 @@ LANDMARK_SPECS = [
 ]
 
 EXCLUDE_BLD_IDS = {
-    162818208, -21159862, 232453953, 776807565, 650959856,
+    162818208, -21159862, 146780347, 196896036, 232453953, 776807565, 650959856,
     232453945, 206245067, 267171701, 650959852, 650939315,
     776810945, 753496267,
     232453983, 473947870, 208414282, 207742944, 776829600,

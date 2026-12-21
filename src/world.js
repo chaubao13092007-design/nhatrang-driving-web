@@ -11,8 +11,8 @@ import {
   buildDaLatCity,
   buildHaNoiCity,
 } from './world_cities.js';
-import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220wet1';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220wet1';
+import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220m3d1';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220m3d1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
 import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220aaa1';
 import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220aaa1';
@@ -423,7 +423,7 @@ export class OpenWorldMap {
     onProgress(50, 'Đang dựng Tháp Trầm Hương...');
     const thLm = this.city.landmarks.tram_huong || { x: 0, z: 0 };
     const thX = thLm.x, thZ = thLm.z;
-    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb?v=20261220real6');
+    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb?v=20261220m3d1');
     const thRoot = thGltf.scene;
     thRoot.scale.setScalar(1.0);
     thRoot.position.set(thX, H_PLAZA, thZ);
@@ -486,8 +486,15 @@ export class OpenWorldMap {
 
     // 19 công trình biểu tượng 3D Nha Trang + 420 biển hiệu tên thật từ OSM + đời sống vỉa hè & giao thông AI
     let poiData = null;
+    let buddhaRoot = null;
     try {
-      const poiRes = await fetch('./assets/data/nt_real_pois.json?v=20261220tp9');
+      const bGltf = await this.loadGLB('./assets/models/longson_buddha.glb?v=20261220m3d1');
+      buddhaRoot = bGltf.scene;
+    } catch (e) {
+      console.warn('longson_buddha.glb load skipped:', e);
+    }
+    try {
+      const poiRes = await fetch('./assets/data/nt_real_pois.json?v=20261220m3d1');
       if (poiRes.ok) {
         poiData = await poiRes.json();
         this.realLandmarks = buildNhaTrangLandmarksAndPois({
@@ -495,6 +502,7 @@ export class OpenWorldMap {
           world: this.world,
           parent: ntGroup,
           data: poiData,
+          buddhaRoot,
         });
       }
     } catch (e) {
@@ -526,10 +534,11 @@ export class OpenWorldMap {
 
     // Giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe khách, xe máy) & người đi bộ dạo Quảng trường 2/4
     try {
-      this.trafficNT = buildNhaTrangTraffic({
+      this.trafficNT = await buildNhaTrangTraffic({
         parent: ntGroup,
         cityData: this.city.data,
         yPlaza: H_PLAZA,
+        loader: this.loader,
       });
     } catch (e) {
       console.warn('Traffic build skipped:', e);

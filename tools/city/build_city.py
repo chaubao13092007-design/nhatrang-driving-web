@@ -542,7 +542,7 @@ def main():
     tth = osm.way_poly(232454020)
     ga_nt = osm.way_poly(232457135)
     custom_lm_ids = {
-        162818208, -21159862, 232453953, 776807565, 650959856,
+        162818208, -21159862, 146780347, 196896036, 232453953, 776807565, 650959856,
         232453945, 206245067, 267171701, 650959852, 650939315,
         776810945, 753496267,
         232453983, 473947870, 208414282, 207742944, 776829600,
@@ -552,6 +552,30 @@ def main():
         _p = osm.way_poly(_cid) if _cid > 0 else osm.rel_multipolygon(-_cid)
         if _p is not None and not _p.is_empty:
             custom_lm_polys.append(_p.buffer(3.0))
+
+    # Vùng đệm không gian bảo vệ toàn bộ sân/đồi/cánh nhà cho 5 công trình di tích (chặn nhà OSM đè xuyên!)
+    def _lm_world_pt(cx_w, cz_w, yaw_r, lx, lz):
+        wx = cx_w + lx * math.cos(yaw_r) + lz * math.sin(yaw_r)
+        wz = cz_w - lx * math.sin(yaw_r) + lz * math.cos(yaw_r)
+        return (wx, -wz)  # Shapely (east, north)
+
+    hero_excl_polys = [
+        # Nhà Thờ Núi (đồi tròn r = 26.8 m + bậc thang phía trước)
+        Point(-960.58, 689.19).buffer(32.0, quad_segs=12),
+        # Tháp Bà Po Nagar (đồi & sân tháp + Mandapa)
+        Point(-192.23, 2732.70).buffer(48.0, quad_segs=12),
+        # Chùa Long Sơn (Chánh điện + đồi Kim Thân Phật Tổ tại local (0, -36))
+        Point(-1779.73, 1182.34).buffer(24.0, quad_segs=8),
+        Point(*_lm_world_pt(-1779.73, 1182.34, -1.9662, 0.0, -36.0)).buffer(28.0, quad_segs=10),
+        # Chợ Đầm (nhà tròn r = 31 m + toà nhà mới chữ U phía sau + cổng chào cam)
+        Point(-571.41, 1626.56).buffer(46.0, quad_segs=12),
+        Point(*_lm_world_pt(-571.41, 1626.56, 0.3331, 0.0, -52.0)).buffer(36.0, quad_segs=8),
+        Point(*_lm_world_pt(-571.41, 1626.56, 0.3331, 0.0, 44.0)).buffer(14.0, quad_segs=6),
+    ]
+    if ga_nt is not None and not ga_nt.is_empty:
+        hero_excl_polys.append(ga_nt.buffer(18.0))
+    custom_lm_polys.extend(hero_excl_polys)
+    hero_excl_p = prep(unary_union(hero_excl_polys))
 
     raised = clean(land_in.difference(road_ground).difference(ramp_zone))      # mọi chỗ cao 0,15 m (trừ bãi cát)
     beach_l = clean(beach.intersection(raised))
@@ -595,6 +619,8 @@ def main():
             continue  # Ga Nha Trang: dùng mô hình riêng (src/landmark_ga.js)
         if bid in custom_lm_ids:
             continue  # 12 công trình biểu tượng 3D riêng (src/landmarks_nt.js)
+        if hero_excl_p.intersects(g):
+            continue  # chặn nhà OSM xung quanh đâm xuyên sân Nhà Thờ Núi / Po Nagar / Long Sơn / Chợ Đầm / Ga
         if not g.intersects(BB):
             continue
         g = g.intersection(BB)

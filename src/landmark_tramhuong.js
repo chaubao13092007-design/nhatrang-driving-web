@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220wet1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220m3d1';
 
 // Khu vực Tháp Trầm Hương & Quảng trường 2/4 Nha Trang — Hậu kiểm định vòng 2:
 // - Tháp Trầm Hương (tram_huong.glb v6): 5 vòm kính nhọn Gothic thật khép kín trên đỉnh, sóng đá 3 tầng đặc chắc
@@ -775,34 +775,45 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   const B = makeBatcher();
 
   // Tán cây nhiệt đới xoè rộng kiểu bàng/me Tây (hoà thành mảng rừng xanh thẫm như ảnh @dinhlove79!)
+  // Thẻ lá botanical alpha-cutout đồng bộ với cây phố city_nt.js (bỏ bánh kếp icosphere!)
+  const makePlazaLeafTex = () => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const ctx = cv.getContext('2d');
+    const cols = ['#1e4d22', '#286429', '#35792e', '#458d34'];
+    for (let i = 0; i < 48; i++) {
+      const a = i * 2.39996;
+      const r = Math.sqrt((i + 0.5) / 48) * 90;
+      ctx.save(); ctx.translate(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); ctx.rotate(a + 0.5);
+      ctx.fillStyle = cols[i % 4];
+      ctx.beginPath(); ctx.ellipse(0, 0, 28, 13, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const matPlazaLeaf = trackMat(new THREE.MeshStandardMaterial({ map: makePlazaLeafTex(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.80 }));
+
   const addLushTree = (tx, tz, sc = 1.0, seed = 0, castSh = false) => {
     const th = (2.6 + hash2(seed, 1.4) * 1.15) * sc;
     B.add(matTrunk, new THREE.CylinderGeometry(0.13 * sc, 0.24 * sc, th, 7), tx, yPlaza + th * 0.5, tz, 0, seed, (hash2(seed, 2.2) - 0.5) * 0.08, 1, 1, 1, castSh);
     for (let br = 0; br < 3; br++) {
       const ba = seed * 1.3 + (br / 3) * Math.PI * 2;
-      B.add(matTrunk, new THREE.CylinderGeometry(0.06 * sc, 0.11 * sc, 1.8 * sc, 5), tx + Math.cos(ba) * 0.52 * sc, yPlaza + th * 0.85, tz + Math.sin(ba) * 0.52 * sc, Math.sin(ba) * 0.52, ba, -Math.cos(ba) * 0.52, 1, 1, 1, false);
+      const bg = new THREE.CylinderGeometry(0.055 * sc, 0.11 * sc, 1.55 * sc, 5);
+      bg.translate(0, 0.775 * sc, 0);
+      B.add(matTrunk, bg, tx, yPlaza + th * 0.78, tz, Math.sin(ba) * 0.46, ba, -Math.cos(ba) * 0.46, 1, 1, 1, false);
     }
-    const baseLobes = [
-      [0.0,   0.85,  0.0,  2.45, 0.98, 2.32, matLeafDark],
-      [-1.58, 0.58,  0.75, 1.82, 0.78, 1.72, matLeafDark],
-      [ 1.54, 0.72, -0.68, 1.76, 0.82, 1.68, matLeafMid],
-      [ 0.65, 1.28,  0.85, 1.62, 0.76, 1.54, matLeafBright],
-      [-0.78, 1.22, -0.92, 1.55, 0.72, 1.48, matLeafMid],
-      [ 1.28, 1.02,  1.08, 1.38, 0.68, 1.34, matLeafBright],
-      [-1.32, 0.96, -1.16, 1.36, 0.66, 1.30, matLeafDark],
-      [ 0.14, 1.52, -0.18, 1.38, 0.68, 1.32, matLeafBright],
-      [-0.45, 0.48,  1.52, 1.52, 0.66, 1.44, matLeafMid],
-      [ 0.50, 0.55, -1.56, 1.46, 0.64, 1.40, matLeafDark],
-      [ 1.00, 0.42,  1.35, 1.24, 0.58, 1.20, matLeafDark],
-      [-1.12, 1.38,  0.48, 1.20, 0.60, 1.16, matLeafBright],
-    ];
-    for (let k = 0; k < baseLobes.length; k++) {
-      const [ox, oy, oz, sx, sy, sz, m] = baseLobes[k];
-      const ang = seed * 1.17;
-      const rx = ox * Math.cos(ang) - oz * Math.sin(ang);
-      const rz = ox * Math.sin(ang) + oz * Math.cos(ang);
-      const j = 0.86 + hash2(seed + k, 3.7) * 0.28;
-      B.add(m, new THREE.IcosahedronGeometry(1.0, 1), tx + rx * sc, yPlaza + th + oy * sc * 0.68, tz + rz * sc, hash2(k, seed) * 0.45, k + seed, 0, sx * sc * j, sy * sc * (0.85 + hash2(seed, k) * 0.28), sz * sc * j, castSh && k < 3);
+    for (let k = 0; k < 20; k++) {
+      const phi = k * 2.39996 + seed;
+      const t = (k + 0.5) / 20;
+      const ringR = Math.pow(t, 0.54) * 2.65 * sc;
+      const cx = tx + Math.cos(phi) * ringR;
+      const cz = tz + Math.sin(phi) * ringR;
+      const cy = yPlaza + th + (0.28 + (1.0 - t * 0.58) * 1.55 + Math.sin(k * 2.7 + seed) * 0.18) * sc;
+      const sz = (2.15 + (k % 4) * 0.28) * sc;
+      B.add(matPlazaLeaf, new THREE.PlaneGeometry(sz, sz * 0.86), cx, cy, cz, (k % 2 ? 0.52 : -0.44), phi + (k % 3) * 0.4, (hash2(seed, k) - 0.5) * 0.4, 1, 1, 1, false);
     }
   };
 

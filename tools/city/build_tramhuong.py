@@ -429,12 +429,13 @@ def build_petals_and_trim(col, mat_petal, mat_gold):
                 z_top = 18.58 - 0.35 * (1.0 - abs(s))
                 z_here = z_bot + (z_top - z_bot) * v
                 # Match outer petal inner edge gap dynamically so corners tuck 100% INSIDE the petals!
-                half_span = math.radians(21.5 + 14.5 * smoothstep(12.2, 18.4, z_here))
+                half_span = math.radians(30.5 + 8.0 * smoothstep(12.2, 18.4, z_here))
                 a = bay_ang + s * half_span
                 r_wall = core_glass_radius(min(17.8, z_here))
                 r_bud_join = 3.22 + 0.56 * (1.0 - v)
-                r_out = r_wall + 0.62 - (r_wall - r_bud_join) * (v ** 1.55) * 0.58
-                r_out = max(3.18, r_out)
+                tuck = (abs(s) ** 2.2) * 0.52
+                r_out = r_wall + 0.56 - (r_wall - r_bud_join) * (v ** 1.55) * 0.58 - tuck
+                r_out = max(3.16, r_out)
                 r_in = r_out - (0.48 + 0.14 * (1.0 - v))
                 ro.append(polar_bl(r_out, a, z_here))
                 ri.append(polar_bl(r_in, a, z_here))

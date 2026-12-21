@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220wet1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220m3d1';
 
 // Đời sống đường phố Nha Trang (tối ưu 60 FPS — đối chiếu ảnh thực tế 2023–2025 baokhanhhoa.vn, dashcam Trần Phú & nội đô):
 // 1. Xe máy đỗ vỉa hè, bàn ghế nhựa cà phê, mái hiên bạt kẻ sọc đặc trưng Việt Nam.
@@ -262,11 +262,14 @@ function makeMotoGeos() {
 
   const bar = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 6);
   bar.rotateZ(Math.PI * 0.5); bar.translate(0, 1.00, 0.46);
-  const mirL = new THREE.BoxGeometry(0.09, 0.06, 0.03); mirL.translate(-0.30, 1.18, 0.46);
-  const mirR = new THREE.BoxGeometry(0.09, 0.06, 0.03); mirR.translate(0.30, 1.18, 0.46);
+  // Gọng gương nối liền từ tay lái tới mặt gương (hết lỗi gương bay lơ lửng!)
+  const stL = new THREE.CylinderGeometry(0.011, 0.011, 0.20, 5); stL.translate(-0.27, 1.09, 0.46);
+  const stR = new THREE.CylinderGeometry(0.011, 0.011, 0.20, 5); stR.translate(0.27, 1.09, 0.46);
+  const mirL = new THREE.BoxGeometry(0.10, 0.065, 0.03); mirL.translate(-0.30, 1.20, 0.46);
+  const mirR = new THREE.BoxGeometry(0.10, 0.065, 0.03); mirR.translate(0.30, 1.20, 0.46);
   const fork = new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6);
   fork.rotateX(-0.22); fork.translate(0, 0.62, 0.54);
-  const metalGeo = mergeGeometries([toNI(bar), toNI(mirL), toNI(mirR), toNI(fork)], false);
+  const metalGeo = mergeGeometries([toNI(bar), toNI(stL), toNI(stR), toNI(mirL), toNI(mirR), toNI(fork)], false);
 
   return { bodyGeo, darkGeo, metalGeo };
 }
@@ -793,13 +796,15 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
   }
 
   if (medianBanners.length) {
-    // 2 mặt đọc xuôi trái→phải từ cả 2 chiều lái xe + gắn trên tay đỡ ngang lệch nhẹ để cột đèn không che chữ!
+    // 2 mặt đọc xuôi trái→phải, dịch ra ngoài cột đèn (x = 0.74) kèm 2 tay đỡ ngang để cột KHÔNG che chữ!
     const bFront = new THREE.PlaneGeometry(0.95, 2.0);
-    bFront.translate(0.56, 2.95, 0.04);
+    bFront.translate(0.74, 2.95, 0.04);
     const bBack = new THREE.PlaneGeometry(0.95, 2.0);
     bBack.rotateY(Math.PI);
-    bBack.translate(0.56, 2.95, -0.04);
-    const banGeo = mergeGeometries([toNI(bFront), toNI(bBack)], false);
+    bBack.translate(0.74, 2.95, -0.04);
+    const rodTop = new THREE.BoxGeometry(1.18, 0.04, 0.04); rodTop.translate(0.62, 3.97, 0);
+    const rodBot = new THREE.BoxGeometry(1.18, 0.04, 0.04); rodBot.translate(0.62, 1.93, 0);
+    const banGeo = mergeGeometries([toNI(bFront), toNI(bBack), toNI(rodTop), toNI(rodBot)], false);
     const mBan = new THREE.InstancedMesh(banGeo, civicBannerMat, medianBanners.length);
     for (let i = 0; i < medianBanners.length; i++) {
       const mb = medianBanners[i];
