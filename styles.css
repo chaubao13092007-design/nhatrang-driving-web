@@ -748,8 +748,70 @@ body.on-foot #walk-hud {
   cursor: pointer;
 }
 
+/* Mission / Gameplay HUD Pill */
+#mission-hud {
+  position: fixed;
+  top: 62px;
+  left: 14px;
+  z-index: 21;
+  min-width: 248px;
+  max-width: 310px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(8, 13, 24, 0.86);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(34, 211, 238, 0.42);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  color: #f8fafc;
+}
+#mission-hud.hidden { display: none; }
+.mission-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+#mission-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  color: #facc15;
+}
+#btn-mission-stop {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.35);
+  color: #fca5a5;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#mission-objective {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-bottom: 2px;
+}
+#mission-stats {
+  font-size: 11px;
+  font-weight: 600;
+  color: #38bdf8;
+}
+.career-pill {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 8px;
+  padding: 5px 8px;
+  text-align: center;
+}
+
 /* Cinema / Photo Mode hides ALL HUD chrome cleanly */
 body.cinema-mode #top-hud,
+body.cinema-mode #mission-hud,
 body.cinema-mode #bottom-cluster,
 body.cinema-mode #minimap-wrap,
 body.cinema-mode #quick-drawer,

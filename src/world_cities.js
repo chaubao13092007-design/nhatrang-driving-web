@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createWaterShaderMaterial } from './textures.js?v=20261221aaa2';
+import { createWaterShaderMaterial } from './textures.js?v=20261221aaa3';
 
 // Shared Canvas Sign Texture generator (crisp high-DPI Vietnamese highway & landmark signs)
 export function makeSignTexture(lines, opts = {}) {

@@ -11,15 +11,15 @@ import {
   buildDaLatCity,
   buildHaNoiCity,
 } from './world_cities.js';
-import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261221aaa2';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa2';
+import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261221aaa3';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261221aaa2';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261221aaa2';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261221aaa2';
-import { buildNhaTrangHeroFacades } from './facades_nt.js?v=20261221aaa2';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261221aaa2';
-import { SkyLayers } from './sky_clouds.js?v=20261221aaa2';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261221aaa3';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261221aaa3';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261221aaa3';
+import { buildNhaTrangHeroFacades } from './facades_nt.js?v=20261221aaa3';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261221aaa3';
+import { SkyLayers } from './sky_clouds.js?v=20261221aaa3';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
@@ -35,8 +35,8 @@ const H_PLAZA = 0.15; // mặt quảng trường/vỉa hè của khuôn phố OS
 const VISTA_SCALE = STUD * 3.5 * 2.28;
 
 // [SỬA chân thật] Nửa cạnh vùng đổ bóng mặt trời (m) và độ lệch tâm vùng bóng về phía trước camera (m)
-const SHADOW_HALF = 42;
-const SHADOW_AHEAD = 16;
+const SHADOW_HALF = 68;
+const SHADOW_AHEAD = 26;
 
 // [SỬA chân thật] Bầu trời Preetham (Sky.js) cho ra độ sáng rất lớn (mẫu của three dùng phơi sáng 0,5). Thêm hệ số
 // uSkyGain để hạ độ sáng trời nhìn thấy VÀ trời dùng để nướng phản chiếu, giữ hai thứ khớp nhau.
@@ -58,8 +58,8 @@ const TIME_PRESETS = {
     skyGain: 0.21, hemi: 0.30, fill: 0.03, exposure: 0.96, fog: 0.00018, groundRad: [0.30, 0.29, 0.26] },
   sunset: { elev: 7, azim: 265, sun: 3.0, sunCol: 0xffa05e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xd8a88c,
     skyGain: 0.30, hemi: 0.40, fill: 0.04, exposure: 1.32, fog: 0.00026, groundRad: [0.10, 0.075, 0.055] },
-  night: { elev: -12, azim: 260, sun: 0.22, sunCol: 0x7da7e0, ambSky: 0x182538, ambGround: 0x141820, fogCol: 0x071022,
-    skyGain: 0.0, hemi: 0.26, fill: 0.04, exposure: 1.06, fog: 0.00062, groundRad: [0.004, 0.005, 0.008],
+  night: { elev: -12, azim: 260, sun: 0.30, sunCol: 0x7da7e0, ambSky: 0x182538, ambGround: 0x141820, fogCol: 0x071022,
+    skyGain: 0.0, hemi: 0.34, fill: 0.06, exposure: 1.08, fog: 0.00058, groundRad: [0.025, 0.032, 0.048],
     moonElev: 40, moonAzim: 215 },
 };
 
@@ -249,12 +249,40 @@ export class OpenWorldMap {
       envGround.rotation.x = -Math.PI / 2;
       envGround.position.y = -0.6;
       envScene.add(envGround);
+      const tempDisposables = [];
+      if (isNight) {
+        // Vòm trời đêm xanh navy + 10 tấm đèn đường/khách sạn biển để sơn bóng clearcoat & kính Vios ban đêm có chiều sâu phản chiếu!
+        const nDomeGeo = new THREE.SphereGeometry(90, 24, 16);
+        const nDomeMat = new THREE.ShaderMaterial({
+          side: THREE.BackSide,
+          vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: 'varying vec3 vP; void main(){ float h = clamp(vP.y, 0.0, 1.0); vec3 c = mix(vec3(0.08, 0.13, 0.24), vec3(0.025, 0.045, 0.095), pow(h, 0.65)); gl_FragColor = vec4(c, 1.0); }',
+        });
+        envScene.add(new THREE.Mesh(nDomeGeo, nDomeMat));
+        tempDisposables.push(nDomeGeo, nDomeMat);
+        const panelGeo = new THREE.PlaneGeometry(10, 6);
+        tempDisposables.push(panelGeo);
+        for (let i = 0; i < 10; i++) {
+          const ang = (i / 10) * Math.PI * 2;
+          const isWarm = i % 2 === 0;
+          const pm = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(isWarm ? 0xffc97a : 0x7dd3fc).multiplyScalar(isWarm ? 1.6 : 1.2),
+            side: THREE.DoubleSide,
+          });
+          tempDisposables.push(pm);
+          const pMesh = new THREE.Mesh(panelGeo, pm);
+          pMesh.position.set(Math.cos(ang) * 44, 6 + (i % 3) * 6, Math.sin(ang) * 44);
+          pMesh.lookAt(0, 2, 0);
+          envScene.add(pMesh);
+        }
+      }
       if (this.envRT) this.envRT.dispose();
       this.envRT = this.pmrem.fromScene(envScene, 0.04);
       envSky.geometry.dispose(); // bầu trời tạm chỉ để nướng phản chiếu: dùng xong phải bỏ, không thì mỗi lần đổi giờ rò 1 geometry
       envSky.material.dispose();
       envGround.geometry.dispose();
       envGround.material.dispose();
+      for (const td of tempDisposables) td.dispose();
       this.scene.environment = this.envRT.texture;
     }
 
@@ -537,10 +565,13 @@ export class OpenWorldMap {
     // Giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe khách, xe máy) & người đi bộ dạo Quảng trường 2/4
     try {
       this.trafficNT = await buildNhaTrangTraffic({
+        RAPIER: this.RAPIER,
+        world: this.world,
         parent: ntGroup,
         cityData: this.city.data,
         yPlaza: H_PLAZA,
         loader: this.loader,
+        getSignalPhase: this.city?.getSignalPhase ? (t) => this.city.getSignalPhase(t) : null,
       });
     } catch (e) {
       console.warn('Traffic build skipped:', e);
@@ -877,6 +908,9 @@ export class OpenWorldMap {
       this.skyLayers.stars.position.set(camera.position.x, 0, camera.position.z);
       if (this.skyLayers.nightDome) this.skyLayers.nightDome.position.set(camera.position.x, 0, camera.position.z);
     }
+    if (this.sky && camera) {
+      this.sky.position.set(camera.position.x, 0, camera.position.z);
+    }
 
     // Tự mở rộng vùng bóng đổ khi góc nhìn bay cao (flycam) để toàn bộ tháp, cây, quảng trường vẫn có bóng nắng rõ nét!
     const camH = camera ? Math.max(0, camera.position.y - carPos.y) : 0;
@@ -908,6 +942,7 @@ export class OpenWorldMap {
     const inNhaTrang = carPos.x > NT_WEST_LIMIT;
     if (this.city) this.city.update(inNhaTrang && camera ? camera.position : null, carPos);
     if (inNhaTrang && !paused) {
+      if (this.city?.updateSignals) this.city.updateSignals(timeSec);
       if (this.tramHuongSquare) this.tramHuongSquare.update(timeSec);
       if (this.trafficNT) this.trafficNT.update(timeSec, carPos);
     }

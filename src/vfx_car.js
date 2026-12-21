@@ -43,22 +43,64 @@ export class VehicleVFX {
     this.scene = scene;
     this.car = car;
 
-    // 1) Pool hạt khói lốp + bụi nước đường ướt
+    // 1) Pool hạt khói lốp + bụi nước đường ướt + bụi cát (Custom Shader Billboard nở to, xoay nhẹ & tan mềm!)
     this._sPos = new Float32Array(SMOKE_MAX * 3);
     this._sCol = new Float32Array(SMOKE_MAX * 3);
     this._sVel = new Float32Array(SMOKE_MAX * 3);
+    this._sSize = new Float32Array(SMOKE_MAX);
+    this._sAlpha = new Float32Array(SMOKE_MAX);
+    this._sRot = new Float32Array(SMOKE_MAX);
+    this._sKind = new Uint8Array(SMOKE_MAX); // 0=smoke, 1=spray, 2=sand
     this._sLife = new Float32Array(SMOKE_MAX); // 0 = dead, 0..1 remaining
     this._sMaxLife = new Float32Array(SMOKE_MAX);
     this._sCursor = 0;
+    for (let i = 0; i < SMOKE_MAX; i++) this._sPos[i * 3 + 1] = -9999;
 
     const sGeo = new THREE.BufferGeometry();
     sGeo.setAttribute('position', new THREE.BufferAttribute(this._sPos, 3));
     sGeo.setAttribute('color', new THREE.BufferAttribute(this._sCol, 3));
-    this.smokeMat = new THREE.PointsMaterial({
-      map: makeSmokeTex(),
-      size: 1.85,
+    sGeo.setAttribute('aSize', new THREE.BufferAttribute(this._sSize, 1));
+    sGeo.setAttribute('aAlpha', new THREE.BufferAttribute(this._sAlpha, 1));
+    sGeo.setAttribute('aRot', new THREE.BufferAttribute(this._sRot, 1));
+    this.smokeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: makeSmokeTex() },
+        uScale: { value: typeof window !== 'undefined' ? window.innerHeight * 0.65 : 460 },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aSize;
+        attribute float aAlpha;
+        attribute float aRot;
+        varying vec3 vCol;
+        varying float vAlpha;
+        varying float vRot;
+        uniform float uScale;
+        void main() {
+          vCol = color;
+          vAlpha = aAlpha;
+          vRot = aRot;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = clamp(aSize * (uScale / max(0.5, -mv.z)), 0.0, 220.0);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        varying vec3 vCol;
+        varying float vAlpha;
+        varying float vRot;
+        void main() {
+          if (vAlpha <= 0.004) discard;
+          vec2 uv = gl_PointCoord - 0.5;
+          float c = cos(vRot), s = sin(vRot);
+          uv = vec2(uv.x * c - uv.y * s, uv.x * s + uv.y * c) + 0.5;
+          vec4 tex = texture2D(uMap, uv);
+          float a = tex.a * vAlpha;
+          if (a <= 0.004) discard;
+          gl_FragColor = vec4(vCol * tex.rgb, a);
+        }
+      `,
       transparent: true,
-      opacity: 0.48,
       depthWrite: false,
       vertexColors: true,
     });
@@ -75,7 +117,7 @@ export class VehicleVFX {
     this._skidMat = new THREE.MeshBasicMaterial({
       color: 0x0a0d12,
       transparent: true,
-      opacity: 0.50,
+      opacity: 0.38,
       depthWrite: false,
       side: THREE.DoubleSide,
       polygonOffset: true,
@@ -121,7 +163,7 @@ export class VehicleVFX {
     this._emitAccum = 0;
   }
 
-  emitPuff(x, y, z, vx, vy, vz, isSpray = false, life = 0.95) {
+  emitPuff(x, y, z, vx, vy, vz, isSpray = false, life = 0.95, isSand = false) {
     const i = this._sCursor;
     this._sCursor = (this._sCursor + 1) % SMOKE_MAX;
     this._sPos[i * 3 + 0] = x + (Math.random() - 0.5) * 0.24;
@@ -130,16 +172,31 @@ export class VehicleVFX {
     this._sVel[i * 3 + 0] = vx + (Math.random() - 0.5) * 0.9;
     this._sVel[i * 3 + 1] = vy + 0.55 + Math.random() * 0.65;
     this._sVel[i * 3 + 2] = vz + (Math.random() - 0.5) * 0.9;
-    // Khói lốp ấm nhẹ vs bụi nước đường ướt xanh trắng mát
-    this._sCol[i * 3 + 0] = isSpray ? 0.78 : 0.92;
-    this._sCol[i * 3 + 1] = isSpray ? 0.88 : 0.91;
-    this._sCol[i * 3 + 2] = isSpray ? 0.98 : 0.89;
+    if (isSand) {
+      this._sCol[i * 3 + 0] = 0.84;
+      this._sCol[i * 3 + 1] = 0.74;
+      this._sCol[i * 3 + 2] = 0.56;
+      this._sKind[i] = 2;
+    } else if (isSpray) {
+      this._sCol[i * 3 + 0] = 0.78;
+      this._sCol[i * 3 + 1] = 0.88;
+      this._sCol[i * 3 + 2] = 0.98;
+      this._sKind[i] = 1;
+    } else {
+      this._sCol[i * 3 + 0] = 0.93;
+      this._sCol[i * 3 + 1] = 0.92;
+      this._sCol[i * 3 + 2] = 0.90;
+      this._sKind[i] = 0;
+    }
+    this._sRot[i] = Math.random() * Math.PI * 2;
+    this._sSize[i] = isSpray ? 0.45 : 0.55;
+    this._sAlpha[i] = 0.08;
     this._sLife[i] = life;
     this._sMaxLife[i] = life;
   }
 
   stampSkid(ax, ay, az, bx, by, bz, rightX, rightZ) {
-    const hw = 0.125;
+    const hw = 0.105;
     const base = this._skidCursor * 18;
     this._skidCursor = (this._skidCursor + 1) % SKID_MAX;
     const p = this._skidPos;
@@ -157,7 +214,7 @@ export class VehicleVFX {
     this._skidGeo.attributes.position.needsUpdate = true;
   }
 
-  update(dt, wetness = 0.4, isNight = false, rain = 0.0, paused = false) {
+  update(dt, wetness = 0.4, isNight = false, rain = 0.0, paused = false, surface = 'asphalt') {
     const car = this.car;
     if (!car) return;
 
@@ -196,13 +253,16 @@ export class VehicleVFX {
       const cz = this._tmpW.z - this._tmpUp.z * R;
       const slip = w.slip || 0;
       const isSmoking = slip > 0.52 || (car.parkingBrake && speed > 4.2 && !w.front) || (this.forceSmoke && !w.front);
-      const isSpraying = wetness > 0.52 && speed > 10.5 && !w.front;
+      const isSpraying = surface !== 'sand' && wetness > 0.52 && speed > 10.5 && !w.front;
+      const isSandKick = surface === 'sand' && speed > 3.5;
 
-      if (canEmit && isSmoking) {
-        this.emitPuff(cx, cy, cz, 0, 0.2, 0, false, 1.05);
-        this.emitPuff(cx, cy + 0.08, cz, 0, 0.35, 0, false, 0.85);
+      if (canEmit && isSandKick) {
+        this.emitPuff(cx, cy + 0.06, cz, 0, 0.28, 0, false, 0.78, true);
+      } else if (canEmit && isSmoking) {
+        this.emitPuff(cx, cy, cz, 0, 0.2, 0, false, 1.05, false);
+        this.emitPuff(cx, cy + 0.08, cz, 0, 0.35, 0, false, 0.85, false);
       } else if (canEmit && isSpraying) {
-        this.emitPuff(cx, cy + 0.05, cz, 0, 0.12, 0, true, 0.45);
+        this.emitPuff(cx, cy + 0.05, cz, 0, 0.12, 0, true, 0.45, false);
       }
 
       if (isSmoking) {
@@ -221,16 +281,28 @@ export class VehicleVFX {
       }
     }
 
-    // 3) Integrate pool hạt khói/nước
+    // 3) Integrate pool hạt khói/nước/cát (nở to, xoay nhẹ & mờ dần mềm mại)
+    if (this.smokeMat.uniforms?.uScale && typeof window !== 'undefined') {
+      this.smokeMat.uniforms.uScale.value = window.innerHeight * 0.65;
+    }
     let dirty = false;
     for (let i = 0; i < SMOKE_MAX; i++) {
       if (this._sLife[i] <= 0) continue;
       this._sLife[i] -= dt;
       if (this._sLife[i] <= 0) {
         this._sPos[i * 3 + 1] = -9999; // ẩn hạt hết hạn
+        this._sAlpha[i] = 0;
         dirty = true;
         continue;
       }
+      const maxL = Math.max(0.01, this._sMaxLife[i]);
+      const age = Math.min(1, Math.max(0, 1 - this._sLife[i] / maxL));
+      const isSpray = this._sKind[i] === 1;
+      const fadeIn = age < 0.12 ? (age / 0.12) : 1.0;
+      const fadeOut = Math.pow(1 - age, 1.4);
+      this._sSize[i] = isSpray ? (0.45 + age * 1.35) : (0.55 + age * 2.65);
+      this._sAlpha[i] = (isSpray ? 0.36 : (this._sKind[i] === 2 ? 0.48 : 0.56)) * fadeIn * fadeOut;
+      this._sRot[i] += dt * (i % 2 === 0 ? 0.65 : -0.65);
       this._sPos[i * 3 + 0] += this._sVel[i * 3 + 0] * dt;
       this._sPos[i * 3 + 1] += this._sVel[i * 3 + 1] * dt;
       this._sPos[i * 3 + 2] += this._sVel[i * 3 + 2] * dt;
@@ -240,8 +312,12 @@ export class VehicleVFX {
       dirty = true;
     }
     if (dirty) {
-      this.smokePoints.geometry.attributes.position.needsUpdate = true;
-      this.smokePoints.geometry.attributes.color.needsUpdate = true;
+      const attrs = this.smokePoints.geometry.attributes;
+      attrs.position.needsUpdate = true;
+      attrs.color.needsUpdate = true;
+      attrs.aSize.needsUpdate = true;
+      attrs.aAlpha.needsUpdate = true;
+      attrs.aRot.needsUpdate = true;
     }
   }
 }

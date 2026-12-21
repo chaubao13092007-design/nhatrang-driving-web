@@ -123,8 +123,8 @@ export class VehicleHUD {
     // FPS counter
     this.fpsFrames++;
     const now = performance.now();
-    if (now - this.fpsLast >= 500) {
-      this.currentFps = Math.round((this.fpsFrames * 1000) / (now - this.fpsLast));
+    if (now - this.fpsLast >= 500 && this.fpsFrames >= 2) {
+      this.currentFps = Math.max(1, Math.round((this.fpsFrames * 1000) / (now - this.fpsLast)));
       this.fpsFrames = 0;
       this.fpsLast = now;
     }

@@ -17,8 +17,41 @@ export const WEATHER_PRESETS = {
 const RAIN_COUNT = 2200;
 const RAIN_SPAN_XZ = 56;
 const RAIN_SPAN_Y = 28;
-const DUST_COUNT = 340;
+const SPLASH_COUNT = 120;
+const DUST_COUNT = 90;
 const GULL_COUNT = 14;
+
+function makeRainStreakTex() {
+  const cv = document.createElement('canvas');
+  cv.width = 16; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  g.addColorStop(0.35, 'rgba(230, 242, 255, 0.65)');
+  g.addColorStop(0.65, 'rgba(230, 242, 255, 0.90)');
+  g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(5, 0, 6, 64);
+  const t = new THREE.CanvasTexture(cv);
+  return t;
+}
+
+function makeSplashRingTex() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.strokeStyle = 'rgba(218, 236, 252, 0.72)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(32, 32, 22, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(218, 236, 252, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(32, 32, 12, 0, Math.PI * 2);
+  ctx.stroke();
+  return new THREE.CanvasTexture(cv);
+}
 
 export class WeatherSystem {
   constructor(scene, opts = {}) {
@@ -34,15 +67,16 @@ export class WeatherSystem {
     this._stormTimer = 6.0;
     this._time = 0;
 
-    // 1) Mưa 3D GPU Instanced (1 lệnh vẽ, tự động quấn quanh camera)
-    const rGeo = new THREE.PlaneGeometry(0.022, 1.35);
+    // 1) Mưa 3D GPU Instanced (mềm mại tự nhiên, hết vệt cyan sáng chói!)
+    const rGeo = new THREE.PlaneGeometry(0.015, 1.15);
     this.rainMat = new THREE.MeshBasicMaterial({
-      color: 0xd9eeff,
+      map: makeRainStreakTex(),
+      color: 0xdce8f4,
       transparent: true,
       opacity: 0.0,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
     });
     this.rainMesh = new THREE.InstancedMesh(rGeo, this.rainMat, RAIN_COUNT);
     this.rainMesh.frustumCulled = false;
@@ -58,6 +92,30 @@ export class WeatherSystem {
       this._rainOffsets[i * 4 + 2] = (Math.random() - 0.5) * RAIN_SPAN_XZ;
       this._rainOffsets[i * 4 + 3] = 0.85 + Math.random() * 0.45;
     }
+
+    // 1b) 120 vòng nước mưa bắn trên mặt đường quanh xe
+    const spGeo = new THREE.PlaneGeometry(0.28, 0.28);
+    spGeo.rotateX(-Math.PI * 0.5);
+    this.splashMat = new THREE.MeshBasicMaterial({
+      map: makeSplashRingTex(),
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    this.splashMesh = new THREE.InstancedMesh(spGeo, this.splashMat, SPLASH_COUNT);
+    this.splashMesh.frustumCulled = false;
+    this.splashMesh.visible = false;
+    this.splashMesh.userData.ignoreGTAO = true;
+    this.splashMesh.renderOrder = 6;
+    scene.add(this.splashMesh);
+    this._splashes = Array.from({ length: SPLASH_COUNT }, () => ({
+      ox: (Math.random() - 0.5) * 34,
+      oz: (Math.random() - 0.5) * 34,
+      ph: Math.random(),
+      spd: 1.4 + Math.random() * 1.4,
+    }));
 
     // 2) Hạt bụi nắng / hơi biển mịn ven bờ (bình minh & hoàng hôn)
     const dPos = new Float32Array(DUST_COUNT * 3);
@@ -79,9 +137,9 @@ export class WeatherSystem {
     this.dustMat = new THREE.PointsMaterial({
       map: new THREE.CanvasTexture(dCv),
       color: 0xffe8c2,
-      size: 0.24,
+      size: 0.11,
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.11,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
@@ -91,15 +149,20 @@ export class WeatherSystem {
     scene.add(this.dustPoints);
     this._dustBase = dPos;
 
-    // 3) 14 chim hải âu lượn trên vịnh biển Nha Trang cạnh Tháp Trầm Hương (1 lệnh vẽ!)
+    // 3) 14 chim hải âu lượn trên vịnh biển Nha Trang (cánh lớn hơn & đầu cánh xám để dễ nhận ra!)
     const gPos = new Float32Array([
-      0, 0, -0.22,  -0.78, 0.14, 0.12,   0, 0, 0.20,
-      0, 0, -0.22,   0, 0, 0.20,         0.78, 0.14, 0.12,
+      0, 0, -0.33,  -1.17, 0.21, 0.18,   0, 0, 0.30,
+      0, 0, -0.33,   0, 0, 0.30,         1.17, 0.21, 0.18,
+    ]);
+    const gCol = new Float32Array([
+      0.98, 0.99, 1.0,  0.34, 0.40, 0.48,  0.96, 0.98, 1.0,
+      0.98, 0.99, 1.0,  0.96, 0.98, 1.0,   0.34, 0.40, 0.48,
     ]);
     const gGeo = new THREE.BufferGeometry();
     gGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3));
+    gGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
     gGeo.computeVertexNormals();
-    this.gullMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+    this.gullMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.gullMesh = new THREE.InstancedMesh(gGeo, this.gullMat, GULL_COUNT);
     this.gullMesh.frustumCulled = false;
     this.gullMesh.userData.ignoreGTAO = true;
@@ -159,8 +222,8 @@ export class WeatherSystem {
     this.rainMesh.visible = activeRain;
     if (activeRain) {
       const isNight = timeMode === 'night';
-      this.rainMat.color.setHex(isNight ? 0x99ccff : 0xe4f3ff);
-      this.rainMat.opacity = Math.min(0.42, this.rainIntensity * (isNight ? 0.38 : 0.30));
+      this.rainMat.color.setHex(isNight ? 0xaecbe4 : 0xdce8f4);
+      this.rainMat.opacity = Math.min(0.22, this.rainIntensity * (isNight ? 0.18 : 0.22));
       const drawN = Math.max(1, Math.floor(RAIN_COUNT * this.rainIntensity));
       this.rainMesh.count = drawN;
       const vx = carVel ? carVel.x : 0;
@@ -187,12 +250,32 @@ export class WeatherSystem {
       this.rainMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // 2) Bụi nắng / sương biển lơ lửng (đẹp nhất bình minh & hoàng hôn nắng)
+    // 1b) Vòng nước mưa bắn trên mặt đường
+    const showSplash = this.rainIntensity > 0.15;
+    this.splashMesh.visible = showSplash;
+    if (showSplash) {
+      this.splashMat.opacity = Math.min(0.32, (this.rainIntensity - 0.12) * 0.34);
+      const spN = Math.max(1, Math.floor(SPLASH_COUNT * this.rainIntensity));
+      this.splashMesh.count = spN;
+      for (let i = 0; i < spN; i++) {
+        const sp = this._splashes[i];
+        if (!paused) sp.ph = (sp.ph + dt * sp.spd) % 1.0;
+        const sc = 0.25 + sp.ph * 1.45;
+        this._dummy.position.set(camPos.x + sp.ox, 0.03, camPos.z + sp.oz);
+        this._dummy.rotation.set(0, 0, 0);
+        this._dummy.scale.set(sc, 1, sc);
+        this._dummy.updateMatrix();
+        this.splashMesh.setMatrixAt(i, this._dummy.matrix);
+      }
+      this.splashMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // 2) Bụi nắng / sương biển lơ lửng (mảnh nhẹ tự nhiên, hết lỗi đốm tuyết trắng!)
     const wantDust = (timeMode === 'dawn' || timeMode === 'sunset') && this.rainIntensity < 0.2;
     this.dustPoints.visible = wantDust;
     if (wantDust) {
       this.dustMat.color.setHex(timeMode === 'sunset' ? 0xffcb8e : 0xffeacc);
-      this.dustMat.opacity = 0.28 * (1.0 - this.rainIntensity);
+      this.dustMat.opacity = 0.11 * (1.0 - this.rainIntensity);
       this.dustPoints.position.set(
         camPos.x + Math.sin(this._time * 0.25) * 1.8,
         camPos.y - 2.5 + Math.cos(this._time * 0.18) * 0.8,

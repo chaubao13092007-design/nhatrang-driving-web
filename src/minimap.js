@@ -10,6 +10,9 @@ export class GPSMinimap {
     this.zoomWide = false;
     this._lastDraw = 0;
     this._landmarks = [];
+    this._route = null;
+    this._dest = null;
+    this.hasRoute = false;
     // Khung tọa độ bản đồ Nha Trang (mét quanh Tháp Trầm Hương)
     this.bounds = { x0: -2500, x1: 1100, z0: -3050, z1: 1950 };
     this.offSize = 1024;
@@ -100,6 +103,12 @@ export class GPSMinimap {
     this.ready = true;
   }
 
+  setRoute(waypoints = null, dest = null) {
+    this._route = Array.isArray(waypoints) && waypoints.length ? waypoints : null;
+    this._dest = dest || null;
+    this.hasRoute = !!(this._route && this._dest);
+  }
+
   update(pos, yawRad, speedKmh = 0, nowMs = performance.now()) {
     if (!this.ready || !this.ctx || !pos) return;
     if (nowMs - this._lastDraw < 33) return; // 30 Hz mượt & nhẹ CPU
@@ -131,6 +140,37 @@ export class GPSMinimap {
     const uy = (pos.z - b.z0) * pyPerM;
     ctx.drawImage(this.off, -ux, -uy);
 
+    // Tuyến dẫn đường GPS phát sáng màu cyan + vòng đích vàng
+    if (this._route && this._route.length) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      for (let i = 0; i < this._route.length; i++) {
+        const pt = this._route[i];
+        ctx.lineTo((pt[0] - b.x0) * pxPerM - ux, (pt[1] - b.z0) * pyPerM - uy);
+      }
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.45)';
+      ctx.lineWidth = 7.0 / scale;
+      ctx.stroke();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 3.4 / scale;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (this._dest) {
+      const dx = (this._dest.x - b.x0) * pxPerM - ux;
+      const dy = (this._dest.z - b.z0) * pyPerM - uy;
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(dx, dy, 6.2 / scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.6 / scale;
+      ctx.stroke();
+    }
+
     // Vẽ chấm di tích nổi bật (không xoay chữ!)
     for (const lm of this._landmarks) {
       const lx = (lm.x - b.x0) * pxPerM - ux;
@@ -157,6 +197,30 @@ export class GPSMinimap {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('N', northX, northY + 0.5);
+
+    // Mũi tên chỉ hướng tới điểm đích khi nằm ngoài radar
+    if (this._dest) {
+      const dWx = (this._dest.x - pos.x) * pxPerM;
+      const dWy = (this._dest.z - pos.z) * pyPerM;
+      const screenDist = Math.hypot(dWx, dWy) * scale;
+      if (screenDist > r - 12) {
+        const ang = Math.atan2(dWy, dWx) + yawRad;
+        const ax = r + Math.cos(ang) * (r - 12);
+        const ay = r + Math.sin(ang) * (r - 12);
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.moveTo(6, 0);
+        ctx.lineTo(-5, -4.5);
+        ctx.lineTo(-2.5, 0);
+        ctx.lineTo(-5, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     // Mũi tên người chơi cyan ở chính giữa radar
     ctx.translate(r, r);

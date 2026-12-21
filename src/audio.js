@@ -141,9 +141,9 @@ export class VehicleAudio {
     this.sq = [0, 1].map((k) => {
       const o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = 800;
       const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = 1600;
-      const bp = filt('bandpass', 800, 22);
-      const g2 = gain(0.22), gn = gain(2.2), sum = gain(1), lvl = gain(0), am = gain(1);
-      o1.connect(sum); o2.connect(g2); g2.connect(sum);
+      const bp = filt('bandpass', 800, 18);
+      const g1 = gain(0.65), g2 = gain(0.18), gn = gain(2.6), sum = gain(1), lvl = gain(0), am = gain(1);
+      o1.connect(g1); g1.connect(sum); o2.connect(g2); g2.connect(sum);
       noise().connect(bp); bp.connect(gn); gn.connect(sum);
       sum.connect(lvl); lvl.connect(am);
       // rung (dính - trượt của cao su): điều biên ~13–17 Hz, điều tần chậm ~6–8 Hz
@@ -182,12 +182,12 @@ export class VehicleAudio {
     send(this.gearG, 0.2, 0.55);
     send(this.fdG, 0.2, 0.45);
 
-    // --- còi đĩa đôi Toyota (~410 Hz + 512 Hz), có cộng hưởng màng còi ---
+    // --- còi đĩa đôi Toyota (~410 Hz + 512 Hz), làm ấm tự nhiên ---
     this.hornGain = gain();
     const h1 = ctx.createOscillator(); h1.type = 'sawtooth'; h1.frequency.value = 410;
     const h2 = ctx.createOscillator(); h2.type = 'sawtooth'; h2.frequency.value = 512;
-    const hFilter = filt('lowpass', 1800, 0.7);
-    const hPk = ctx.createBiquadFilter(); hPk.type = 'peaking'; hPk.frequency.value = 2400; hPk.Q.value = 2; hPk.gain.value = 6;
+    const hFilter = filt('lowpass', 1450, 0.7);
+    const hPk = ctx.createBiquadFilter(); hPk.type = 'peaking'; hPk.frequency.value = 2400; hPk.Q.value = 2; hPk.gain.value = 3.5;
     h1.connect(hFilter); h2.connect(hFilter); hFilter.connect(hPk); hPk.connect(this.hornGain);
     h1.start(); h2.start();
     send(this.hornGain, 0.9, 0.6);
@@ -200,14 +200,26 @@ export class VehicleAudio {
     this.scrapeGain = gain();
     noise().connect(this.scrapeFilter); this.scrapeFilter.connect(this.scrapeGain); this.scrapeGain.connect(this.fxIn);
 
-    // --- [MỚI AAA] Sóng biển Nha Trang, tiếng lốp rít nước ướt, tiếng mưa rơi & mái tôn khoang lái ---
+    // --- [MỚI AAA] Sóng biển Nha Trang định hướng Stereo (bờ Đông), Doppler xe AI lướt qua, lốp rít nước ướt & mưa ---
     this.surfLP = filt('lowpass', 380, 0.7);
     this.surfG = gain();
+    this.surfPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
     this.surfLfo = ctx.createOscillator(); this.surfLfo.frequency.value = 0.13;
     const surfLfoG = gain(0.14); this.surfLfo.connect(surfLfoG); surfLfoG.connect(this.surfG.gain);
     this.surfLfo.start();
     noise().connect(this.surfLP); this.surfLP.connect(this.surfG);
-    send(this.surfG, 0.42, 0.10);
+    if (this.surfPan) { this.surfG.connect(this.surfPan); send(this.surfPan, 0.44, 0.12); }
+    else { send(this.surfG, 0.42, 0.10); }
+
+    // Pool 1 kênh Doppler stereo cho xe AI lướt ngang (0 cấp phát mỗi frame)
+    this.passBP = filt('bandpass', 420, 1.2);
+    this.passHum = ctx.createOscillator(); this.passHum.type = 'triangle'; this.passHum.frequency.value = 85;
+    this.passHumG = gain(0.24); this.passHum.connect(this.passHumG); this.passHum.start();
+    this.passGain = gain(0);
+    this.passPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    noise().connect(this.passBP); this.passBP.connect(this.passGain); this.passHumG.connect(this.passGain);
+    if (this.passPan) { this.passGain.connect(this.passPan); send(this.passPan, 0.85, 0.35); }
+    else { send(this.passGain, 0.85, 0.35); }
 
     this.wetBP = filt('bandpass', 2600, 0.85);
     this.wetG = gain();
@@ -465,6 +477,26 @@ export class VehicleAudio {
       const seaProx = px > -140 ? clamp((px + 140) / 170, 0, 1) : 0;
       const surfVol = seaProx * (cabin ? 0.12 : 0.24) * (1.0 + (env.rain || 0) * 0.45);
       this._set(this.surfG.gain, surfVol, 0.25);
+      if (this.surfPan && env.yawRad !== undefined) {
+        const eastDotRight = Math.cos(env.yawRad);
+        this._set(this.surfPan.pan, clamp(eastDotRight * 0.85, -0.85, 0.85), 0.18);
+      }
+
+      if (this.passGain) {
+        const pb = env.passby;
+        if (pb && pb.dist < 28) {
+          const att = Math.pow(clamp(1 - pb.dist / 28, 0, 1), 2);
+          const spdK = clamp(pb.relVel / 16, 0.25, 1.35);
+          const mult = pb.isBus ? 0.55 : (pb.isMoto ? 0.24 : 0.36);
+          const doppler = clamp(1 + pb.closingRate * 0.018, 0.72, 1.38);
+          this._set(this.passGain.gain, att * spdK * mult, 0.05);
+          this._set(this.passBP.frequency, 380 * doppler, 0.05);
+          this._set(this.passHum.frequency, (pb.isBus ? 62 : (pb.isMoto ? 135 : 85)) * doppler, 0.05);
+          if (this.passPan) this._set(this.passPan.pan, clamp(pb.pan, -0.95, 0.95), 0.05);
+        } else {
+          this._set(this.passGain.gain, 0, 0.12);
+        }
+      }
 
       const wet = clamp(env.wetness || 0, 0, 1);
       const sprayVol = wet > 0.42 ? (wet - 0.42) * 1.4 * Math.min(1.4, Math.pow(v / 22, 1.35)) * gnd : 0;
@@ -654,5 +686,24 @@ export class VehicleAudio {
     src.connect(bp); bp.connect(g); g.connect(this.master);
     src.start(t, Math.random() * 1.4);
     src.stop(t + 0.18);
+  }
+
+  // [MỚI aaa3] Hợp âm báo hiệu qua cổng / hoàn thành nhiệm vụ
+  playMissionChime(win = true) {
+    if (!this.started || !this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const notes = win ? [523.25, 659.25, 783.99] : [349.23, 293.66];
+    notes.forEach((f, idx) => {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      const t0 = t + idx * 0.085;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.16, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.34);
+      o.connect(g); g.connect(this.master);
+      o.start(t0); o.stop(t0 + 0.36);
+    });
   }
 }

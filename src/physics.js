@@ -284,8 +284,8 @@ function ackermann(steerRad, isLeft, wb, track) {
 // bên phải như Việt Nam), điểm nóng chúc xuống ~1,3°, trên đường cắt chỉ còn ~1 % (chống loá).
 // Pha: điểm nóng hẹp ngay trục ngang, không có đường cắt.
 const BEAM_HALF_ANGLE = THREE.MathUtils.degToRad(40);
-const HEAD_LOW_CD = 110; // cường độ cân chỉnh theo ánh sáng cảnh (sun=3..5, moon=0.22) để chiếu ~45 m không bị loá trắng
-const HEAD_HIGH_CD = 240; // pha mạnh gấp >2× cốt, chiếu xa hơn mà không nổ bloom trên cột đèn/thân dừa
+const HEAD_LOW_CD = 145; // cường độ cân chỉnh theo ánh sáng cảnh tối mới (chiếu ~50 m trên nhựa ướt không cháy cột đèn)
+const HEAD_HIGH_CD = 320; // pha mạnh gấp >2× cốt, chiếu xa ~80 m không nổ bloom trên thân dừa
 function makeBeamTexture(kind) {
   const N = 512;
   const cv = document.createElement('canvas');
@@ -467,13 +467,13 @@ function makeContactShadowTexture(trackHalf, wbHalf) {
       // khoảng cách tới hình chữ nhật bo tròn 1,45 x 4,0 m (gầm xe), viền mờ ~0,38 m
       const dx = Math.max(Math.abs(x) - 0.62, 0), dz = Math.max(Math.abs(z) - 1.9, 0);
       const d = Math.hypot(dx, dz) - 0.12;
-      let a = 0.55 * (1 - sstep(-0.12, 0.38, d));
+      let a = 0.78 * (1 - sstep(-0.12, 0.38, d));
       // tối hơn ở giữa gầm (xa mép, càng ít trời lọt vào)
       a *= 0.75 + 0.25 * (1 - sstep(0, 0.75, Math.abs(x)));
       // đốm đậm dưới chỗ lốp chạm đường
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         const r = Math.hypot((x - sx * trackHalf) / 0.16, (z - sz * wbHalf) / 0.34);
-        a = Math.max(a, 0.8 * (1 - sstep(0.35, 1.0, r)));
+        a = Math.max(a, 0.94 * (1 - sstep(0.35, 1.0, r)));
       }
       const k = (j * W + i) * 4;
       img.data[k] = img.data[k + 1] = img.data[k + 2] = 0;
@@ -927,7 +927,7 @@ export class ViosVehicle {
     // Trục đèn song song mặt đường, độ chúc của chùm cốt nằm trong ảnh chiếu.
     this.beamTex = { low: makeBeamTexture('low'), high: makeBeamTexture('high') };
     const mkHeadSpot = (x) => {
-      const s = new THREE.SpotLight(0xfff1dc, 0, 90, BEAM_HALF_ANGLE, 0.14, 1.6);
+      const s = new THREE.SpotLight(0xfff1dc, 0, 95, BEAM_HALF_ANGLE, 0.16, 1.55);
       s.map = this.beamTex.low;
       s.position.set(x, 0.22, -2.08);
       s.target.position.set(x, 0.22, -40);
@@ -1322,8 +1322,26 @@ export class ViosVehicle {
   //  - máy: ga-lăng-ti tự giữ 800 v/p, phanh động cơ khi nhả ga, tắt máy mà cài số thì xe bị giữ lại
   //  - ABS từng bánh (trục sau chung một kênh) giữ / xả / tăng áp ~10 lần mỗi giây, nghỉ dưới ~7 km/h; áp phanh trễ ~50 ms sau bàn đạp
   //  - lực mặt đường đẩy theo pháp tuyến mặt đường -> xe số N trên đường bằng đứng yên, không tự trôi
-  step(dt, controls) {
+  step(dt, controls, env = null) {
     this.stepCount = (this.stepCount || 0) + 1; // [MỚI rung] tay cầm biết game đang chạy hay tạm dừng
+    // [MỚI aaa3] Cập nhật độ bám & lực cản lăn theo thời tiết (mưa) và loại mặt đường (nhựa / cát biển)
+    if (env) {
+      if (env.surface === 'sand') {
+        this.surfaceGripMult = 0.56;
+        this.surfaceRollMult = 4.2;
+        this.surfaceName = 'sand';
+      } else {
+        const wet = clamp(env.wetness || 0, 0, 1);
+        const wetFactor = clamp((wet - 0.35) / 0.65, 0, 1);
+        this.surfaceGripMult = 1.0 - 0.28 * wetFactor;
+        this.surfaceRollMult = 1.0 + 0.18 * wetFactor;
+        this.surfaceName = wetFactor > 0.3 ? 'wet' : 'asphalt';
+      }
+    } else if (this.surfaceGripMult === undefined) {
+      this.surfaceGripMult = 1.0;
+      this.surfaceRollMult = 1.0;
+      this.surfaceName = 'asphalt';
+    }
     // IMPORTANT: Clear persistent Rapier force/torque accumulators from previous step!
     this.body.resetForces(true);
     this.body.resetTorques(true);
@@ -1584,7 +1602,7 @@ export class ViosVehicle {
       w.vy = ptVel.dot(wR);
       // [SỬA] bám theo tải giống Roblox: (tải / tải tĩnh)^-0,11, nhân thêm mất bám do camber
       const loadRatio = clamp(w.fz / Math.max(w.staticLoad, 500), 0.25, 3.0);
-      w.mu = C.grip * (w.front ? C.gripFront : C.gripRear) * Math.pow(loadRatio, -C.loadSensitivity) * w.camberGrip;
+      w.mu = C.grip * (this.surfaceGripMult || 1.0) * (w.front ? C.gripFront : C.gripRear) * Math.pow(loadRatio, -C.loadSensitivity) * w.camberGrip;
       w.vRef = Math.max(Math.abs(w.vx), C.lowSpeedRef);
       // [MỚI] góc trượt đỉnh lớn dần theo tải (CorneringLoadExp của Roblox)
       w.ap = Math.tan(THREE.MathUtils.degToRad(w.front ? C.peakSlipAngleDegFront : C.peakSlipAngleDegRear))
@@ -1646,7 +1664,7 @@ export class ViosVehicle {
     if (this.tcs && this.speedMS > C.vscMinSpeed) {
       const v = this.speedMS;
       const yaw = angVel.dot(up);
-      const rMax = (0.85 * C.grip * 9.81) / v;
+      const rMax = (0.85 * C.grip * (this.surfaceGripMult || 1.0) * 9.81) / v;
       const rRefRaw = clamp((v * this.rackAngle) / (C.wheelbase + C.vscUndersteerK * v * v), -rMax, rMax);
       if (this.vscRefYaw === undefined) this.vscRefYaw = 0;
       this.vscRefYaw += (rRefRaw - this.vscRefYaw) * (1 - Math.exp(-dt / C.vscRefTau));
@@ -1944,7 +1962,7 @@ export class ViosVehicle {
       // [SỬA] cản lăn tăng theo tốc độ: Crr·(1 + 0,45·(v / 100 km/h)²) như Roblox
       const vk = (Math.abs(w.vx) * 3.6) / 100;
       // ma sát lăn kiểu Coulomb, không vượt quá mức đủ dừng bánh trong 1 bước (như Roblox) -> xe số N trên đường bằng dừng hẳn
-      const fRoll = -Math.sign(w.vx) * Math.min(C.rollingResistance * (1 + C.rollingResistanceSpeed * vk * vk) * w.fz, (Math.abs(w.vx) * C.mass * 0.25) / dt);
+      const fRoll = -Math.sign(w.vx) * Math.min(C.rollingResistance * (this.surfaceRollMult || 1.0) * (1 + C.rollingResistanceSpeed * vk * vk) * w.fz, (Math.abs(w.vx) * C.mass * 0.25) / dt);
       // [MỚI] lực ngang không vượt quá mức đủ dừng trượt ngang trong 1 bước (chống rung khi gần đứng yên) - như Roblox
       const stopY = (Math.abs(w.vy) * C.mass * 0.25) / dt;
       const fyUse = clamp(f.fy, -stopY, stopY);
@@ -2229,8 +2247,8 @@ export class ViosVehicle {
       }
     }
     this.lightMats.brake.forEach((m) => {
-      m.emissive.setHex(isBrake ? 0xff1e1e : (headLit ? 0x660808 : 0x000000));
-      m.emissiveIntensity = isBrake ? 2.8 : 0.9;
+      m.emissive.setHex(isBrake ? 0xff1e1e : (headLit ? 0xdc1414 : 0x000000));
+      m.emissiveIntensity = isBrake ? 3.8 : (headLit ? 1.85 : 0);
     });
     this.lightMats.rev.forEach((m) => {
       m.emissive.setHex(isRev ? 0xffffff : 0x000000);

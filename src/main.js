@@ -1,20 +1,21 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261221aaa2';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221aaa2';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa2';
+import { ViosVehicle } from './physics.js?v=20261221aaa3';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221aaa3';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
 import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220opt1';
 import { DashCluster } from './cluster.js?v=20261219k';
-import { VehicleAudio } from './audio.js?v=20261221aaa2';
-import { VehicleHUD } from './hud.js?v=20261221aaa2';
+import { VehicleAudio } from './audio.js?v=20261221aaa3';
+import { VehicleHUD } from './hud.js?v=20261221aaa3';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
-import { PostFX } from './postfx.js?v=20261221aaa2';
-import { PlayerCharacter } from './character.js?v=20261221aaa2';
-import { WeatherSystem } from './weather.js?v=20261221aaa2';
-import { VehicleVFX } from './vfx_car.js?v=20261221aaa2';
-import { GPSMinimap } from './minimap.js?v=20261221aaa2';
+import { PostFX } from './postfx.js?v=20261221aaa3';
+import { PlayerCharacter } from './character.js?v=20261221aaa3';
+import { WeatherSystem } from './weather.js?v=20261221aaa3';
+import { VehicleVFX } from './vfx_car.js?v=20261221aaa3';
+import { GPSMinimap } from './minimap.js?v=20261221aaa3';
+import { MissionManager } from './missions.js?v=20261221aaa3';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
@@ -104,6 +105,7 @@ async function boot() {
     const vfx = new VehicleVFX(scene, car);
     const minimap = new GPSMinimap('minimap-canvas');
     if (map.city?.data) minimap.init(map.city.data, map.poiData || null);
+    let missions = null;
     // [HIỆU NĂNG] chế độ đồ hoạ Thấp/Vừa/Cao (nhớ lựa chọn) + bảng hiệu năng F3
     const elGfx = document.getElementById('gfx-select');
     const elGfxAuto = document.getElementById('btn-gfx-auto');
@@ -163,7 +165,7 @@ async function boot() {
         hud.showToast('Chế độ Ảnh Điện Ảnh — kéo chuột để xoay • bấm O hoặc Esc để thoát', 3000);
       }
     };
-    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, setCamMode, setCinemaMode };
+    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, setCamMode, setCinemaMode, get missions() { return missions; } };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
@@ -406,14 +408,22 @@ async function boot() {
     const snapChaseCam = () => {
       chaseCamPos.copy(car.carGroup.position).add(new THREE.Vector3(0, 2.3, 6.5).applyQuaternion(car.carGroup.quaternion));
     };
-    const teleportTo = (tp) => {
+    const teleportTo = (tp, silent = false) => {
+      const target = typeof tp === 'string' ? TELEPORTS[tp] : tp;
+      if (!target) return;
       if (player.active) leaveOnFoot(true);
-      map.prepareAt(tp.x, tp.z); // [HIỆU NĂNG] nạp ô đích (va chạm + lưới gần) trước khi đặt xe để xe không rơi
-      car.teleport(tp.x, tp.y, tp.z, tp.yaw);
-      rememberSafePose(tp.x, tp.y, tp.z, tp.yaw);
+      map.prepareAt(target.x, target.z); // [HIỆU NĂNG] nạp ô đích (va chạm + lưới gần) trước khi đặt xe để xe không rơi
+      car.teleport(target.x, target.y, target.z, target.yaw);
+      rememberSafePose(target.x, target.y, target.z, target.yaw);
       snapChaseCam();
-      hud.showToast(tp.label);
+      if (!silent) hud.showToast(target.label);
     };
+    missions = new MissionManager({ scene, car, map, hud, minimap, audio, teleportTo });
+    document.getElementById('btn-mode-taxi')?.addEventListener('click', () => { audio.init(); missions.start('taxi'); document.getElementById('quick-drawer')?.classList.add('hidden'); });
+    document.getElementById('btn-mode-b2')?.addEventListener('click', () => { audio.init(); missions.start('b2'); document.getElementById('quick-drawer')?.classList.add('hidden'); });
+    document.getElementById('btn-mode-pass')?.addEventListener('click', () => { audio.init(); missions.start('timeattack'); document.getElementById('quick-drawer')?.classList.add('hidden'); });
+    document.getElementById('btn-mode-free')?.addEventListener('click', () => { missions.stop('🛣️ Đã chuyển sang chế độ Lái tự do'); document.getElementById('quick-drawer')?.classList.add('hidden'); });
+    document.getElementById('btn-mission-stop')?.addEventListener('click', () => { missions.stop('Đã huỷ nhiệm vụ'); });
     const backToSafePose = (msg) => {
       map.prepareAt(safePose.x, safePose.z);
       car.teleport(safePose.x, safePose.y + 1.0, safePose.z, safePose.yaw);
@@ -742,6 +752,8 @@ async function boot() {
     let smoothLongG = 0, smoothLatG = 0;
     let impactPulse = 0, lastCrashSeqFX = car.crashSeq || 0;
     let introTimer = 0; // 1.6 s cinematic opening sweep behind Vios on Trần Phú
+    const _chaseRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    const _rayDir = new THREE.Vector3();
 
     function animate(now) {
       requestAnimationFrame(animate);
@@ -844,6 +856,11 @@ async function boot() {
       else accumulator += frameDt;
       const tPhys0 = performance.now();
       let nSteps = 0;
+      const cpNow = car.carGroup.position;
+      const coastSandX = 24.0 + cpNow.z * 0.138 + Math.max(0.0, cpNow.z - 220.0) * 0.145 + Math.max(0.0, -450.0 - cpNow.z) * 0.04;
+      const inSand = cpNow.x > NT_WEST_LIMIT && cpNow.y < 1.25 && cpNow.x > coastSandX;
+      const curSurface = inSand ? 'sand' : 'asphalt';
+      const physEnv = { wetness: weather.wetness, surface: curSurface };
       while (accumulator >= FIXED_DT) {
         nSteps++;
         car.step(FIXED_DT, {
@@ -853,7 +870,7 @@ async function boot() {
           steerAngle,
           horn,
           ignitionHeld,
-        });
+        }, physEnv);
         world.step();
         head.step(FIXED_DT, car); // [SỬA chân thật] đầu người lái theo gia tốc xe (đứng yên khi tạm dừng)
         accumulator -= FIXED_DT;
@@ -984,6 +1001,21 @@ async function boot() {
           );
           offset.applyQuaternion(carQuat);
           const desired = carPos.clone().add(offset);
+          // Raycast chống xuyên tường/nhà cho Chase Camera
+          const rayOrigX = carPos.x, rayOrigY = carPos.y + 1.05, rayOrigZ = carPos.z;
+          _rayDir.set(desired.x - rayOrigX, desired.y - rayOrigY, desired.z - rayOrigZ);
+          const rayDist = _rayDir.length();
+          if (rayDist > 0.6) {
+            _rayDir.divideScalar(rayDist);
+            _chaseRay.origin.x = rayOrigX; _chaseRay.origin.y = rayOrigY; _chaseRay.origin.z = rayOrigZ;
+            _chaseRay.dir.x = _rayDir.x; _chaseRay.dir.y = _rayDir.y; _chaseRay.dir.z = _rayDir.z;
+            const cHit = world.castRay(_chaseRay, rayDist, true, undefined, undefined, car.chassisCollider, car.body);
+            const toi = cHit ? (cHit.timeOfImpact ?? cHit.toi ?? rayDist) : rayDist;
+            if (cHit && toi > 0.5 && toi < rayDist) {
+              const safeD = Math.max(1.85, toi - 0.35);
+              desired.set(rayOrigX + _rayDir.x * safeD, Math.max(carPos.y + 0.65, rayOrigY + _rayDir.y * safeD), rayOrigZ + _rayDir.z * safeD);
+            }
+          }
           chaseCamPos.lerp(desired, 1 - Math.exp(-13.0 * frameDt));
           camera.position.copy(chaseCamPos);
           chaseLookAt.copy(carPos).add(new THREE.Vector3(0, 0.78, 0));
@@ -1005,15 +1037,18 @@ async function boot() {
 
       const focusPos = player.active ? player.pos : carPos;
       weather.update(frameDt, focusPos, carLv, camera, map._timeMode || 'dawn', !player.active && !cinemaMode && camMode === 'Cockpit', paused);
-      if (map.city?.setWetness) map.city.setWetness(weather.wetness);
+      if (map.city?.setWetness) map.city.setWetness(weather.wetness, weather.rainIntensity, now / 1000);
       if (map.skyLayers?.setWeather) map.skyLayers.setWeather(weather.cloudBoost, weather.darken);
       if (scene.fog && map._baseFogDensity) scene.fog.density = map._baseFogDensity * weather.fogMult;
       if (weather.lightningFlash > 0.01 && map.sun) {
         map.sun.intensity = 1.0 + weather.lightningFlash * 9.5;
       }
-      vfx.update(frameDt, weather.wetness, !!map._isNight, weather.rainIntensity, paused);
+      vfx.update(frameDt, weather.wetness, !!map._isNight, weather.rainIntensity, paused, curSurface);
 
       map.update(now / 1000, focusPos, camera, paused); // [SỬA chân thật] paused dừng cả xe AI, cờ, nước, mây!
+      if (!paused && !player.active && missions) {
+        missions.update(frameDt, car, carPos, smoothLongG, smoothLatG);
+      }
       if (!player.active) dash.update(frameDt);
       const tDraw0 = performance.now();
       if (!player.active && !cinemaMode) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
@@ -1023,8 +1058,11 @@ async function boot() {
       perf.frame(frameDt, physMs, nSteps, performance.now() - tDraw0);
       gfx.update(frameDt, paused);
 
+      const passby = map.trafficNT?.getNearestPassby ? map.trafficNT.getNearestPassby(focusPos, carLv, yawRad) : null;
       audio.update(car, !player.active && camMode === 'Cockpit', {
         pos: focusPos,
+        yawRad,
+        passby,
         wetness: weather.wetness,
         rain: weather.rainIntensity,
         onFoot: player.active,

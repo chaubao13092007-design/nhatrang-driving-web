@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
-import { createWaterShaderMaterial } from './textures.js?v=20261221aaa2';
+import { createWaterShaderMaterial } from './textures.js?v=20261221aaa3';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
@@ -27,6 +27,8 @@ function makeRoadMaterial(asphaltMat) {
     uNight: { value: 0.0 },
     uSunset: { value: 0.0 },
     uWet: { value: 0.72 },
+    uRain: { value: 0.0 },
+    uTime: { value: 0.0 },
     uSunDir: { value: new THREE.Vector3(0.85, 0.35, 0.3) },
     uSunCol: { value: new THREE.Color(0xfff6e0) },
   };
@@ -57,6 +59,8 @@ function makeRoadMaterial(asphaltMat) {
         uniform float uNight;
         uniform float uSunset;
         uniform float uWet;
+        uniform float uRain;
+        uniform float uTime;
         uniform vec3 uSunDir;
         uniform vec3 uSunCol;
         varying vec3 vRdWPos;
@@ -101,11 +105,11 @@ function makeRoadMaterial(asphaltMat) {
           float _pBase = rdNoise(vRdWPos.xz * 0.052 + vec2(1.4, -0.8)) * 0.62 + rdNoise(vRdWPos.xz * 0.16 + vec2(3.1, -1.7)) * 0.28 + rdNoise(vRdWPos.xz * 0.44) * 0.10;
           _rdDamp = smoothstep(0.28, 0.62, _pBase) * _pFade;
           _rdPuddle = smoothstep(0.47, 0.66, _pBase) * _pFade * (1.0 - _rdPaint * 0.55);
-          _rdWetEff = uWet * mix(0.28, 1.0, max(uNight, uSunset * 0.92));
-          float _wetDark = mix(1.0, 0.72, _rdDamp * _rdWetEff);
-          _wetDark = mix(_wetDark, 0.46, _rdPuddle * _rdWetEff);
+          _rdWetEff = uWet * mix(0.28, 1.0, max(uNight, max(uSunset * 0.92, uRain)));
+          float _wetDark = mix(1.0, 0.68, _rdDamp * _rdWetEff);
+          _wetDark = mix(_wetDark, 0.36, _rdPuddle * _rdWetEff);
           _asph *= _wetDark;
-          diffuseColor.rgb = mix(_asph, vColor.rgb * mix(0.96, 0.84, _rdPuddle * _rdWetEff), vColor.a);
+          diffuseColor.rgb = mix(_asph, vColor.rgb * mix(0.96, 0.86, _rdPuddle * _rdWetEff), vColor.a);
         #elif defined( USE_COLOR )
           diffuseColor.rgb *= vColor;
         #endif`
@@ -121,14 +125,30 @@ function makeRoadMaterial(asphaltMat) {
         float _pFlat = clamp((_rdDamp * 0.45 + _rdPuddle * 0.92) * _rdWetEff, 0.0, 0.95);
         #ifdef USE_NORMALMAP
           normal = normalize(mix(normal, _rdGeoNormal, _pFlat));
-        #endif`
+        #endif
+        if (uRain > 0.05 && _rdPuddle > 0.05 && _rdWetEff > 0.1) {
+          vec2 _rpUv = vRdWPos.xz * 1.4;
+          vec2 _rpCell1 = floor(_rpUv);
+          vec2 _rpF1 = fract(_rpUv) - 0.5;
+          float _rpT1 = fract(uTime * 1.3 + rdHash(_rpCell1));
+          float _rpD1 = length(_rpF1);
+          float _rpRing1 = sin((_rpD1 - _rpT1 * 0.48) * 58.0) * smoothstep(0.08, 0.0, abs(_rpD1 - _rpT1 * 0.48)) * (1.0 - _rpT1);
+          vec2 _rpUv2 = vRdWPos.xz * 1.4 + vec2(0.53, 0.37);
+          vec2 _rpCell2 = floor(_rpUv2);
+          vec2 _rpF2 = fract(_rpUv2) - 0.5;
+          float _rpT2 = fract(uTime * 1.3 + 0.47 + rdHash(_rpCell2 + 11.7));
+          float _rpD2 = length(_rpF2);
+          float _rpRing2 = sin((_rpD2 - _rpT2 * 0.48) * 58.0) * smoothstep(0.08, 0.0, abs(_rpD2 - _rpT2 * 0.48)) * (1.0 - _rpT2);
+          vec2 _rpOff = ((_rpF1 / max(_rpD1, 0.02)) * _rpRing1 + (_rpF2 / max(_rpD2, 0.02)) * _rpRing2) * 0.06 * uRain * _rdPuddle * _rdWetEff;
+          normal = normalize(normal + vec3(_rpOff.x, 0.0, _rpOff.y));
+        }`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         float _asphRough = mix(mix(0.86, 0.58, _rdTrack), 0.84, _rdAggregate * 0.38);
-        _asphRough = mix(_asphRough, 0.28, _rdDamp * _rdWetEff);
-        _asphRough = mix(_asphRough, 0.06, _rdPuddle * _rdWetEff);
+        _asphRough = mix(_asphRough, 0.24, _rdDamp * _rdWetEff);
+        _asphRough = mix(_asphRough, 0.05, _rdPuddle * _rdWetEff);
         roughnessFactor = mix(_asphRough, mix(0.54, 0.16, _rdPuddle * _rdWetEff), _rdPaint);`
       )
       .replace(
@@ -158,13 +178,16 @@ function makeRoadMaterial(asphaltMat) {
           float _inUrban = smoothstep(-520.0, -300.0, vRdWPos.x) * smoothstep(105.0, 15.0, vRdWPos.x);
           vec3 _coolSign = mix(vec3(0.28, 0.78, 1.0), vec3(1.0, 0.44, 0.36), smoothstep(0.55, 0.82, _shopHue));
           vec3 _neonCol = mix(vec3(1.0, 0.68, 0.28), _coolSign, _inUrban * smoothstep(0.38, 0.72, _shopHue) * 0.58);
-          vec3 _nightSkyRefl = vec3(0.06, 0.11, 0.20) * (0.3 + 0.7 * _rdFres) * _rdPuddle * _rdWetEff * uNight;
-          vec3 _nightRefl = _neonCol * (_lampBands * 0.78 + 0.24) * _streak * (0.36 + 0.95 * _rdFres) * (_rdPuddle * 1.05 + _rdDamp * 0.18) * _rdWetEff * uNight;
-          totalEmissiveRadiance += min(_sunRefl + _skyMirror + _nightSkyRefl + _nightRefl * 0.72, vec3(0.62));
+          vec3 _nightSkyRefl = vec3(0.05, 0.10, 0.18) * (0.3 + 0.7 * _rdFres) * _rdPuddle * _rdWetEff * uNight;
+          float _pSharp = pow(_lampBands, 2.2) * _rdPuddle;
+          vec3 _nightRefl = _neonCol * _pSharp * _streak * (0.32 + 0.90 * _rdFres) * _rdWetEff * uNight;
+          vec3 _dayAdd = (_sunRefl * 0.48 + _skyMirror * 0.34) * (1.0 - _rdPaint);
+          vec3 _nightAdd = (_nightSkyRefl * 0.45 + _nightRefl * 0.14) * (1.0 - _rdPaint);
+          totalEmissiveRadiance += min(_dayAdd, vec3(0.18)) + min(_nightAdd, vec3(0.085));
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad6';
+  m.customProgramCacheKey = () => 'ntRoad7';
   return m;
 }
 
@@ -472,14 +495,44 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             tintMode = 8.0;
             vec3 viewDir = normalize(-vBldRPos);
             float fres = pow(1.0 - abs(dot(viewDir, wN)), 3.0);
-            float wv = clamp((fy - wy0) / max(0.01, wy1 - wy0), 0.0, 1.0);
-            float revealAO = mix(0.55, 1.0, smoothstep(wy1, wy1 - 0.12, fy));
-            float curtain = step(0.58, seed) * step(bx, wx0 + 0.18);
-            vec3 interior = mix(vec3(0.04, 0.07, 0.11), vec3(0.12, 0.15, 0.18), curtain) * (0.72 + 0.40 * (1.0 - wv)) * revealAO;
-            skyReflCol = mix(interior, vec3(0.38, 0.54, 0.70), clamp(0.18 + fres * 0.65, 0.0, 0.85) * (1.0 - uNight));
+            vec2 wUv = vec2((bx - wx0) / max(0.01, wx1 - wx0), (fy - wy0) / max(0.01, wy1 - wy0));
+            // Parallax Interior Mapping 3D giả lập chiều sâu phòng (0 draw call thêm!)
+            vec3 tU = xDom ? vec3(0.0, 0.0, -sign(wN.x)) : vec3(sign(wN.z), 0.0, 0.0);
+            vec3 tV = vec3(0.0, 1.0, 0.0);
+            vec3 rayW = normalize(vBldRPos);
+            float rx = dot(rayW, tU);
+            float ry = dot(rayW, tV);
+            float rz = max(0.08, dot(rayW, -wN));
+            float D = 0.65;
+            float tBack = D / rz;
+            float tWallX = (rx > 0.0 ? (1.0 - wUv.x) : wUv.x) / (abs(rx) + 1e-4);
+            float tWallY = (ry > 0.0 ? (1.0 - wUv.y) : wUv.y) / (abs(ry) + 1e-4);
+            float tMin = min(tBack, min(tWallX, tWallY));
+            vec3 hitP = vec3(wUv, 0.0) + vec3(rx, ry, rz) * tMin;
+            float depthK = clamp(hitP.z / D, 0.0, 1.0);
+            float cornerAO = mix(1.0, 0.52, depthK * depthK);
+            float isCeil = step(tWallY, min(tBack, tWallX)) * step(0.0, ry);
+            float isFloor = step(tWallY, min(tBack, tWallX)) * step(ry, 0.0);
+            float isSide = step(tWallX, min(tBack, tWallY));
+            float isBack = 1.0 - max(max(isCeil, isFloor), isSide);
+            vec3 wallTint = mix(vec3(0.62, 0.58, 0.52), vec3(0.50, 0.57, 0.64), fract(seed * 9.3));
+            float ceilLamp = isCeil * step(abs(hitP.x - 0.5), 0.19) * step(abs(hitP.z - D * 0.45), 0.16);
+            float backArt = isBack * step(abs(hitP.x - 0.5), 0.22) * step(abs(hitP.y - 0.56), 0.18) * step(0.45, fract(seed * 3.7));
+            float curtain = step(0.56, seed) * step(wUv.x, 0.24);
+            vec3 roomBase = wallTint * (0.34 * cornerAO);
+            roomBase = mix(roomBase, vec3(0.72, 0.70, 0.66) * cornerAO * 0.42, isCeil);
+            roomBase = mix(roomBase, vec3(0.18, 0.15, 0.12) * cornerAO * 0.65, isFloor);
+            roomBase = mix(roomBase, mix(vec3(0.18, 0.22, 0.26), vec3(0.32, 0.26, 0.22), fract(seed * 11.1)) * cornerAO, backArt);
+            roomBase = mix(roomBase, vec3(0.44, 0.43, 0.40) * cornerAO, curtain * 0.65);
+            vec3 interiorDay = roomBase * mix(0.28, 0.62, 1.0 - wUv.y) * mix(0.65, 1.0, smoothstep(wy1, wy1 - 0.12, fy));
+            skyReflCol = mix(interiorDay, vec3(0.38, 0.54, 0.70), clamp(0.18 + fres * 0.65, 0.0, 0.85) * (1.0 - uNight));
             shade = 1.0;
-            float isLit = step(mix(0.76, 0.68, hi), seed);
-            winEmit = mix(vec3(1.0, 0.76, 0.42), vec3(0.78, 0.88, 1.0), fract(seed * 13.7)) * isLit * mix(0.55, 0.72, hi);
+            float isLit = step(mix(0.76, 0.66, hi), seed);
+            vec3 lightHue = mix(vec3(1.0, 0.77, 0.44), vec3(0.78, 0.89, 1.0), fract(seed * 13.7));
+            float roomLight = mix(0.52, 0.96, isBack * 0.72 + isCeil * 0.85 + ceilLamp * 1.15) * cornerAO;
+            roomLight = mix(roomLight, roomLight * 0.48, isFloor);
+            roomLight = mix(roomLight, roomLight * 0.55, curtain);
+            winEmit = lightHue * (0.28 + roomLight * 0.68 + ceilLamp * 0.55) * isLit * mix(0.55, 0.78, hi);
           } else if (inWin > 0.5) {
             shade *= 0.56;
           } else if (balcRail > 0.5) {
@@ -532,7 +585,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         totalEmissiveRadiance += _ntEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntBld4';
+  m.customProgramCacheKey = () => 'ntBld5';
   return m;
 }
 
@@ -1926,12 +1979,32 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
       if (parkTrees !== undefined) cfg.parkTrees = parkTrees;
       for (const t of tileList) applyVis(t);
     },
-    setWetness(w) {
+    setWetness(w, rain = 0.0, timeSec = 0.0) {
       this._weatherWet = Math.max(0, Math.min(1, w));
-      if (mats.NT_Road.userData.roadUniforms) {
+      const ru = mats.NT_Road.userData.roadUniforms;
+      if (ru) {
         const cap = this._wetCap !== undefined ? this._wetCap : 0.92;
-        mats.NT_Road.userData.roadUniforms.uWet.value = cap * this._weatherWet;
+        ru.uWet.value = cap * this._weatherWet;
+        if (ru.uRain) ru.uRain.value = Math.max(0, Math.min(1, rain));
+        if (ru.uTime) ru.uTime.value = timeSec;
       }
+    },
+    getSignalPhase(timeSec) {
+      const ph = ((timeSec || 0) % 28 + 28) % 28;
+      if (ph < 15) return 'green';
+      if (ph < 18) return 'yellow';
+      return 'red';
+    },
+    updateSignals(timeSec) {
+      const ph = this.getSignalPhase(timeSec);
+      if (this._lastSigPhase === ph) return;
+      this._lastSigPhase = ph;
+      kit.sigLensRMat.emissiveIntensity = ph === 'red' ? 2.6 : 0.08;
+      kit.sigLensRMat.color.setHex(ph === 'red' ? 0xff2222 : 0x3a0f0f);
+      kit.sigLensYMat.emissiveIntensity = ph === 'yellow' ? 2.2 : 0.08;
+      kit.sigLensYMat.color.setHex(ph === 'yellow' ? 0xfbbf24 : 0x3b2f06);
+      kit.sigLensGMat.emissiveIntensity = ph === 'green' ? 2.4 : 0.08;
+      kit.sigLensGMat.color.setHex(ph === 'green' ? 0x10b981 : 0x0a2e22);
     },
     streamStats() {
       let near = 0, propsOn = 0;

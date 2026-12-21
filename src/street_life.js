@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
 
 // Đời sống đường phố Nha Trang (tối ưu 60 FPS — đối chiếu ảnh thực tế 2023–2025 baokhanhhoa.vn, dashcam Trần Phú & nội đô):
 // 1. Xe máy đỗ vỉa hè, bàn ghế nhựa cà phê, mái hiên bạt kẻ sọc đặc trưng Việt Nam.
@@ -1105,6 +1105,118 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     group.add(wires);
   }
 
+  // 6) 48 cụm dù bãi biển + cặp ghế tắm nắng dọc bãi cát vịnh Nha Trang (3 draw call!)
+  const beachCount = 48;
+  const umbCanopyGeo = new THREE.ConeGeometry(1.85, 0.72, 8); umbCanopyGeo.translate(0, 2.35, 0);
+  const umbPoleGeo = new THREE.CylinderGeometry(0.055, 0.06, 2.4, 6); umbPoleGeo.translate(0, 1.2, 0);
+  const lg1 = new THREE.BoxGeometry(0.66, 0.14, 1.85); lg1.translate(-0.98, 0.28, 0);
+  const lg2 = new THREE.BoxGeometry(0.66, 0.14, 1.85); lg2.translate(0.98, 0.28, 0);
+  const lg1b = new THREE.BoxGeometry(0.66, 0.12, 0.62); lg1b.rotateX(-0.48); lg1b.translate(-0.98, 0.48, -0.78);
+  const lg2b = new THREE.BoxGeometry(0.66, 0.12, 0.62); lg2b.rotateX(-0.48); lg2b.translate(0.98, 0.48, -0.78);
+  const loungerGeo = mergeGeometries([toNI(lg1), toNI(lg2), toNI(lg1b), toNI(lg2b)], false);
+
+  const mUmb = new THREE.InstancedMesh(umbCanopyGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, side: THREE.DoubleSide }), beachCount);
+  const mUmbPole = new THREE.InstancedMesh(umbPoleGeo, new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.65, metalness: 0.2 }), beachCount);
+  const mLounger = new THREE.InstancedMesh(loungerGeo, new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.72 }), beachCount);
+  const umbCols = [0x0284c7, 0xf1efe9, 0x0ea5e9, 0xd97706, 0xf8fafc, 0x0f766e];
+  const uCol = new THREE.Color();
+  for (let i = 0; i < beachCount; i++) {
+    const z = -900 + (i / (beachCount - 1)) * 1550;
+    const baseCoastX = 36.0 + z * 0.138 + Math.max(0.0, z - 220.0) * 0.145 + Math.max(0.0, -450.0 - z) * 0.04;
+    const bx = baseCoastX + ((z > -80 && z < 210) ? 14.0 : (h01(i * 3.7) * 9.0));
+    dummy.position.set(bx, 0.02, z);
+    dummy.rotation.set(0, -0.14 + (h01(i * 7.1) - 0.5) * 0.25, 0);
+    dummy.scale.setScalar(0.95 + h01(i * 5.3) * 0.16);
+    dummy.updateMatrix();
+    mUmb.setMatrixAt(i, dummy.matrix);
+    mUmbPole.setMatrixAt(i, dummy.matrix);
+    mLounger.setMatrixAt(i, dummy.matrix);
+    uCol.setHex(umbCols[i % umbCols.length]);
+    mUmb.setColorAt(i, uCol);
+  }
+  mUmb.instanceMatrix.needsUpdate = true;
+  mUmb.instanceColor.needsUpdate = true;
+  mUmbPole.instanceMatrix.needsUpdate = true;
+  mLounger.instanceMatrix.needsUpdate = true;
+  mUmb.castShadow = false; mUmb.receiveShadow = true;
+  mUmbPole.castShadow = false;
+  mLounger.castShadow = false; mLounger.receiveShadow = true;
+  mUmb.layers.set(LAYER_MAIN_ONLY);
+  mUmbPole.layers.set(LAYER_MAIN_ONLY);
+  mLounger.layers.set(LAYER_MAIN_ONLY);
+  group.add(mUmb, mUmbPole, mLounger);
+
+  // 7) 360 khóm cỏ & bụi hoa cảnh 3D dọc dải phân cách giữa đường Trần Phú (1 draw call alpha-cutout!)
+  const grassTex = makeCanvasTex(128, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    for (let i = 0; i < 28; i++) {
+      const bx = 14 + (i / 27) * (w - 28);
+      const bh = 52 + h01(i * 4.3) * 58;
+      const lean = (h01(i * 9.1) - 0.5) * 32;
+      ctx.strokeStyle = i % 3 === 0 ? '#3d7332' : (i % 3 === 1 ? '#4b8038' : '#5e8f42');
+      ctx.lineWidth = 4 + h01(i * 2.1) * 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, h - 2);
+      ctx.quadraticCurveTo(bx + lean * 0.45, h - bh * 0.55, bx + lean, h - bh);
+      ctx.stroke();
+    }
+    // Chấm hoa giấy / hoa dại nhỏ tự nhiên
+    for (let k = 0; k < 5; k++) {
+      const fx = 28 + h01(k * 7.7) * 72;
+      const fy = 40 + h01(k * 5.9) * 44;
+      ctx.fillStyle = k % 2 === 0 ? '#f472b6' : '#fde047';
+      ctx.beginPath(); ctx.arc(fx, fy, 4.2, 0, Math.PI * 2); ctx.fill();
+    }
+  });
+  const gP1 = new THREE.PlaneGeometry(1.15, 0.58); gP1.translate(0, 0.27, 0);
+  const gP2 = new THREE.PlaneGeometry(1.15, 0.58); gP2.rotateY(Math.PI * 0.5); gP2.translate(0, 0.27, 0);
+  const grassGeo = mergeGeometries([toNI(gP1), toNI(gP2)], false);
+  const grassMat = new THREE.MeshStandardMaterial({
+    map: grassTex,
+    alphaTest: 0.4,
+    side: THREE.DoubleSide,
+    roughness: 0.88,
+  });
+  const grassPts = [];
+  if (tpRoute.length > 4) {
+    let acc = 0;
+    for (let i = 1; i < tpRoute.length && grassPts.length < 360; i++) {
+      const a = tpRoute[i - 1], b = tpRoute[i];
+      if (a[1] < -2120 || b[1] < -2120) continue; // bỏ qua Cầu Trần Phú
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      if (len < 0.5) continue;
+      // vector sang phải (dx,dz) là (-dz/len, dx/len); dịch sang TRÁI (-6.2 m) = tâm dải phân cách!
+      const lx = dz / len, lz = -dx / len;
+      let t = (acc > 0 ? 7.0 - acc : 0);
+      while (t < len && grassPts.length < 360) {
+        const u = t / len;
+        const px = a[0] + dx * u + lx * 6.2;
+        const pz = a[1] + dz * u + lz * 6.2;
+        grassPts.push({ x: px, z: pz, s: 0.72 + h01(grassPts.length * 3.1) * 0.65, yaw: h01(grassPts.length * 7.9) * Math.PI });
+        t += 7.0;
+      }
+      acc = (acc + len) % 7.0;
+    }
+  }
+  if (grassPts.length) {
+    const mGrass = new THREE.InstancedMesh(grassGeo, grassMat, grassPts.length);
+    for (let i = 0; i < grassPts.length; i++) {
+      const g = grassPts[i];
+      dummy.position.set(g.x, 0.14, g.z);
+      dummy.rotation.set(0, g.yaw, 0);
+      dummy.scale.set(g.s, g.s, g.s);
+      dummy.updateMatrix();
+      mGrass.setMatrixAt(i, dummy.matrix);
+    }
+    mGrass.instanceMatrix.needsUpdate = true;
+    mGrass.castShadow = false;
+    mGrass.receiveShadow = true;
+    mGrass.layers.set(LAYER_MAIN_ONLY);
+    group.add(mGrass);
+  }
+
   return {
     group,
     stats: {
@@ -1115,6 +1227,8 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
       verticalShopSigns: vShopPlacements.length,
       utilityPoles: poleList.length,
       wireSegs: wireVerts.length / 6,
+      beachSets: beachCount,
+      medianGrass: grassPts.length,
     },
     setNight(isNight) {
       nightLampHeadMat.emissiveIntensity = isNight ? 2.4 : 0;

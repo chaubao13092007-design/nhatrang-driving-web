@@ -1,0 +1,458 @@
+import * as THREE from 'three';
+
+// Hệ thống nhiệm vụ & vòng lặp Gameplay AAA cho Nha Trang Driving Web:
+// 1. Taxi / Du lịch Nha Trang (6 tuyến thật bám mạng đường OSM, chấm điểm độ êm G-force, thưởng tiền VNĐ & sao).
+// 2. Sát hạch Bằng B2 số sàn 5MT (4 bài thi tuần tự, chấm điểm thật từ côn/số/xi-nhan/chết máy/va chạm).
+// 3. Time Attack Đèo Khánh Lê QL.27C (6 cổng checkpoint 3D phát sáng dọc 3 khúc cua tay áo lên Đà Lạt, lưu kỷ lục).
+
+const STORAGE_KEY = 'nt_career_v1';
+const OFS_X = -12000;
+
+const TAXI_ROUTES = [
+  {
+    name: 'Tháp Trầm Hương → Tháp Bà Po Nagar',
+    reward: 120000,
+    startTp: 'nhatrang',
+    waypoints: [
+      [-29.1, 69.8], [-38, -120], [-78, -500], [-115, -900], [-152, -1350],
+      [-172, -1800], [-178, -2140], [-178, -2530], [-192.2, -2690],
+    ],
+  },
+  {
+    name: 'Tháp Trầm Hương → Ga Nha Trang',
+    reward: 95000,
+    startTp: 'nhatrang',
+    waypoints: [
+      [-29.1, 69.8], [-44, -140], [-180, -260], [-420, -400], [-680, -560],
+      [-980, -720], [-1210, -840], [-1375.8, -908.5],
+    ],
+  },
+  {
+    name: 'Ga Nha Trang → Chùa Long Sơn',
+    reward: 85000,
+    startTp: 'ga',
+    waypoints: [
+      [-1375.8, -908.5], [-1460, -960], [-1580, -1045], [-1700, -1120], [-1775, -1180],
+    ],
+  },
+  {
+    name: 'Tháp Trầm Hương → Chợ Đầm',
+    reward: 105000,
+    startTp: 'nhatrang',
+    waypoints: [
+      [-29.1, 69.8], [-48, -180], [-88, -540], [-140, -920], [-250, -1240],
+      [-410, -1450], [-565, -1610],
+    ],
+  },
+  {
+    name: 'Tháp Trầm Hương → Nhà Thờ Núi',
+    reward: 90000,
+    startTp: 'nhatrang',
+    waypoints: [
+      [-29.1, 69.8], [-46, -150], [-220, -280], [-490, -430], [-740, -580], [-955, -695],
+    ],
+  },
+  {
+    name: 'Chợ Đầm → KĐT Hà Quang 2',
+    reward: 145000,
+    startTp: null,
+    waypoints: [
+      [-571, -1626], [-860, -1480], [-1240, -1220], [-1640, -960],
+      [-2060, -720], [-2539.6, -503.4],
+    ],
+  },
+];
+
+// 6 cổng Checkpoint dọc Đèo Khánh Lê (tọa độ world đã cộng OFS_X = -12000)
+const PASS_CHECKPOINTS = [
+  { x: -235.0 + OFS_X, y: 3.8, z: -168.0, label: 'Đoạn khởi leo' },
+  { x: -335.0 + OFS_X, y: 12.0, z: -135.0, label: 'Cua tay áo 1' },
+  { x: -365.0 + OFS_X, y: 19.5, z: -66.0, label: 'Vượt dốc đá' },
+  { x: -495.0 + OFS_X, y: 29.0, z: -212.0, label: 'Cua tay áo 2' },
+  { x: -615.0 + OFS_X, y: 37.5, z: -165.0, label: 'Cua tay áo 3' },
+  { x: -794.0 + OFS_X, y: 46.04, z: -170.0, label: 'Cổng Đông Đà Lạt' },
+];
+
+function fmtMoney(v) {
+  return `${Math.round(v).toLocaleString('vi-VN')} đ`;
+}
+
+function fmtTime(sec) {
+  const s = Math.max(0, sec);
+  const m = Math.floor(s / 60);
+  const rem = s - m * 60;
+  return `${String(m).padStart(2, '0')}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
+}
+
+export class MissionManager {
+  constructor({ scene, car, map, hud, minimap, audio, teleportTo }) {
+    this.scene = scene;
+    this.car = car;
+    this.map = map;
+    this.hud = hud;
+    this.minimap = minimap;
+    this.audio = audio;
+    this.teleportTo = teleportTo;
+
+    this.mode = null; // null | 'taxi' | 'b2' | 'timeattack'
+    this.routeIdx = 0;
+    this.elapsed = 0;
+    this.comfort = 100;
+    this.score = 100;
+    this.stage = 0;
+    this.dest = null;
+    this.waypoints = null;
+    this.cpIdx = 0;
+    this._startPos = null;
+    this._sawSignal = false;
+    this._sawGear3 = false;
+    this._sawSpeed45 = false;
+    this._lastCrashSeq = car?.crashSeq || 0;
+    this._lastEngineOn = !!car?.engineOn;
+    this._lastMsgSeq = car?._msgSeq || 0;
+    this._lastHudAt = 0;
+    this._doneTimer = 0;
+    this._doneBanner = '';
+
+    this.career = this._loadCareer();
+
+    // DOM refs
+    this.elHud = typeof document !== 'undefined' ? document.getElementById('mission-hud') : null;
+    this.elTitle = typeof document !== 'undefined' ? document.getElementById('mission-title') : null;
+    this.elObjective = typeof document !== 'undefined' ? document.getElementById('mission-objective') : null;
+    this.elStats = typeof document !== 'undefined' ? document.getElementById('mission-stats') : null;
+    this.elCareer = typeof document !== 'undefined' ? document.getElementById('career-summary') : null;
+
+    // 3D Glowing Destination Beacon (1 ring + 1 translucent pillar)
+    this.beaconGroup = new THREE.Group();
+    this.beaconGroup.visible = false;
+    const ringGeo = new THREE.RingGeometry(4.2, 5.4, 32);
+    ringGeo.rotateX(-Math.PI * 0.5);
+    this.beaconRingMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ring = new THREE.Mesh(ringGeo, this.beaconRingMat);
+    ring.position.y = 0.14;
+    ring.userData.ignoreGTAO = true;
+    const pilGeo = new THREE.CylinderGeometry(3.8, 4.4, 24, 20, 1, true);
+    this.beaconPilMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const pil = new THREE.Mesh(pilGeo, this.beaconPilMat);
+    pil.position.y = 12;
+    pil.userData.ignoreGTAO = true;
+    this.beaconGroup.add(ring, pil);
+    scene.add(this.beaconGroup);
+
+    // 3D Checkpoint Gates for Đèo Khánh Lê Time Attack
+    this.gateGroup = new THREE.Group();
+    this.gateGroup.visible = false;
+    this.gates = [];
+    const postGeo = new THREE.CylinderGeometry(0.22, 0.26, 7.5, 8);
+    const barGeo = new THREE.BoxGeometry(13.5, 0.65, 0.5);
+    for (let i = 0; i < PASS_CHECKPOINTS.length; i++) {
+      const cp = PASS_CHECKPOINTS[i];
+      const next = PASS_CHECKPOINTS[Math.min(PASS_CHECKPOINTS.length - 1, i + 1)];
+      const prev = PASS_CHECKPOINTS[Math.max(0, i - 1)];
+      const yaw = Math.atan2(next.x - prev.x, next.z - prev.z);
+      const gg = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({
+        color: i === PASS_CHECKPOINTS.length - 1 ? 0xfacc15 : 0x22d3ee,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const pL = new THREE.Mesh(postGeo, mat); pL.position.set(-6.5, 3.75, 0); pL.userData.ignoreGTAO = true;
+      const pR = new THREE.Mesh(postGeo, mat); pR.position.set(6.5, 3.75, 0); pR.userData.ignoreGTAO = true;
+      const bar = new THREE.Mesh(barGeo, mat); bar.position.set(0, 7.3, 0); bar.userData.ignoreGTAO = true;
+      gg.add(pL, pR, bar);
+      gg.position.set(cp.x, cp.y, cp.z);
+      gg.rotation.y = yaw;
+      gg.userData.mat = mat;
+      this.gateGroup.add(gg);
+      this.gates.push(gg);
+    }
+    scene.add(this.gateGroup);
+
+    this._renderCareerSummary();
+  }
+
+  _loadCareer() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return { earnings: 0, trips: 0, bestTimeSec: null, b2Passed: false, ...JSON.parse(raw) };
+    } catch (_) { /* ignore storage errors */ }
+    return { earnings: 0, trips: 0, bestTimeSec: null, b2Passed: false };
+  }
+
+  _saveCareer() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.career));
+    } catch (_) { /* ignore */ }
+    this._renderCareerSummary();
+  }
+
+  _renderCareerSummary() {
+    if (!this.elCareer) return;
+    const best = this.career.bestTimeSec ? fmtTime(this.career.bestTimeSec) : '--:--';
+    this.elCareer.textContent = `💰 ${fmtMoney(this.career.earnings)} • ${this.career.trips} cuốc • Kỷ lục đèo: ${best}`;
+  }
+
+  _showBeacon(x, y, z, colorHex = 0x22d3ee) {
+    this.beaconGroup.position.set(x, y, z);
+    this.beaconRingMat.color.setHex(colorHex);
+    this.beaconPilMat.color.setHex(colorHex);
+    this.beaconGroup.visible = true;
+  }
+
+  _hideVisuals() {
+    this.beaconGroup.visible = false;
+    this.gateGroup.visible = false;
+    if (this.minimap?.setRoute) this.minimap.setRoute(null, null);
+  }
+
+  stop(toastMsg = null) {
+    this.mode = null;
+    this.dest = null;
+    this.waypoints = null;
+    this._doneTimer = 0;
+    this._hideVisuals();
+    this.elHud?.classList.add('hidden');
+    if (toastMsg && this.hud?.showToast) this.hud.showToast(toastMsg, 2400);
+  }
+
+  start(mode, opts = {}) {
+    this.stop();
+    this.mode = mode;
+    this.elapsed = 0;
+    this.comfort = 100;
+    this.score = 100;
+    this.stage = 0;
+    this._doneTimer = 0;
+    this._doneBanner = '';
+    this._lastCrashSeq = this.car?.crashSeq || 0;
+    this._lastEngineOn = !!this.car?.engineOn;
+    this._lastMsgSeq = this.car?._msgSeq || 0;
+
+    if (mode === 'taxi') {
+      const idx = opts.routeIdx !== undefined ? opts.routeIdx % TAXI_ROUTES.length : this.routeIdx;
+      this.routeIdx = (idx + 1) % TAXI_ROUTES.length;
+      const route = TAXI_ROUTES[idx];
+      this.currentRoute = route;
+      if (route.startTp && this.teleportTo && !opts.noTeleport) this.teleportTo(route.startTp, true);
+      const last = route.waypoints[route.waypoints.length - 1];
+      this.waypoints = route.waypoints;
+      this.dest = { x: last[0], y: 0.0, z: last[1] };
+      this._showBeacon(this.dest.x, 0.05, this.dest.z, 0x22d3ee);
+      if (this.minimap?.setRoute) this.minimap.setRoute(this.waypoints, this.dest);
+      this.hud?.showToast(`🚕 Nhận cuốc: ${route.name}`, 3200);
+    } else if (mode === 'b2') {
+      if (this.car && this.car.transmission !== 'Manual') {
+        this.car.transmission = 'Manual';
+        this.car.gear = 0;
+      }
+      if (this.teleportTo && !opts.noTeleport) this.teleportTo('nhatrang', true);
+      const cp = this.car.carGroup.position;
+      this._startPos = { x: cp.x, z: cp.z };
+      this._sawSignal = false;
+      this._sawGear3 = false;
+      this._sawSpeed45 = false;
+      // Điểm dừng bài thi 3: phía trước ~180 m dọc Trần Phú
+      this.dest = { x: cp.x - 19.5, y: 0.0, z: cp.z - 178.0 };
+      this.waypoints = [[cp.x, cp.z], [this.dest.x, this.dest.z]];
+      this._showBeacon(this.dest.x, 0.05, this.dest.z, 0xfacc15);
+      if (this.minimap?.setRoute) this.minimap.setRoute(this.waypoints, this.dest);
+      this.hud?.showToast('🎓 Bắt đầu Sát hạch B2 (Số sàn 5MT) — 100 điểm', 3200);
+    } else if (mode === 'timeattack') {
+      if (this.teleportTo && !opts.noTeleport) this.teleportTo('pass', true);
+      this.cpIdx = 0;
+      this.gateGroup.visible = true;
+      for (let i = 0; i < this.gates.length; i++) {
+        this.gates[i].visible = true;
+        this.gates[i].userData.mat.opacity = i === 0 ? 0.85 : 0.28;
+      }
+      const cp0 = PASS_CHECKPOINTS[0];
+      this.dest = { x: cp0.x, y: cp0.y, z: cp0.z };
+      this.waypoints = PASS_CHECKPOINTS.map((p) => [p.x, p.z]);
+      if (this.minimap?.setRoute) this.minimap.setRoute(this.waypoints, this.dest);
+      this.hud?.showToast('⏱️ Time Attack Đèo Khánh Lê (QL.27C) — Vượt 6 cổng lên Đà Lạt!', 3200);
+    }
+
+    this.elHud?.classList.remove('hidden');
+    const cp0 = this.car?.carGroup?.position;
+    const dist0 = (this.dest && cp0) ? Math.hypot(cp0.x - this.dest.x, cp0.z - this.dest.z) : 0;
+    this._renderHud(dist0, true);
+    return { mode: this.mode, dest: this.dest, hasRoute: !!this.minimap?.hasRoute };
+  }
+
+  _renderHud(distM, force = false) {
+    if (!this.elHud || !this.mode) return;
+    const now = performance.now();
+    if (!force && now - this._lastHudAt < 100) return;
+    this._lastHudAt = now;
+
+    if (this._doneTimer > 0) {
+      if (this.elTitle) this.elTitle.textContent = 'HOÀN THÀNH';
+      if (this.elObjective) this.elObjective.textContent = this._doneBanner;
+      if (this.elStats) this.elStats.textContent = `Tổng thu nhập: ${fmtMoney(this.career.earnings)}`;
+      return;
+    }
+
+    if (this.mode === 'taxi') {
+      if (this.elTitle) this.elTitle.textContent = '🚕 TAXI DU LỊCH NHA TRANG';
+      if (this.elObjective) this.elObjective.textContent = this.currentRoute?.name || '';
+      if (this.elStats) {
+        this.elStats.textContent = `Còn ${Math.round(distM)} m • Êm ái: ${Math.round(this.comfort)}% • ${fmtTime(this.elapsed)}`;
+      }
+    } else if (this.mode === 'b2') {
+      const steps = [
+        'Bài 1: Đề máy & khởi hành số 1 (30 m)',
+        'Bài 2: Lên số ≥ 3, đạt 45 km/h & bật xi-nhan',
+        `Bài 3: Phanh êm dừng đúng vạch đích (${Math.round(distM)} m)`,
+        'Bài 4: Về số 1 khởi hành qua vạch kết thúc',
+      ];
+      if (this.elTitle) this.elTitle.textContent = '🎓 SÁT HẠCH BẰNG B2 (5MT)';
+      if (this.elObjective) this.elObjective.textContent = steps[Math.min(3, this.stage)];
+      if (this.elStats) this.elStats.textContent = `Điểm: ${this.score}/100 • ${fmtTime(this.elapsed)}`;
+    } else if (this.mode === 'timeattack') {
+      const cp = PASS_CHECKPOINTS[Math.min(this.cpIdx, PASS_CHECKPOINTS.length - 1)];
+      const best = this.career.bestTimeSec ? ` • Kỷ lục: ${fmtTime(this.career.bestTimeSec)}` : '';
+      if (this.elTitle) this.elTitle.textContent = '⏱️ TIME ATTACK ĐÈO KHÁNH LÊ';
+      if (this.elObjective) this.elObjective.textContent = `Cổng ${this.cpIdx + 1}/${PASS_CHECKPOINTS.length}: ${cp.label}`;
+      if (this.elStats) this.elStats.textContent = `${fmtTime(this.elapsed)} • Còn ${Math.round(distM)} m${best}`;
+    }
+  }
+
+  update(dt, car, carPos, longG = 0, latG = 0) {
+    if (!this.mode || !carPos) return null;
+
+    if (this._doneTimer > 0) {
+      this._doneTimer -= dt;
+      if (this._doneTimer <= 0) this.stop();
+      return { mode: this.mode, done: true };
+    }
+
+    this.elapsed += dt;
+    const speedKmh = Math.abs(car.speedMS || 0) * 3.6;
+    const distM = this.dest ? Math.hypot(carPos.x - this.dest.x, carPos.z - this.dest.z) : 0;
+
+    // Nhấp nhô nhẹ cột ánh sáng đích
+    if (this.beaconGroup.visible) {
+      this.beaconPilMat.opacity = 0.11 + Math.sin(this.elapsed * 3.2) * 0.045;
+      this.beaconRingMat.opacity = 0.62 + Math.sin(this.elapsed * 4.0) * 0.22;
+    }
+
+    // Theo dõi va chạm / chết máy / nghiến số
+    const crashed = (car.crashSeq || 0) !== this._lastCrashSeq;
+    if (crashed) this._lastCrashSeq = car.crashSeq || 0;
+    const stalled = this._lastEngineOn && !car.engineOn && speedKmh < 8;
+    this._lastEngineOn = !!car.engineOn;
+
+    if (this.mode === 'taxi') {
+      const gTot = Math.hypot(longG, latG);
+      if (gTot > 0.85) this.comfort = Math.max(0, this.comfort - (gTot - 0.85) * 26 * dt);
+      if (crashed) {
+        this.comfort = Math.max(0, this.comfort - 14);
+        this.hud?.showToast('⚠️ Va chạm! Khách giật mình (-14% êm ái)', 2000);
+      }
+      if (distM < 14 && speedKmh < 18) {
+        const stars = this.comfort >= 85 ? 3 : (this.comfort >= 60 ? 2 : 1);
+        const mult = stars === 3 ? 1.25 : (stars === 2 ? 1.0 : 0.7);
+        const earned = Math.round((this.currentRoute?.reward || 100000) * mult);
+        this.career.earnings += earned;
+        this.career.trips += 1;
+        this._saveCareer();
+        this.audio?.playMissionChime?.(true);
+        this._doneBanner = `${'★'.repeat(stars)} +${fmtMoney(earned)} (Êm ${Math.round(this.comfort)}%)`;
+        this._doneTimer = 4.2;
+        this._hideVisuals();
+        this.hud?.showToast(`🎉 Hoàn thành cuốc! ${this._doneBanner}`, 4200);
+        this._renderHud(0, true);
+      }
+    } else if (this.mode === 'b2') {
+      if (crashed) { this.score = Math.max(0, this.score - 20); this.hud?.showToast('❌ Va chạm (-20 điểm)', 2000); }
+      if (stalled && this.stage < 4) { this.score = Math.max(0, this.score - 10); this.hud?.showToast('❌ Chết máy (-10 điểm)', 2000); }
+      if (car._msgSeq !== this._lastMsgSeq) {
+        this._lastMsgSeq = car._msgSeq;
+        if (car.message && car.message.includes('Chưa') && car.message.includes('sang số')) {
+          this.score = Math.max(0, this.score - 5);
+        }
+      }
+      const traveled = this._startPos ? Math.hypot(carPos.x - this._startPos.x, carPos.z - this._startPos.z) : 0;
+      if (this.stage === 0 && car.engineOn && traveled >= 30) {
+        this.stage = 1;
+        this.audio?.playMissionChime?.(true);
+        this.hud?.showToast('✅ Qua Bài 1! Tăng lên số 3, 45 km/h & bật xi-nhan', 2800);
+      } else if (this.stage === 1) {
+        if (car.gear >= 3) this._sawGear3 = true;
+        if (speedKmh >= 45) this._sawSpeed45 = true;
+        const sl = car.signalLamps?.();
+        if (sl?.L || sl?.R) this._sawSignal = true;
+        if (this._sawGear3 && this._sawSpeed45 && this._sawSignal) {
+          this.stage = 2;
+          this.audio?.playMissionChime?.(true);
+          this.hud?.showToast('✅ Qua Bài 2! Dừng hẳn trong vạch vàng phía trước', 2800);
+        }
+      } else if (this.stage === 2 && distM < 10 && speedKmh < 1.2) {
+        this.stage = 3;
+        this._startPos = { x: carPos.x, z: carPos.z };
+        this.audio?.playMissionChime?.(true);
+        this.hud?.showToast('✅ Dừng chuẩn! Về số 1 khởi hành qua vạch đích (25 m)', 2800);
+      } else if (this.stage === 3 && traveled >= 25 && car.gear >= 1) {
+        const passed = this.score >= 80;
+        if (passed) {
+          this.career.b2Passed = true;
+          this.career.earnings += 150000;
+          this._saveCareer();
+        }
+        this.audio?.playMissionChime?.(passed);
+        this._doneBanner = passed
+          ? `ĐẠT B2! ${this.score}/100 điểm (+150.000 đ)`
+          : `CHƯA ĐẠT (${this.score}/100 điểm — cần ≥ 80)`;
+        this._doneTimer = 4.5;
+        this._hideVisuals();
+        this.hud?.showToast(this._doneBanner, 4500);
+        this._renderHud(0, true);
+      }
+    } else if (this.mode === 'timeattack') {
+      if (distM < 13.5) {
+        this.audio?.playMissionChime?.(true);
+        this.gates[this.cpIdx].visible = false;
+        this.cpIdx++;
+        if (this.cpIdx >= PASS_CHECKPOINTS.length) {
+          const isBest = !this.career.bestTimeSec || this.elapsed < this.career.bestTimeSec;
+          if (isBest) this.career.bestTimeSec = this.elapsed;
+          this.career.earnings += 200000;
+          this._saveCareer();
+          this._doneBanner = `${isBest ? '🏆 KỶ LỤC MỚI! ' : ''}${fmtTime(this.elapsed)} (+200.000 đ)`;
+          this._doneTimer = 4.8;
+          this._hideVisuals();
+          this.hud?.showToast(this._doneBanner, 4800);
+          this._renderHud(0, true);
+        } else {
+          const nxt = PASS_CHECKPOINTS[this.cpIdx];
+          this.dest = { x: nxt.x, y: nxt.y, z: nxt.z };
+          this.gates[this.cpIdx].userData.mat.opacity = 0.85;
+          if (this.minimap?.setRoute) {
+            this.minimap.setRoute(PASS_CHECKPOINTS.slice(this.cpIdx).map((p) => [p.x, p.z]), this.dest);
+          }
+          this.hud?.showToast(`CP ${this.cpIdx}/${PASS_CHECKPOINTS.length} • ${fmtTime(this.elapsed)}`, 1600);
+        }
+      }
+    }
+
+    this._renderHud(distM, false);
+    return { mode: this.mode, distM, elapsed: this.elapsed, score: this.score, comfort: this.comfort };
+  }
+}

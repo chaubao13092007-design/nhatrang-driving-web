@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
 
 // Hệ thống giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe máy có người lái) & người đi bộ dạo Quảng trường 2/4
 // - Toàn bộ bám 100% tim đường OSM thật (Trần Phú bắc/nam qua Cầu Trần Phú + các trục đường chính nội đô).
@@ -230,8 +230,99 @@ function makeMovingMotoGeos() {
   return { bodyGeo, darkGeo, headGeo: toNI(head), tailGeo: toNI(tail) };
 }
 
+function setLimbAttr(geo, id, pivotY) {
+  const n = geo.attributes.position.count;
+  const arr = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    arr[i * 2] = id;
+    arr[i * 2 + 1] = pivotY;
+  }
+  geo.setAttribute('aLimb', new THREE.BufferAttribute(arr, 2));
+  return geo;
+}
+
+function bakeWheelAxleAttribute(geo) {
+  if (!geo || !geo.attributes?.position) return geo;
+  const pos = geo.attributes.position;
+  const n = pos.count;
+  let fSumY = 0, fSumZ = 0, fCnt = 0;
+  let rSumY = 0, rSumZ = 0, rCnt = 0;
+  for (let i = 0; i < n; i++) {
+    const y = pos.getY(i), z = pos.getZ(i);
+    if (z >= 0) { fSumY += y; fSumZ += z; fCnt++; }
+    else { rSumY += y; rSumZ += z; rCnt++; }
+  }
+  const fY = fCnt ? fSumY / fCnt : 0.32, fZ = fCnt ? fSumZ / fCnt : 1.34;
+  const rY = rCnt ? rSumY / rCnt : 0.32, rZ = rCnt ? rSumZ / rCnt : -1.34;
+  const out = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const z = pos.getZ(i);
+    if (z >= 0) { out[i * 2] = fY; out[i * 2 + 1] = fZ; }
+    else { out[i * 2] = rY; out[i * 2 + 1] = rZ; }
+  }
+  geo.setAttribute('aAxleYZ', new THREE.BufferAttribute(out, 2));
+  return geo;
+}
+
+function makeTireSpinMaterial(baseMat) {
+  const m = baseMat.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aAxleYZ;\nattribute float aWheelSpin;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          float _dy = transformed.y - aAxleYZ.x;
+          float _dz = transformed.z - aAxleYZ.y;
+          float _cs = cos(aWheelSpin);
+          float _sn = sin(aWheelSpin);
+          transformed.y = aAxleYZ.x + (_dy * _cs - _dz * _sn);
+          transformed.z = aAxleYZ.y + (_dy * _sn + _dz * _cs);
+        }`
+      );
+  };
+  m.customProgramCacheKey = () => 'ntTireSpin';
+  return m;
+}
+
+function makePedWalkMaterial(baseMat, sharedUniforms) {
+  const m = baseMat.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uPedTime = sharedUniforms.uPedTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uPedTime;\nattribute vec2 aLimb;\nattribute vec2 aPedPhase;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          float _ph = uPedTime * 5.0 * aPedPhase.y + aPedPhase.x;
+          float _sw = sin(_ph);
+          float _bob = abs(_sw) * 0.035;
+          float _id = aLimb.x;
+          float _ang = 0.0;
+          if (abs(_id - 1.0) < 0.1) _ang = -0.34 * _sw;
+          else if (abs(_id + 1.0) < 0.1) _ang = 0.34 * _sw;
+          else if (abs(_id - 2.0) < 0.1) _ang = 0.44 * _sw;
+          else if (abs(_id + 2.0) < 0.1) _ang = -0.44 * _sw;
+          if (abs(_ang) > 0.0001) {
+            float _dy = transformed.y - aLimb.y;
+            float _dz = transformed.z;
+            float _cs = cos(_ang);
+            float _sn = sin(_ang);
+            transformed.y = aLimb.y + (_dy * _cs - _dz * _sn);
+            transformed.z = _dy * _sn + _dz * _cs;
+          }
+          transformed.y += _bob;
+        }`
+      );
+  };
+  m.customProgramCacheKey = () => 'ntPedWalk';
+  return m;
+}
+
 function makePedGeos() {
-  // Người đi bộ tỉ lệ cân đối: vai thon, cánh tay tự nhiên, quần dài + giày & tóc gọn
+  // Người đi bộ tỉ lệ cân đối + gắn nhãn khớp vai/hông cho GPU Vertex-Shader Walk Cycle (0 draw call thêm!)
   const torso = new THREE.CylinderGeometry(0.19, 0.16, 0.54, 8);
   torso.scale(1.15, 1.0, 0.68); torso.translate(0, 1.18, 0);
   const armL = new THREE.CylinderGeometry(0.052, 0.044, 0.50, 6); armL.rotateZ(0.12); armL.translate(-0.24, 1.14, 0);
@@ -242,13 +333,22 @@ function makePedGeos() {
   const shoeR = new THREE.BoxGeometry(0.10, 0.08, 0.22); shoeR.translate(0.10, 0.04, 0.04);
   const head = new THREE.SphereGeometry(0.132, 10, 8); head.scale(0.95, 1.08, 0.98); head.translate(0, 1.60, 0);
   return {
-    shirtGeo: mergeGeometries([toNI(torso), toNI(armL), toNI(armR)], false),
-    pantsGeo: mergeGeometries([toNI(legL), toNI(legR), toNI(shoeL), toNI(shoeR)], false),
-    headGeo: toNI(head),
+    shirtGeo: mergeGeometries([
+      setLimbAttr(toNI(torso), 0, 0),
+      setLimbAttr(toNI(armL), 1, 1.36),
+      setLimbAttr(toNI(armR), -1, 1.36),
+    ], false),
+    pantsGeo: mergeGeometries([
+      setLimbAttr(toNI(legL), 2, 0.82),
+      setLimbAttr(toNI(legR), -2, 0.82),
+      setLimbAttr(toNI(shoeL), 2, 0.82),
+      setLimbAttr(toNI(shoeR), -2, 0.82),
+    ], false),
+    headGeo: setLimbAttr(toNI(head), 0, 0),
   };
 }
 
-export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, loader = null }) {
+export async function buildNhaTrangTraffic({ RAPIER = null, world = null, parent, cityData, yPlaza = 0.15, loader = null, getSignalPhase = null }) {
   const group = new THREE.Group();
   group.name = 'NT_Traffic_And_Peds';
   parent.add(group);
@@ -357,6 +457,7 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
         sx: 1.0,
         sy: 0.96 + h01(seedOff + i * 3.1) * 0.18,
         sz: 1.0,
+        wheelSpin: 0,
         colorHex: carPalette[(i + seedOff) % carPalette.length],
         x: 0, y: 0, z: 0, yaw: 0, dx: 0, dz: 1,
       });
@@ -373,6 +474,7 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
         s: (((idxInPath + 0.35) / perPath) * path.total) % path.total,
         speed: 8.2 + h01(seedOff + i * 4.1) * 1.6,
         curSpeed: 8.5,
+        wheelSpin: 0,
         colorHex: busPalette[i % busPalette.length],
         x: 0, y: 0, z: 0, yaw: 0, dx: 0, dz: 1,
       });
@@ -404,41 +506,41 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
   addMotosOn(tpMotoPaths, 68, 500, true);
   addMotosOn(cityMotoPaths, 44, 700, false);
 
-  // Người đi bộ dạo Quảng trường 2/4, sân Tháp Trầm Hương & du khách tản bộ trên bãi biển Nha Trang (54 người!)
+  // Người đi bộ dạo Quảng trường 2/4, vỉa hè Trần Phú & bãi cát biển Nha Trang (90 người, màu sắc tự nhiên!)
   const sqX = 15.2, sqZ = 140.0, sqYaw = 0.138;
   const cs = Math.cos(sqYaw), ss = Math.sin(sqYaw);
   const toSq = (lx, lz) => [sqX + lx * cs + lz * ss, sqZ - lx * ss + lz * cs];
   const peds = [];
-  const shirtColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x10b981, 0xf8fafc, 0xec4899, 0x06b6d4, 0x8b5cf6];
-  for (let i = 0; i < 34; i++) {
-    // Giữ người đi bộ hoàn toàn ngoài bệ Đài Cột Cờ (lx=7.5±6.5, lz=42±6.5) & tránh sân khấu cuối Nam
-    const lanes = [-14.5, -9.2, -4.0, 0.2, 16.2];
+  const shirtColors = [0xf1efe9, 0x1e3a5f, 0x60a5fa, 0xd6c7b2, 0x374151, 0xc29b45, 0xa84b3c, 0x4b6358];
+  for (let i = 0; i < 54; i++) {
+    // 54 người dọc Quảng trường 2/4 & vỉa hè biển Trần Phú (ngoài bệ Đài Cột Cờ)
+    const lanes = [-16.2, -13.4, -9.2, -4.0, 0.2, 16.2];
     const laneX = lanes[i % lanes.length];
-    const z0 = -90 + h01(i * 4.7) * 140;
+    const z0 = -240 + h01(i * 4.7) * 420;
     peds.push({
       lx: laneX,
       lz: z0,
-      minZ: -92,
-      maxZ: laneX > 1 ? 30 : 62,
+      minZ: -260,
+      maxZ: laneX > 1 ? 30 : 185,
       yBase: yPlaza,
       dir: i % 2 === 0 ? 1 : -1,
-      speed: 1.0 + h01(i * 8.3) * 0.45,
+      speed: 0.95 + h01(i * 8.3) * 0.45,
       phase: h01(i * 15.1) * Math.PI * 2,
       colorHex: shirtColors[i % shirtColors.length],
     });
   }
-  // 20 du khách đi dạo dọc bãi cát biển & mép sóng (y = 0.0)
-  for (let i = 0; i < 20; i++) {
-    const beachX = 28 + h01(i * 6.3) * 26;
-    const z0 = -150 + h01(i * 9.1) * 320;
+  // 36 du khách đi dạo dọc bãi cát biển & mép sóng (y = 0.0)
+  for (let i = 0; i < 36; i++) {
+    const beachX = 28 + h01(i * 6.3) * 32;
+    const z0 = -320 + h01(i * 9.1) * 640;
     peds.push({
       lx: beachX,
       lz: z0,
-      minZ: -160,
-      maxZ: 170,
+      minZ: -340,
+      maxZ: 340,
       yBase: 0.0,
       dir: i % 2 === 0 ? 1 : -1,
-      speed: 0.85 + h01(i * 5.7) * 0.35,
+      speed: 0.80 + h01(i * 5.7) * 0.38,
       phase: h01(i * 11.4) * Math.PI * 2,
       colorHex: shirtColors[(i + 3) % shirtColors.length],
     });
@@ -453,14 +555,14 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
   const kg = (name, fallback) => (kitGeos && kitGeos.has(name) ? kitGeos.get(name) : fallback);
   const carBodyGeo = kg('Car_Body', carG.bodyGeo);
   const carGlassGeo = kg('Car_Glass', carG.darkGeo);
-  const carTireGeo = kitGeos?.get('Car_Tire') || null;
+  const carTireGeo = kitGeos?.get('Car_Tire') ? bakeWheelAxleAttribute(kitGeos.get('Car_Tire').clone()) : null;
   const carTrimGeo = kg('Car_Trim', carG.trimGeo);
   const carHeadGeo = kg('Car_Head', carG.headGeo);
   const carTailGeo = kg('Car_Tail', carG.tailGeo);
 
   const busBodyGeo = kg('Bus_Body', busG.bodyGeo);
   const busGlassGeo = kg('Bus_Glass', busG.darkGeo);
-  const busTireGeo = kitGeos?.get('Bus_Tire') || null;
+  const busTireGeo = kitGeos?.get('Bus_Tire') ? bakeWheelAxleAttribute(kitGeos.get('Bus_Tire').clone()) : null;
   const busTrimGeo = kg('Bus_Trim', busG.trimGeo);
   const busHeadGeo = kg('Bus_Head', busG.headGeo);
   const busTailGeo = kg('Bus_Tail', busG.tailGeo);
@@ -479,9 +581,9 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
     color: 0x12202e, roughness: 0.06, metalness: 0.28,
     clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.55,
   });
-  const tireMat = new THREE.MeshStandardMaterial({
+  const tireMat = makeTireSpinMaterial(new THREE.MeshStandardMaterial({
     color: 0x1a1c20, roughness: 0.92, metalness: 0.0,
-  });
+  }));
   const carTrimMat = new THREE.MeshStandardMaterial({
     color: 0xd8e0e8, roughness: 0.22, metalness: 0.85,
   });
@@ -493,9 +595,10 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
   const motoRiderMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.80 });
   const riderColors = [0x1e3a5f, 0x334155, 0x4b5563, 0x3f4e3c, 0x6b7280, 0x7c2d12, 0xcbd5e1, 0x9a3412, 0x1e293b];
 
-  const pedShirtMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-  const pedPantsMat = new THREE.MeshStandardMaterial({ color: 0x263240, roughness: 0.88 });
-  const pedHeadMat = new THREE.MeshStandardMaterial({ color: 0xdfb18c, roughness: 0.75 });
+  const pedUniforms = { uPedTime: { value: 0 } };
+  const pedShirtMat = makePedWalkMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), pedUniforms);
+  const pedPantsMat = makePedWalkMaterial(new THREE.MeshStandardMaterial({ color: 0x263240, roughness: 0.88 }), pedUniforms);
+  const pedHeadMat = makePedWalkMaterial(new THREE.MeshStandardMaterial({ color: 0xdfb18c, roughness: 0.75 }), pedUniforms);
 
   const mkIM = (geo, mat, count, cast = false) => {
     const m = new THREE.InstancedMesh(geo, mat, Math.max(1, count));
@@ -507,6 +610,90 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
     group.add(m);
     return m;
   };
+
+  const carSpinArr = new Float32Array(Math.max(1, cars.length));
+  const carSpinAttr = new THREE.InstancedBufferAttribute(carSpinArr, 1);
+  if (carTireGeo) carTireGeo.setAttribute('aWheelSpin', carSpinAttr);
+  const busSpinArr = new Float32Array(Math.max(1, buses.length));
+  const busSpinAttr = new THREE.InstancedBufferAttribute(busSpinArr, 1);
+  if (busTireGeo) busTireGeo.setAttribute('aWheelSpin', busSpinAttr);
+
+  const pedPhaseArr = new Float32Array(Math.max(1, peds.length) * 2);
+  for (let i = 0; i < peds.length; i++) {
+    pedPhaseArr[i * 2] = peds[i].phase;
+    pedPhaseArr[i * 2 + 1] = peds[i].speed;
+  }
+  const pedPhaseAttr = new THREE.InstancedBufferAttribute(pedPhaseArr, 2);
+  pedG.shirtGeo.setAttribute('aPedPhase', pedPhaseAttr);
+  pedG.pantsGeo.setAttribute('aPedPhase', pedPhaseAttr);
+  pedG.headGeo.setAttribute('aPedPhase', pedPhaseAttr);
+
+  // Pool 16 Kinematic Rapier Colliders (10 ô tô, 2 xe khách, 4 xe máy) tự bám các xe AI gần người chơi (< 75 m)!
+  const colPool = [];
+  const mkSlot = (type, hx, hy, hz, halfH) => {
+    if (!RAPIER || !world) return null;
+    const rb = world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500, 0)
+    );
+    world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setFriction(0.6), rb);
+    return { type, rb, halfH, parked: true, target: null };
+  };
+  if (RAPIER && world) {
+    for (let i = 0; i < 10; i++) colPool.push(mkSlot('car', 0.92, 0.72, 2.22, 0.78));
+    for (let i = 0; i < 2; i++) colPool.push(mkSlot('bus', 1.26, 1.55, 4.80, 1.62));
+    for (let i = 0; i < 4; i++) colPool.push(mkSlot('moto', 0.38, 0.65, 0.95, 0.70));
+  }
+  const carSlots = colPool.filter((s) => s.type === 'car');
+  const busSlots = colPool.filter((s) => s.type === 'bus');
+  const motoSlots = colPool.filter((s) => s.type === 'moto');
+  let activeColliders = 0;
+
+  // Lọc cụm đèn tín hiệu giao thông nằm gần các tuyến đường AI để xe dừng đúng đèn đỏ
+  const signalNodes = [];
+  if (Array.isArray(cityData?.signals)) {
+    for (const sg of cityData.signals) {
+      if (!sg || sg.length < 2) continue;
+      signalNodes.push([sg[0], sg[1]]);
+    }
+  }
+
+  function updateColliderGroup(slots, list, playerPos) {
+    if (!slots.length || !playerPos) return 0;
+    const cand = [];
+    const maxD2 = 75 * 75;
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i];
+      const dx = v.x - playerPos.x, dz = v.z - playerPos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < maxD2) cand.push({ v, d2 });
+    }
+    cand.sort((a, b) => a.d2 - b.d2);
+    let used = 0;
+    for (let i = 0; i < slots.length; i++) {
+      const sl = slots[i];
+      if (i < cand.length) {
+        const { v, d2 } = cand[i];
+        // Tránh bật collider mới đè đúng vào thân xe người chơi!
+        if (sl.parked && d2 < 4.2 * 4.2) {
+          sl.rb.setNextKinematicTranslation({ x: 0, y: -500, z: 0 });
+          sl.target = null;
+          continue;
+        }
+        sl.parked = false;
+        sl.target = v;
+        sl.rb.setNextKinematicTranslation({ x: v.x, y: v.y + sl.halfH, z: v.z });
+        sl.rb.setNextKinematicRotation({ x: 0, y: Math.sin(v.yaw * 0.5), z: 0, w: Math.cos(v.yaw * 0.5) });
+        used++;
+      } else {
+        if (!sl.parked) {
+          sl.parked = true;
+          sl.target = null;
+          sl.rb.setNextKinematicTranslation({ x: 0, y: -500, z: 0 });
+        }
+      }
+    }
+    return used;
+  }
 
   const col = new THREE.Color();
   const imCarBody = mkIM(carBodyGeo, carBodyMat, cars.length, true);
@@ -566,10 +753,23 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
   const smp = { x: 0, y: 0, z: 0, yaw: 0, dx: 0, dz: 1 };
   let lastT = null;
 
-  function stepVehicles(list, dt, playerPos, others = list) {
+  function stepVehicles(list, dt, playerPos, others = list, sigPhase = 'green', wheelR = 0) {
+    const stopForSig = sigPhase === 'red' || sigPhase === 'yellow';
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
       let targetSpd = v.speed;
+      // 0) Dừng trước đèn tín hiệu giao thông nếu đang đỏ/vàng (xe đã lọt vào ngã tư chạy tiếp!)
+      if (stopForSig && signalNodes.length) {
+        for (let k = 0; k < signalNodes.length; k++) {
+          const sx = signalNodes[k][0] - v.x;
+          const sz = signalNodes[k][1] - v.z;
+          const fwd = sx * v.dx + sz * v.dz;
+          if (fwd > 5.0 && fwd < 19.0) {
+            const lat = Math.abs(-sx * v.dz + sz * v.dx);
+            if (lat < 6.5) { targetSpd = 0; break; }
+          }
+        }
+      }
       // 1) Giảm tốc/dừng lại nếu ngay phía trước có xe Vios của người chơi
       if (playerPos) {
         const px = playerPos.x - v.x, pz = playerPos.z - v.z;
@@ -596,6 +796,7 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
       }
       v.curSpeed += (targetSpd - v.curSpeed) * Math.min(1, dt * 4.5);
       v.s = (v.s + v.curSpeed * dt) % v.path.total;
+      if (wheelR > 0) v.wheelSpin = (v.wheelSpin || 0) + (v.curSpeed / wheelR) * dt;
       samplePath(v.path, v.s, smp);
       v.x = smp.x; v.y = smp.y; v.z = smp.z; v.yaw = smp.yaw; v.dx = smp.dx; v.dz = smp.dz;
     }
@@ -603,8 +804,10 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
   const allFourWheel = [...cars, ...buses];
 
   function syncMatrices(timeSec) {
+    pedUniforms.uPedTime.value = timeSec;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
+      carSpinArr[i] = c.wheelSpin || 0;
       dummy.position.set(c.x, c.y, c.z);
       dummy.rotation.set(0, c.yaw, 0);
       // Không kéo giãn trục Y lên bánh xe của imCarDark (hết lỗi bánh elip!)
@@ -618,6 +821,7 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
       imCarTail.setMatrixAt(i, dummy.matrix);
     }
     if (cars.length) {
+      carSpinAttr.needsUpdate = true;
       imCarBody.instanceMatrix.needsUpdate = true;
       imCarDark.instanceMatrix.needsUpdate = true;
       if (imCarTire) imCarTire.instanceMatrix.needsUpdate = true;
@@ -628,6 +832,7 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
 
     for (let i = 0; i < buses.length; i++) {
       const b = buses[i];
+      busSpinArr[i] = b.wheelSpin || 0;
       dummy.position.set(b.x, b.y, b.z);
       dummy.rotation.set(0, b.yaw, 0);
       dummy.scale.setScalar(1);
@@ -640,6 +845,7 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
       imBusTail.setMatrixAt(i, dummy.matrix);
     }
     if (buses.length) {
+      busSpinAttr.needsUpdate = true;
       imBusBody.instanceMatrix.needsUpdate = true;
       imBusDark.instanceMatrix.needsUpdate = true;
       if (imBusTire) imBusTire.instanceMatrix.needsUpdate = true;
@@ -671,8 +877,7 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
     for (let i = 0; i < peds.length; i++) {
       const p = peds[i];
       const [wx, wz] = toSq(p.lx, p.lz);
-      const bob = Math.abs(Math.sin(timeSec * 5.2 + p.phase)) * 0.055;
-      dummy.position.set(wx, p.yBase + bob, wz);
+      dummy.position.set(wx, p.yBase, wz);
       dummy.rotation.set(0, sqYaw + (p.dir > 0 ? 0 : Math.PI), 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
@@ -713,9 +918,49 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
   stepVehicles(motos, 0, null, motos);
   syncMatrices(0);
 
+  const stats = {
+    cars: cars.length,
+    buses: buses.length,
+    motos: motos.length,
+    peds: peds.length,
+    sculptedKit: !!kitGeos,
+    colliderCount: colPool.length,
+    activeColliders: 0,
+  };
+
+  function getNearestPassby(playerPos, playerVel, yawRad = 0) {
+    if (!playerPos) return null;
+    const pvx = playerVel?.x || 0, pvz = playerVel?.z || 0;
+    const rx = Math.cos(yawRad), rz = Math.sin(yawRad);
+    let best = null;
+    let bestD2 = 28 * 28;
+    const scan = (list, isBus, isMoto) => {
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i];
+        const dx = v.x - playerPos.x, dz = v.z - playerPos.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= bestD2 || d2 < 0.5) continue;
+        const rvx = v.dx * v.curSpeed - pvx;
+        const rvz = v.dz * v.curSpeed - pvz;
+        const relSpd = Math.hypot(rvx, rvz);
+        if (relSpd < 3.0) continue;
+        bestD2 = d2;
+        const dist = Math.sqrt(d2);
+        const closingRate = -((dx * rvx + dz * rvz) / dist);
+        const pan = Math.max(-0.95, Math.min(0.95, (dx * rx + dz * rz) / Math.max(dist, 2.5)));
+        best = { dist, speed: v.curSpeed, relVel: relSpd, closingRate, pan, isBus, isMoto };
+      }
+    };
+    scan(cars, false, false);
+    scan(buses, true, false);
+    scan(motos, false, true);
+    return best;
+  }
+
   return {
     group,
-    stats: { cars: cars.length, buses: buses.length, motos: motos.length, peds: peds.length, sculptedKit: !!kitGeos },
+    stats,
+    getNearestPassby,
     setNight(isNight) {
       headMat.emissiveIntensity = isNight ? 2.8 : 0.0;
       tailMat.emissiveIntensity = isNight ? 2.4 : 0.12;
@@ -723,14 +968,22 @@ export async function buildNhaTrangTraffic({ parent, cityData, yPlaza = 0.15, lo
     update(timeSec, playerPos) {
       const dt = lastT === null ? 0.016 : Math.min(0.08, Math.max(0, timeSec - lastT));
       lastT = timeSec;
-      stepVehicles(cars, dt, playerPos, allFourWheel);
-      stepVehicles(buses, dt, playerPos, allFourWheel);
-      stepVehicles(motos, dt, playerPos, motos);
+      const sigPhase = getSignalPhase ? getSignalPhase(timeSec) : 'green';
+      stepVehicles(cars, dt, playerPos, allFourWheel, sigPhase, 0.32);
+      stepVehicles(buses, dt, playerPos, allFourWheel, sigPhase, 0.46);
+      stepVehicles(motos, dt, playerPos, motos, sigPhase, 0);
       for (let i = 0; i < peds.length; i++) {
         const p = peds[i];
         p.lz += p.dir * p.speed * dt;
         if (p.lz > p.maxZ) { p.lz = p.maxZ; p.dir = -1; }
         else if (p.lz < p.minZ) { p.lz = p.minZ; p.dir = 1; }
+      }
+      if (colPool.length && playerPos) {
+        activeColliders =
+          updateColliderGroup(carSlots, cars, playerPos) +
+          updateColliderGroup(busSlots, buses, playerPos) +
+          updateColliderGroup(motoSlots, motos, playerPos);
+        stats.activeColliders = activeColliders;
       }
       syncMatrices(timeSec);
     },
