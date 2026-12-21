@@ -27,7 +27,7 @@ Nhánh: `feat/phase-3-physics` (tách từ `feat/phase-0.5-contracts`). Phần h
 1. Dò tia 5 điểm dưới mỗi bánh như cũ → nếu điểm dò rơi vào nắp cống/sỏi đã đăng ký thì cộng độ cao đó vào mặt đường → lốp, phuộc, đầu người lái, rung tay cầm tự phản ứng qua đường cũ.
 2. Hỏi loại mặt dưới từng bánh: cát (`sandAt`), sỏi, vũng nước (`puddleMask × độ ướt`, chỉ trên `NT_Road`, và chỉ khi đồ hoạ có vẽ vũng).
 3. Vũng nước: trên 65 km/h lốp bắt đầu nổi (tới 115 km/h còn 20% độ bám ở vũng sâu nhất) + lực cản nước ~420 N/bánh ở 80 km/h → xe và vô lăng bị kéo về phía vũng.
-4. Lực phanh nhân hệ số yếu phanh (1 khi đĩa dưới 450 °C, còn 0,7 ở 720 °C). Sau khi tính vòng quay bánh: công phanh làm nóng đĩa, gió + bức xạ làm nguội.
+4. Lực phanh nhân hệ số yếu phanh (1 khi đĩa dưới 350 °C, còn 0,6 ở 650 °C; xem ghi chú nguồn trong SURFACE_DEFAULTS). Sau khi tính vòng quay bánh: công phanh làm nóng đĩa, gió + bức xạ làm nguội.
 
 ## Số đo trước / sau (bộ đo headless, đường phẳng khô)
 
@@ -40,5 +40,18 @@ Siêu xe (ước tính): 0–100 ~3,5 s, 0–200 ~10,6 s, 100–0 ~32 m.
 ## Chưa kiểm được
 
 - Chưa chạy trong Chrome thật, chưa thử tay cầm thật (máy kiểm tra không có trình duyệt).
-- Siêu xe chưa lái được trong game vì chưa có model (`modelReady: false`); vỏ va chạm của nó tạm dùng hình Vios.
-- Phanh nóng lên chậm như xe thật: bộ đo dốc 10%, 60 km/h, số N rà phanh mất ~7 phút mới tới 450 °C (về số 3 chỉ ~150 °C). Chưa đo xem một lượt đổ Đèo Khánh Lê trong game dài bao lâu, nên có thể chưa đủ để thấy phanh yếu.
+- Siêu xe chưa lái được trong game vì chưa có model (`modelReady: false`). Vỏ va chạm riêng dựng theo kích thước xe cùng loại
+  (`SUPERCAR_GT_COLLISION` trong vehicles_db.js); khi có model thì lấy điểm từ lưới thân xe như Vios. Hình mũi/đuôi nén tạm
+  (SQUASH) vẫn theo số Vios, chỉ ảnh hưởng hình khi đã có model.
+- Phanh: tốc độ nóng giữ nguyên (khớp số xe thật, ~5 kW mỗi đĩa trước ở dốc 10% / 60 km/h, tới 350 °C sau ~3,4 phút, tiến về
+  ~570 °C). Đèo Khánh Lê trong game chỉ cao ~46 m (đèo thật xuống ~1.000 m), nên một lượt đổ đèo trong game làm đĩa nóng thêm
+  chỉ ~90 °C: muốn thấy phanh yếu ở đó thì đèo phải dài như thật, không nên làm phanh nóng nhanh giả.
+
+## Sửa sau bản kiểm tra độc lập (2026-12-21)
+
+1. Tâm xe trên cát lúc mưa: bánh còn trên nhựa lấy độ bám nhựa ướt (trước đó bị coi là khô). Công thức nhựa theo mưa
+   tách thành `asphaltWetFactor/asphaltGripMult/asphaltRollMult`, test so khớp từng bit với physics.js.
+2. Ngưỡng mờ phanh 450 → 350 °C (má phanh zin), yếu nhất 0,7 → 0,6 ở 650 °C; đĩa đỏ từ 525 °C (điểm Draper).
+3. Siêu xe: vỏ va chạm riêng (`spec.collision`), giới hạn lùi 30 km/h (`reverseMaxKmh`). Vios không có hai khoá này nên
+   chạy đúng đường code cũ.
+4. Bỏ `w.vxPrev` (chưa từng được gán) trong lực cản nước; điểm lực ép khí động dùng lại một vector thay vì tạo mới mỗi bước.

@@ -10,7 +10,7 @@
 // chú ngay cạnh từng số. Không số nào của Vios bị đổi.
 // =====================================================================================
 
-import { SimVehicle, VIOS_CONFIG } from './physics.js';
+import { SimVehicle, VIOS_COLLISION, VIOS_CONFIG } from './physics.js';
 import { getVehicleSpec, listVehicleSpecs, registerVehicleSpec, VIOS_SPEC } from './core/vehicle_spec.js';
 
 const SUPERCAR_PHYSICS = Object.freeze({
@@ -77,6 +77,9 @@ const SUPERCAR_PHYSICS = Object.freeze({
   // Hộp số ly hợp kép 7 cấp
   gears: Object.freeze([3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84]),
   reverseRatio: 3.0,
+  // Giới hạn tốc độ lùi kiểu ECU (ước tính; xe thể thao hộp số ly hợp kép thường khoá lùi chậm). Không có thì số lùi 3,0 ×
+  // cầu 4,97 cho phép tới ~80 km/h ở vạch đỏ (bản kiểm tra đo được ~59 km/h sau 4 s ga 40%).
+  reverseMaxKmh: 30,
   finalDrive: 4.97, // số 7 ở 9000 v/p ≈ 284 km/h
   drivetrainEff: 0.90,
   clutchMaxTorque: 750,
@@ -101,6 +104,42 @@ const SUPERCAR_PHYSICS = Object.freeze({
   vscMinSpeed: 4.2,
 });
 
+// [PHASE 3 sửa sau kiểm tra] Vỏ va chạm RIÊNG của siêu xe (trước đây mượn hình Vios: dài 4,39 m, cao 1,48 m).
+// Chưa có model .glb nên vỏ dựng theo kích thước công bố của xe thể thao cùng loại (dài ~4,57 m, rộng thân ~1,85 m không
+// gương, cao ~1,28 m; nhô trước ~0,98 m, nhô sau ~1,14 m với chiều dài cơ sở 2,457 m). Khi Gemini có model thật, thay bằng
+// điểm lấy từ lưới thân xe như Vios. Trục thân xe giống Vios: −z mũi, +y lên, gốc ở giữa hai trục bánh.
+// Mặt đất ở y ≈ −0,47 (tính như physics.js: 0,04 − chân treo ở trọng tâm + 0,14 − bán kính bánh); đáy vỏ cao 0,30 m như Vios
+// để gờ, vỉa chỉ chạm qua bánh xe.
+const SC_GROUND = 0.04 - (0.308 * 0.40 + 0.30 * 0.60) + 0.14 - 0.35; // ≈ −0,473
+const SC_BOTTOM = SC_GROUND + 0.30;
+const SC_TOP = SC_GROUND + 1.26;
+const SC_FRONT = -1.2285 - 0.98, SC_REAR = 1.2285 + 1.14, SC_HALF_W = 0.925;
+// mỗi mặt cắt dọc thân: [z, nửa rộng thân, cao mép thân trên (so với đất), nửa rộng mui/kính, cao đỉnh (so với đất)]
+const SC_SECTIONS = [
+  [SC_FRONT, 0.70, 0.55, 0.45, 0.60], // mũi thấp
+  [-1.85, 0.88, 0.68, 0.60, 0.74], // trên bánh trước (ca-pô thấp)
+  [-1.00, 0.92, 0.80, 0.66, 0.92], // chân kính chắn gió
+  [-0.30, 0.925, 0.86, 0.62, 1.26], // đầu mui
+  [0.45, 0.925, 0.88, 0.60, 1.24], // cuối mui
+  [1.35, 0.925, 0.90, 0.55, 1.02], // hông sau nở trên bánh sau
+  [SC_REAR, 0.80, 0.80, 0.50, 0.90], // đuôi
+];
+const SC_HALF_PTS = [];
+for (const [z, hw, belt, rw, top] of SC_SECTIONS) {
+  SC_HALF_PTS.push(hw, SC_BOTTOM, z, hw, SC_GROUND + belt, z, rw, SC_GROUND + top, z, 0, SC_GROUND + top, z);
+}
+export const SUPERCAR_GT_COLLISION = Object.freeze({
+  halfPts: Object.freeze(SC_HALF_PTS),
+  frontZ: SC_FRONT, rearZ: SC_REAR, halfW: SC_HALF_W, bottom: SC_BOTTOM, top: SC_TOP,
+  // Vùng hấp thụ cùng chiều sâu và cùng lực như Vios (mũi 0,64 m, đuôi 0,55 m, hông 0,16 m, mui 0,13 m): chưa có số riêng
+  crush: Object.freeze({
+    ...VIOS_COLLISION.crush,
+    coreFront: SC_FRONT + 0.64, coreRear: SC_REAR - 0.55, coreHalfW: SC_HALF_W - 0.16,
+    coreBottom: SC_BOTTOM - 0.02, coreTop: SC_TOP - 0.13,
+  }),
+  zoneFrontZ: -1.25, zoneRearZ: 1.30, zoneRoofY: SC_GROUND + 0.88,
+});
+
 export const SUPERCAR_GT_SPEC = Object.freeze({
   id: 'supercar_gt',
   name: 'Siêu xe GT trình diễn',
@@ -111,7 +150,8 @@ export const SUPERCAR_GT_SPEC = Object.freeze({
   audioProfile: 'flat6_na',
   modelReady: false, // đổi thành true khi có file .glb đã chuẩn hoá tên node (tools/vehicles/prepare_vehicle.py)
   physics: SUPERCAR_PHYSICS,
-  surface: Object.freeze({ brakeHeatCapF: 3400, brakeHeatCapR: 3000, brakeFadeStartC: 650, brakeFadeFullC: 900, brakeGlowStartC: 480, brakeGlowFullC: 800, scrubRadius: 0.02 }),
+  collision: SUPERCAR_GT_COLLISION,
+  surface: Object.freeze({ brakeHeatCapF: 3400, brakeHeatCapR: 3000, brakeFadeStartC: 650, brakeFadeFullC: 900, brakeGlowStartC: 525, brakeGlowFullC: 800, scrubRadius: 0.02 }),
   notes: 'Tên hư cấu, không logo. Số vật lý là ước tính theo xe cùng loại.',
 });
 

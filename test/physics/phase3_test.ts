@@ -137,7 +137,7 @@ Deno.test("Phanh quá nóng thì yếu đi (brake fade), nguội thì như cũ",
   w.brakeTemp = 200; assertEquals(car.surface.brakeFade(w), 1);
   w.brakeTemp = 600; const f6 = car.surface.brakeFade(w);
   w.brakeTemp = 800; const f8 = car.surface.brakeFade(w);
-  assert(f6 < 1 && f6 > f8 && Math.abs(f8 - 0.7) < 1e-9, `${f6} ${f8}`);
+  assert(f6 < 1 && f6 > f8 && Math.abs(f8 - 0.6) < 1e-9, `${f6} ${f8}`);
 });
 
 Deno.test("Siêu xe: spec hợp lệ, cầu sau, 0–100 < 4,2 s, 100–0 < 36 m, không NaN", async () => {
@@ -187,4 +187,72 @@ Deno.test("ViosVehicle (tên cũ) = SimVehicle với đúng VIOS_CONFIG và cùn
   assertEquals(car.spec.drivetrain, VIOS_SPEC.drivetrain);
   assertEquals(car.spec.id, VIOS_SPEC.id);
   assert(car.wheels[0].driven && car.wheels[1].driven && !car.wheels[2].driven && !car.wheels[3].driven);
+});
+
+// ---------------- [sửa sau bản kiểm tra độc lập 2026-12-21] ----------------
+import { asphaltGripMult, asphaltRollMult, asphaltWetFactor, SURFACE_DEFAULTS } from "../../src/surface_physics.js";
+import { SUPERCAR_GT_COLLISION } from "../../src/vehicles_db.js";
+import { VIOS_COLLISION } from "../../src/physics.js";
+
+Deno.test("Hệ số nhựa theo mưa của surface_physics khớp từng bit với physics.js", async () => {
+  await H.initRapier();
+  const world = H.makeWorld();
+  const car = H.makeCar(world, { surfacePhysics: false });
+  for (const wet of [0, 0.2, 0.35, 0.5, 0.71, 0.9, 1]) {
+    car.step(H.DT, CTL({ brake: 1 }), { wetness: wet, surface: "asphalt" }); world.step();
+    const wf = asphaltWetFactor(wet);
+    assertEquals(car.surfaceGripMult, asphaltGripMult(wf));
+    assertEquals(car.surfaceRollMult, asphaltRollMult(wf));
+  }
+});
+
+Deno.test("Tâm xe trên cát lúc mưa: bánh còn trên nhựa lấy độ bám nhựa ƯỚT, không phải khô", async () => {
+  const env = { wetness: 1, surface: "sand", sandAt: (x: number) => x > 0.2 };
+  const on = await straightRun({ surface: true, env, kmh: 50, gear: 3, secs: 1 });
+  assertEquals(on.car.wheels[1].sKind, "sand");
+  assertEquals(on.car.wheels[0].sKind, "wet");
+  assertAlmostEquals(on.car.wheels[0].sGrip, 0.72, 1e-12);
+  const dry = await straightRun({ surface: true, env: { ...env, wetness: 0 }, kmh: 50, gear: 3, secs: 1 });
+  assertEquals(dry.car.wheels[0].sKind, "asphalt");
+  assertEquals(dry.car.wheels[0].sGrip, 1);
+});
+
+Deno.test("Ngưỡng mờ phanh theo má phanh zin: 350 °C bắt đầu, đổ dốc 10% số N 60 km/h ~3,5 phút là phanh yếu", async () => {
+  assertEquals(SURFACE_DEFAULTS.brakeFadeStartC, 350);
+  await H.initRapier();
+  const world = H.makeWorld(0.10, 20000);
+  const car = H.makeCar(world, { surfacePhysics: true });
+  const w = car.wheels[0];
+  w.brakeTemp = 340; assertEquals(car.surface.brakeFade(w), 1);
+  w.brakeTemp = 30;
+  for (let i = 0; i < 60; i++) { car.step(H.DT, CTL({ brake: 1, clutch: 1 }), null); world.step(); }
+  H.setRolling(car, 60 / 3.6, 0);
+  let brk = 0.1, tFade = -1;
+  for (let i = 0; i < 120 * 60 * 3.6 && tFade < 0; i++) {
+    brk = Math.max(0, Math.min(1, brk + (car.speedMS * 3.6 - 60) * 0.002));
+    car.step(H.DT, CTL({ brake: brk, clutch: 1 }), null); world.step();
+    if (car.surface.brakeFade(car.wheels[0]) < 1) tFade = i * H.DT;
+  }
+  // tốc độ nóng không đổi so với trước: ~3,4 phút mới chạm 350 °C (xuống ~340 m), không phải vài chục giây
+  assert(tFade > 150 && tFade < 216, `phanh bắt đầu yếu sau ${tFade} s`);
+});
+
+Deno.test("Siêu xe có vỏ va chạm riêng (không mượn hình Vios) và lùi không quá 30 km/h", async () => {
+  await H.initRapier();
+  const world = H.makeWorld();
+  const car = H.makeCar(world, { specId: "supercar_gt" });
+  assert(car.hull === SUPERCAR_GT_COLLISION && car.hull !== VIOS_COLLISION);
+  const len = car.hull.rearZ - car.hull.frontZ;
+  assert(len > 4.5 && len < 4.65, `dài ${len}`);
+  assert(car.hull.top - car.hull.bottom < 1.0, "siêu xe thấp hơn Vios");
+  for (let i = 0; i < 120; i++) { car.step(H.DT, CTL({ brake: 1 }), null); world.step(); }
+  car.selector = "R";
+  let vmax = 0;
+  for (let i = 0; i < 120 * 8; i++) {
+    car.step(H.DT, CTL({ throttle: 0.4 }), null); world.step();
+    vmax = Math.max(vmax, Math.abs(car.speedMS) * 3.6);
+  }
+  assert(vmax > 15 && vmax <= 30.5, `lùi tối đa ${vmax} km/h`);
+  const vios = H.makeCar(world, {});
+  assert(vios.hull === VIOS_COLLISION);
 });

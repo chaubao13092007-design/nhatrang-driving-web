@@ -41,11 +41,20 @@ export const SURFACE_DEFAULTS = Object.freeze({
   brakeCoolPerMsR: 0.22,
   brakeRadArea: 0.07, // m² mặt toả nhiệt bức xạ
   brakeEmissivity: 0.55,
-  brakeFadeStartC: 450, // bắt đầu yếu phanh
-  brakeFadeFullC: 720,
-  brakeFadeMin: 0.7, // nóng nhất còn 70% lực phanh
-  brakeGlowStartC: 420, // đĩa bắt đầu ửng đỏ (cho shader của car_materials.js đọc)
-  brakeGlowFullC: 700,
+  // Ngưỡng mờ phanh theo má phanh zin (NAO / low-metallic) của xe phổ thông:
+  //  - má phanh đường phố "khá ổn định tới khoảng 600–700 °F" (≈ 315–370 °C), quá mức đó mờ phanh và mòn nhanh
+  //    (Brake & Front End, "Brake Fade (Pads Overheat)");
+  //  - luận văn Chalmers 2012:38 (mô phỏng nhiệt phanh Volvo, thử SimAlp đổ đèo): mòn má tăng mạnh trên ~320 °C,
+  //    hệ số ma sát đạt đỉnh quanh ~400 °C rồi giảm;
+  //  - đĩa trước khi đổ đèo dài không dùng phanh động cơ có thể vượt 1000 °F (≈ 540 °C) (Brake & Front End,
+  //    "What Goes Up Must Come Down").
+  // Bộ đo headless (10% dốc, 60 km/h, số N, chỉ rà phanh) cho đĩa trước ~5 kW, tới 350 °C sau ~3,4 phút
+  // (xuống ~340 m) và tiến về ~570 °C — khớp các số trên, nên GIỮ tốc độ nóng/nguội, chỉ hạ ngưỡng mờ.
+  brakeFadeStartC: 350, // bắt đầu yếu phanh (trước đây 450 °C — cao hơn má phanh zin chịu được)
+  brakeFadeFullC: 650,
+  brakeFadeMin: 0.6, // nóng nhất còn 60% lực phanh
+  brakeGlowStartC: 525, // điểm Draper: sắt bắt đầu đỏ mờ thấy được trong tối (trước đây 420 °C)
+  brakeGlowFullC: 750,
   // Nhiệt lốp (chỉ để XEM trên Mini Telemetry, không đổi độ bám)
   tyreAmbientC: 32,
   tyreHeatCap: 6000, // J/K lớp mặt lốp
@@ -55,6 +64,17 @@ export const SURFACE_DEFAULTS = Object.freeze({
 });
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+/**
+ * Hệ số bám / cản lăn của mặt NHỰA theo độ ướt thời tiết (0..1). Phải giữ ĐÚNG từng phép tính như nhánh
+ * "không phải cát" trong SimVehicle.step() của physics.js (test/physics kiểm tra hai bên khớp nhau).
+ */
+export function asphaltWetFactor(wetness) {
+  const wet = clamp(wetness || 0, 0, 1);
+  return clamp((wet - 0.35) / 0.65, 0, 1);
+}
+export const asphaltGripMult = (wetFactor) => 1.0 - 0.28 * wetFactor;
+export const asphaltRollMult = (wetFactor) => 1.0 + 0.18 * wetFactor;
 const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
@@ -258,6 +278,11 @@ export class SurfacePhysics {
     this.water = clamp((wet - this.cfg.puddleMinWet) / (1 - this.cfg.puddleMinWet), 0, 1) * clamp(env?.puddleScale ?? 1, 0, 1);
     this.sandAt = typeof env?.sandAt === 'function' ? env.sandAt : null;
     this.envSand = env?.surface === 'sand';
+    // Độ bám / cản lăn của NHỰA theo mưa (cùng công thức physics.js dùng khi xe không ở trên cát).
+    // Cần khi tâm xe ở trên cát (physics.js đưa hệ số cát) mà một bánh vẫn còn trên nhựa ướt.
+    const wf = asphaltWetFactor(env?.wetness);
+    this.asphaltGrip = asphaltGripMult(wf);
+    this.asphaltRoll = asphaltRollMult(wf);
   }
 
   /**
@@ -273,8 +298,8 @@ export class SurfacePhysics {
     // cát: từng bánh (main.js đưa hàm sandAt cùng công thức bờ cát cũ); không có hàm thì theo cả xe như cũ
     const inSand = this.sandAt ? this.sandAt(x, w.hitPoint.y, z) : this.envSand;
     if (inSand) { w.sGrip = c.sandGrip; w.sRoll = c.sandRoll; w.sKind = 'sand'; return; }
-    if (this.sandAt && this.envSand) { // xe "trong cát" theo tâm xe nhưng bánh này còn trên nhựa: lấy độ bám nhựa ướt/khô
-      w.sGrip = 1; w.sRoll = 1; w.sKind = 'asphalt';
+    if (this.sandAt && this.envSand) { // xe "trong cát" theo tâm xe nhưng bánh này còn trên nhựa: lấy độ bám nhựa ĐÚNG theo mưa
+      w.sGrip = this.asphaltGrip; w.sRoll = this.asphaltRoll; w.sKind = this.asphaltGrip < 1 ? 'wet' : 'asphalt';
     }
     const gv = features.length ? gravelAt(x, z) : null;
     if (gv) { w.sGrip *= gv.grip; w.sRoll *= gv.roll; w.sKind = 'gravel'; }
@@ -287,7 +312,7 @@ export class SurfacePhysics {
         w.water = depth;
         w.hydro = depth * smooth(c.hydroStartKmh, c.hydroFullKmh, kmh) * c.hydroMaxLoss;
         w.sGrip *= 1 - w.hydro;
-        const v = Math.abs(w.vxPrev ?? speedMS);
+        const v = Math.abs(speedMS); // tốc độ xe (m/s): nước cản tỉ lệ v²
         w.waterDrag = Math.min(c.waterDragMax, c.waterDragK * depth * v * v);
         w.sKind = 'puddle';
       }

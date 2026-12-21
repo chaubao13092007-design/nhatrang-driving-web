@@ -228,6 +228,13 @@ function clamp(v, a, b) {
 // khoang lái không đổi), để mũi/đuôi xe nhìn thấy dừng ở mặt tường thay vì xuyên vào. Hết lún (xe lùi ra) thì hình trở lại:
 // KHÔNG lưu hỏng hóc. Làm trong shader đỉnh (không sửa lưới), dùng chung cho mọi vật liệu ngoại thất.
 const SQUASH = { f0: -1.05, nose: SKIN_FRONT_Z, r0: 1.15, tail: SKIN_REAR_Z };
+// [PHASE 3 sửa sau kiểm tra] Vỏ va chạm của Vios gom thành một gói. Xe khác truyền gói riêng qua spec.collision (cùng các khoá),
+// để không mượn hình Vios. Vios dùng đúng các hằng số trên nên va chạm giống hệt từng bit.
+export const VIOS_COLLISION = Object.freeze({
+  halfPts: SKIN_HALF_PTS, frontZ: SKIN_FRONT_Z, rearZ: SKIN_REAR_Z, halfW: SKIN_HALF_W, bottom: SKIN_BOTTOM, top: SKIN_TOP,
+  crush: CRUSH,
+  zoneFrontZ: -1.2, zoneRearZ: 1.2, zoneRoofY: 0.6, // ranh vùng hấp thụ: mũi / đuôi / mui / hông (trục thân xe)
+});
 function addCrushShader(mat, U) {
   if (!mat || mat.userData.crushShader) return;
   mat.userData.crushShader = true;
@@ -548,19 +555,21 @@ export class SimVehicle {
     //  - "lõi" (core): khối cứng Rapier nhỏ hơn vỏ đúng bằng chiều sâu vùng hấp thụ (mũi 0,50 m, đuôi 0,45 m, hông 0,16 m, mui 0,13 m):
     //    chỉ chạm khi vùng hấp thụ đã lún hết (đâm rất mạnh), và giữ xe không bao giờ xuyên qua tường.
     //  Đáy vỏ/lõi cao như hộp cũ (0,30 m trên mặt đường) để gờ, vỉa, mặt đường vẫn chỉ chạm qua bánh xe như trước.
-    const half = SKIN_HALF_PTS;
+    const HULL = this.spec.collision || VIOS_COLLISION;
+    this.hull = HULL;
+    const half = HULL.halfPts;
     const skinPts = [];
     for (let i = 0; i < half.length; i += 3) {
       skinPts.push(half[i], half[i + 1], half[i + 2]);
       if (half[i] > 0.01) skinPts.push(-half[i], half[i + 1], half[i + 2]);
     }
-    const CR = CRUSH;
+    const CR = HULL.crush;
     // lõi = vỏ co lại: đoạn đầu/đuôi xe (ngoài ±1,0 m) nén theo chiều dọc, bề ngang và chiều cao co đều
-    const coreMapZ = (z) => (z < -1.0 ? -1.0 + (z + 1.0) * (CR.coreFront + 1.0) / (SKIN_FRONT_Z + 1.0)
-      : z > 1.0 ? 1.0 + (z - 1.0) * (CR.coreRear - 1.0) / (SKIN_REAR_Z - 1.0) : z);
+    const coreMapZ = (z) => (z < -1.0 ? -1.0 + (z + 1.0) * (CR.coreFront + 1.0) / (HULL.frontZ + 1.0)
+      : z > 1.0 ? 1.0 + (z - 1.0) * (CR.coreRear - 1.0) / (HULL.rearZ - 1.0) : z);
     const corePts = [];
     for (let i = 0; i < skinPts.length; i += 3) {
-      corePts.push(skinPts[i] * CR.coreHalfW / SKIN_HALF_W, CR.coreBottom + (skinPts[i + 1] - SKIN_BOTTOM) * (CR.coreTop - CR.coreBottom) / (SKIN_TOP - SKIN_BOTTOM) - 0.22, coreMapZ(skinPts[i + 2]));
+      corePts.push(skinPts[i] * CR.coreHalfW / HULL.halfW, CR.coreBottom + (skinPts[i + 1] - HULL.bottom) * (CR.coreTop - CR.coreBottom) / (HULL.top - HULL.bottom) - 0.22, coreMapZ(skinPts[i + 2]));
     }
     const colDesc = RAPIER.ColliderDesc.convexHull(new Float32Array(corePts))
       .setTranslation(0, 0.22, 0) // điểm lõi đã trừ 0,22 ở trên
@@ -578,7 +587,7 @@ export class SimVehicle {
       .setContactSkin(0.35) // dò trước 0,35 m (xe 120 km/h đi 0,28 m mỗi bước) để lực bắt đầu đúng lúc vỏ chạm, không trễ 1–2 bước
       .setSolverGroups(0); // không nhóm giải lực nào: Rapier vẫn tính điểm chạm nhưng không đẩy
     this.skinCollider = world.createCollider(skinDesc, this.body);
-    this.crushCfg = CRUSH;
+    this.crushCfg = CR;
     this.crushPairs = new Map(); // mỗi vật đang chạm vỏ: độ lún lớn nhất, lực lớn nhất (vòng trễ biến dạng)
     this.crashSeq = 0; // [MỚI va chạm] tăng 1 mỗi cú va (âm thanh, rung tay cầm, camera đọc)
     this.lastCrash = null;
@@ -1916,6 +1925,11 @@ export class SimVehicle {
         this.fuelCutT = 0;
       }
       if (this.fuelCut) comb = 0;
+      // [PHASE 3 sửa sau kiểm tra] Giới hạn tốc độ lùi (chỉ xe có C.reverseMaxKmh, vd siêu xe; Vios không có): như ECU, bớt dần
+      // phần đốt cháy trong 15% cuối trước mức giới hạn, tới giới hạn thì như nhả ga.
+      if (C.reverseMaxKmh && G < 0) {
+        comb *= clamp((C.reverseMaxKmh - Math.abs(this.speedMS) * 3.6) / (0.15 * C.reverseMaxKmh), 0, 1);
+      }
       this.engLoad = clamp(comb / (maxT + fricT), 0, 1); // [MỚI âm thanh] tải đốt cháy cho tiếng máy
       engT = comb - fricT;
       // [MỚI vòng kiểm tra 4] nhả hết ga ở vòng tua cao: bướm ga đóng, máy phải 'hút' qua khe hẹp (tổn thất bơm) nên vòng tua tụt
@@ -2148,7 +2162,7 @@ export class SimVehicle {
       const fDown = C.downforceCoef * vf * vf;
       const zF = -C.wheelbase * 0.5, zR = C.wheelbase * 0.5;
       const zP = zF + (zR - zF) * (1 - C.downforceFront);
-      const pt = new THREE.Vector3(0, 0, zP).applyQuaternion(q).add(com);
+      const pt = (this._dfPt || (this._dfPt = new THREE.Vector3())).set(0, 0, zP).applyQuaternion(q).add(com); // dùng lại, không tạo mới mỗi bước
       this.body.addForceAtPoint({ x: -up.x * fDown, y: -up.y * fDown, z: -up.z * fDown }, { x: pt.x, y: pt.y, z: pt.z }, true);
     }
 
@@ -2214,7 +2228,8 @@ export class SimVehicle {
       const d = Math.min(dMax, 0.8);
       // vùng của thân xe theo điểm chạm (trục thân xe)
       const lp = V.lp.copy(p).sub(tr).applyQuaternion(qi);
-      const zone = lp.z < -1.2 ? 'front' : lp.z > 1.2 ? 'rear' : lp.y > 0.6 ? 'roof' : 'side';
+      const HZ = this.hull;
+      const zone = lp.z < HZ.zoneFrontZ ? 'front' : lp.z > HZ.zoneRearZ ? 'rear' : lp.y > HZ.zoneRoofY ? 'roof' : 'side';
       const Z = CR.zones[zone];
       let st = this.crushPairs.get(h);
       // tách ra quá 0,1 s thì coi là lần chạm mới; nẩy tách ngắn hơn (xe lắc khi nằm/tựa) vẫn nhớ vết lún

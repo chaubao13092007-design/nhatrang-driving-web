@@ -19,7 +19,7 @@
 // (Phase 2: chưa có)
 
 // ---- Phase 3 ----
-import './surface_ui.js';
+import './surface_ui.js'; // nút Mặt đường vật lý + Mini Telemetry lái
 
 // ---- Phase 4 ----
 // (Phase 4: chưa có)
