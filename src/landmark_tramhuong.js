@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa4';
 
 // Khu vực Tháp Trầm Hương & Quảng trường 2/4 Nha Trang — Hậu kiểm định vòng 2:
 // - Tháp Trầm Hương (tram_huong.glb v6): 5 vòm kính nhọn Gothic thật khép kín trên đỉnh, sóng đá 3 tầng đặc chắc
@@ -669,8 +669,8 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          // Thực tế ban đêm: đèn hắt mặt ngoài màu TRẮNG LẠNH tinh khôi trên cánh sen & sóng đá!
-          float _up = uThNight * (0.04 + uGradStr * exp(-max(0.0, vThWPos.y - 0.5) * 0.11));
+          // Thực tế ban đêm: đèn hắt mặt ngoài từ chân tháp lên tạo tương phản sáng–tối khối 3D rõ nét!
+          float _up = uThNight * (0.008 + uGradStr * exp(-max(0.0, vThWPos.y - 0.5) * 0.19));
           totalEmissiveRadiance += vec3(0.86, 0.93, 1.0) * _up;`
         );
     };
@@ -678,8 +678,8 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     return m;
   };
 
-  const matTowerWhite = makeGradientTowerStucco(0xf7f5f0, 0.46, 0.18, 'ntThStuccoWhiteV5');
-  const matTowerWave = makeGradientTowerStucco(0xf0e9da, 0.56, 0.22, 'ntThStuccoWaveV5');
+  const matTowerWhite = makeGradientTowerStucco(0xf7f5f0, 0.46, 0.14, 'ntThStuccoWhiteV6');
+  const matTowerWave = makeGradientTowerStucco(0xf0e9da, 0.56, 0.18, 'ntThStuccoWaveV6');
   const matTowerSpandrel = trackMat(new THREE.MeshStandardMaterial({
     color: 0xdad9d3, roughness: 0.56, metalness: 0.04,
   }));
@@ -1052,14 +1052,36 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   const [wSignX, wSignZ] = toTh(0, 34.54);
   add3DBlockText(B, matLetter3D, matLetterBack, 'WELCOME TO NHA TRANG', wSignX, yPlaza + 0.88, wSignZ, thYaw, 0.72, 0.20, 0.105);
 
-  const matZebra = trackMat(new THREE.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.72, polygonOffset: true, polygonOffsetFactor: -2 }));
+  // Vạch sang đường phẳng sát mặt nhựa y = 0.008 (xoá hộp dày 3 cm từng nuốt bóng tiếp xúc gầm xe!)
+  const matZebra = trackMat(new THREE.MeshStandardMaterial({
+    color: 0xe6ecf2,
+    roughness: 0.48,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  }));
+  const zGeo = new THREE.PlaneGeometry(0.48, 3.6);
+  zGeo.rotateX(-Math.PI * 0.5);
+  const zebraList = [];
   for (const [cx, cz, cyaw] of [[-46.2, -28.0, 0.11], [-41.8, 22.0, 0.11], [-36.4, 74.0, 0.11]]) {
     for (let s = -9; s <= 9; s++) {
       if (Math.abs(s) <= 2) continue;
       const off = s * 1.08;
-      B.addBox(matZebra, 0.48, 0.03, 3.6, cx + Math.cos(cyaw) * off, 0.035, cz - Math.sin(cyaw) * off, cyaw, false);
+      zebraList.push([cx + Math.cos(cyaw) * off, cz - Math.sin(cyaw) * off, cyaw]);
     }
   }
+  const zebraMesh = new THREE.InstancedMesh(zGeo, matZebra, zebraList.length);
+  zebraMesh.receiveShadow = true;
+  zebraMesh.renderOrder = 1;
+  const zD = new THREE.Object3D();
+  for (let i = 0; i < zebraList.length; i++) {
+    zD.position.set(zebraList[i][0], 0.008, zebraList[i][1]);
+    zD.rotation.set(0, zebraList[i][2], 0);
+    zD.updateMatrix();
+    zebraMesh.setMatrixAt(i, zD.matrix);
+  }
+  zebraMesh.instanceMatrix.needsUpdate = true;
+  group.add(zebraMesh);
 
   // 4) QUẢNG TRƯỜNG 2/4 — 1 MẶT PHẲNG LIỀN MẠCH 45×205,4 m (xoá sạch apronMesh & vết nối ngang!)
   const sqX = 15.2, sqZ = 140.0, sqYaw = 0.138;

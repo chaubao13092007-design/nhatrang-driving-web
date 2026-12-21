@@ -67,8 +67,8 @@ export class WeatherSystem {
     this._stormTimer = 6.0;
     this._time = 0;
 
-    // 1) Mưa 3D GPU Instanced (mềm mại tự nhiên, hết vệt cyan sáng chói!)
-    const rGeo = new THREE.PlaneGeometry(0.015, 1.15);
+    // 1) Mưa 3D GPU Instanced (rõ nét tự nhiên trong đêm bão nhưng không chói sọc cyan!)
+    const rGeo = new THREE.PlaneGeometry(0.022, 1.40);
     this.rainMat = new THREE.MeshBasicMaterial({
       map: makeRainStreakTex(),
       color: 0xdce8f4,
@@ -207,7 +207,7 @@ export class WeatherSystem {
     return WEATHER_PRESETS[mode];
   }
 
-  update(dt, camPos, carVel, camera, timeMode, isCockpit, paused = false) {
+  update(dt, camPos, carVel, camera, timeMode, isCockpit, paused = false, groundY = 0.0) {
     if (!paused) this._time += dt;
     const p = WEATHER_PRESETS[this.mode] || WEATHER_PRESETS.clear;
     const k = Math.min(1, dt * 1.6);
@@ -222,8 +222,8 @@ export class WeatherSystem {
     this.rainMesh.visible = activeRain;
     if (activeRain) {
       const isNight = timeMode === 'night';
-      this.rainMat.color.setHex(isNight ? 0xaecbe4 : 0xdce8f4);
-      this.rainMat.opacity = Math.min(0.22, this.rainIntensity * (isNight ? 0.18 : 0.22));
+      this.rainMat.color.setHex(isNight ? 0xbcd6ec : 0xe4effa);
+      this.rainMat.opacity = Math.min(0.38, this.rainIntensity * (isNight ? 0.36 : 0.26));
       const drawN = Math.max(1, Math.floor(RAIN_COUNT * this.rainIntensity));
       this.rainMesh.count = drawN;
       const vx = carVel ? carVel.x : 0;
@@ -261,7 +261,7 @@ export class WeatherSystem {
         const sp = this._splashes[i];
         if (!paused) sp.ph = (sp.ph + dt * sp.spd) % 1.0;
         const sc = 0.25 + sp.ph * 1.45;
-        this._dummy.position.set(camPos.x + sp.ox, 0.03, camPos.z + sp.oz);
+        this._dummy.position.set(camPos.x + sp.ox, groundY + 0.025, camPos.z + sp.oz);
         this._dummy.rotation.set(0, 0, 0);
         this._dummy.scale.set(sc, 1, sc);
         this._dummy.updateMatrix();

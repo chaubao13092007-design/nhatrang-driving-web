@@ -1,5 +1,177 @@
 import * as THREE from 'three';
-import { createWaterShaderMaterial } from './textures.js?v=20261221aaa3';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createWaterShaderMaterial } from './textures.js?v=20261221aaa4';
+
+function toNIWC(g) {
+  const r = g.index ? g.toNonIndexed() : g.clone();
+  if (!r.attributes.normal) r.computeVertexNormals();
+  if (!r.attributes.uv) r.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(r.attributes.position.count * 2), 2));
+  g.dispose();
+  return r;
+}
+
+function makePineBranchTex() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+  // Cành gỗ trung tâm mảnh
+  ctx.strokeStyle = '#4a3525';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(128, 248); ctx.lineTo(128, 22); ctx.stroke();
+  // Hàng trăm chùm lá kim thông Đà Lạt mọc tủa sang 2 bên với nhiều sắc độ xanh rừng tự nhiên
+  const tones = ['#183920', '#214b27', '#2a5a2e', '#1c4223', '#336734'];
+  for (let i = 0; i < 420; i++) {
+    const t = i / 420;
+    const cy = 238 - t * 214;
+    const span = (1.0 - Math.pow(t, 1.35)) * 106 + 14;
+    const side = (i % 2 === 0 ? 1 : -1);
+    const r1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+    const r2 = Math.abs(Math.sin(i * 78.233) * 19341.231) % 1;
+    const bx = 128 + side * r1 * span * 0.85;
+    const by = cy + (r2 - 0.5) * 18;
+    const len = 18 + (1 - t * 0.4) * 26 * (0.6 + r2 * 0.6);
+    const ang = -Math.PI * 0.5 + side * (0.45 + r1 * 0.72);
+    ctx.strokeStyle = tones[i % tones.length];
+    ctx.lineWidth = 2.6 + r2 * 1.8;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + Math.cos(ang) * len, by + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makeBarkNormalTex() {
+  const w = 128, h = 256;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const f1 = Math.sin(x * 0.42 + Math.sin(y * 0.08) * 1.4);
+      const f2 = Math.sin(x * 1.15 - y * 0.14) * 0.5;
+      const nx = Math.max(-1, Math.min(1, (f1 * 0.55 + f2 * 0.35)));
+      const ny = Math.max(-1, Math.min(1, Math.cos(y * 0.25 + x * 0.06) * 0.25));
+      const k = (y * w + x) * 4;
+      img.data[k + 0] = Math.round((nx * 0.5 + 0.5) * 255);
+      img.data[k + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      img.data[k + 2] = 240;
+      img.data[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 4);
+  return t;
+}
+
+function makeMountainSkirtMaterial() {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0.02, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkWPos;\nvarying vec3 vSkRPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 _skW = modelMatrix * vec4(transformed, 1.0);\nvSkWPos = _skW.xyz;\nvSkRPos = _skW.xyz - cameraPosition;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vSkWPos;
+        varying vec3 vSkRPos;
+        float skHash(vec2 p) {
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
+        float skNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(skHash(i), skHash(i + vec2(1.0, 0.0)), u.x),
+            mix(skHash(i + vec2(0.0, 1.0)), skHash(i + vec2(1.0, 1.0)), u.x), u.y
+          );
+        }
+        float skFbm(vec2 p) {
+          float v = 0.0; float a = 0.52;
+          mat2 r = mat2(0.80, -0.60, 0.60, 0.80);
+          for (int i = 0; i < 4; i++) { v += a * skNoise(p); p = r * p * 2.04; a *= 0.48; }
+          return v;
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 _sCr = cross(dFdx(vSkRPos), dFdy(vSkRPos));
+        vec3 _sN = dot(_sCr, _sCr) > 1e-10 ? normalize(_sCr) : vec3(0.0, 1.0, 0.0);
+        float _slope = 1.0 - abs(_sN.y);
+        // Triplanar không sọc ngang: đá granite/basalt sắc nét trên vách dốc (>32%), cỏ rừng + đất đỏ trên sườn thoải
+        vec2 _triUv = abs(_sN.x) > abs(_sN.z) ? vSkWPos.zy : vSkWPos.xy;
+        float _rMacro = skFbm(_triUv * 0.22 + vec2(0.0, _triUv.x * 0.04));
+        float _rDetail = skFbm(_triUv * 0.85 + vec2(2.4, -1.7));
+        float _rCrack = abs(skNoise(_triUv * 0.55 + vec2(_rMacro * 2.4, _rDetail * 0.8)) - 0.5);
+        float _rFine = skNoise(_triUv * 2.8);
+        float _moss = smoothstep(0.54, 0.76, skFbm(vec2(_triUv.x * 0.28, _triUv.y * 0.11))) * smoothstep(0.75, 0.26, _slope);
+        vec3 _rockCol = mix(vec3(0.14, 0.14, 0.13), vec3(0.40, 0.38, 0.34), _rMacro * 0.65 + _rDetail * 0.35) * (0.72 + 0.48 * smoothstep(0.025, 0.20, _rCrack)) * (0.86 + 0.26 * _rFine);
+        _rockCol = mix(_rockCol, vec3(0.14, 0.26, 0.11), _moss * 0.78);
+        // Sườn cỏ rừng Trường Sơn nhiều tầng FBM + dải đất đỏ ba-zan tự nhiên
+        float _g1 = skFbm(vSkWPos.xz * 0.055);
+        float _g2 = skNoise(vSkWPos.xz * 0.34);
+        float _g3 = skNoise(vSkWPos.xz * 1.65);
+        vec3 _grassCol = mix(vec3(0.13, 0.25, 0.10), vec3(0.24, 0.37, 0.16), _g1) * (0.84 + 0.24 * _g2 + 0.10 * _g3);
+        _grassCol = mix(_grassCol, vec3(0.26, 0.20, 0.14), smoothstep(0.66, 0.85, skNoise(vSkWPos.xz * 0.14 + 5.1)) * 0.45);
+        float _rockMask = smoothstep(0.26, 0.42, _slope);
+        vec3 _terr = mix(_grassCol, _rockCol, _rockMask);
+        // Sương mù chỉ nằm sâu dưới đáy thung lũng xa (hết mảng trắng nhạt trên cỏ gần!)
+        float _vDist = length(vSkRPos);
+        float _vMist = smoothstep(6.0, -5.0, vSkWPos.y) * smoothstep(68.0, 260.0, _vDist) * 0.45;
+        diffuseColor.rgb = mix(_terr, vec3(0.64, 0.73, 0.80), _vMist);`
+      );
+  };
+  m.customProgramCacheKey = () => 'ntMountainSkirt2';
+  return m;
+}
+
+function makePassRoadMaterial(baseMat) {
+  const m = baseMat ? baseMat.clone() : new THREE.MeshStandardMaterial({ color: 0x242830, roughness: 0.85 });
+  m.side = THREE.DoubleSide;
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPrWPos;\nvarying vec2 vPrUv;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvPrWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvPrUv = uv;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vPrWPos;
+        varying vec2 vPrUv;
+        float prHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float prNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(prHash(i), prHash(i + vec2(1.0, 0.0)), u.x), mix(prHash(i + vec2(0.0, 1.0)), prHash(i + vec2(1.0, 1.0)), u.x), u.y); }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float _uNorm = clamp(vPrUv.x / 1.5, 0.0, 1.0);
+        float _edgeDirt = smoothstep(0.14, 0.0, min(_uNorm, 1.0 - _uNorm));
+        float _wTrack = smoothstep(0.16, 0.04, abs(_uNorm - 0.28)) + smoothstep(0.16, 0.04, abs(_uNorm - 0.72));
+        float _patch = smoothstep(0.66, 0.74, prNoise(vPrWPos.xz * 0.08 + 2.3)) * 0.22;
+        vec3 _roadBase = mix(diffuseColor.rgb, vec3(0.135, 0.142, 0.152), 0.56) * (1.0 - _wTrack * 0.12 - _patch);
+        diffuseColor.rgb = mix(_roadBase, vec3(0.28, 0.25, 0.20) * (0.85 + 0.3 * prNoise(vPrWPos.xz * 1.4)), _edgeDirt * 0.72);`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(0.84, 0.62, clamp(smoothstep(0.16, 0.04, abs(clamp(vPrUv.x / 1.5, 0.0, 1.0) - 0.28)) + smoothstep(0.16, 0.04, abs(clamp(vPrUv.x / 1.5, 0.0, 1.0) - 0.72)), 0.0, 1.0));`
+      );
+  };
+  m.customProgramCacheKey = () => 'ntPassRoad1';
+  return m;
+}
 
 // Shared Canvas Sign Texture generator (crisp high-DPI Vietnamese highway & landmark signs)
 export function makeSignTexture(lines, opts = {}) {
@@ -143,27 +315,31 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
     const mR = pt.clone().addScaledVector(horizRight, +0.11).add(new THREE.Vector3(0, 0.018, 0));
     markPos.push(mL.x, mL.y, mL.z, mR.x, mR.y, mR.z);
 
-    // Continuous mountain embankment & rock cliff skirt (eliminates floating staircase viaduct!)
+    // Continuous mountain embankment & SOLID closed rock cliff ridge (5 vertices/ring: back-slope closes ridge cleanly!)
     if (withSkirt) {
-      const cliffH = 11.0 + Math.sin(dist * 0.045) * 3.5;
+      const cliffH = 10.5 + Math.sin(dist * 0.045) * 2.8;
       const leftOuter = cliffSide === -1
-        ? cL1.clone().addScaledVector(horizRight, -6.5).add(new THREE.Vector3(0, cliffH, 0))
-        : cL1.clone().addScaledVector(horizRight, -38.0).setY(-1.5);
+        ? cL1.clone().addScaledVector(horizRight, -7.2).add(new THREE.Vector3(0, cliffH, 0))
+        : cL1.clone().addScaledVector(horizRight, -42.0).setY(-2.0);
       const rightOuter = cliffSide === 1
-        ? cR1.clone().addScaledVector(horizRight, +6.5).add(new THREE.Vector3(0, cliffH, 0))
-        : cR1.clone().addScaledVector(horizRight, +38.0).setY(-1.5);
+        ? cR1.clone().addScaledVector(horizRight, +7.2).add(new THREE.Vector3(0, cliffH, 0))
+        : cR1.clone().addScaledVector(horizRight, +42.0).setY(-2.0);
+      const ridgeBack = cliffSide === 1
+        ? rightOuter.clone().addScaledVector(horizRight, +26.0).setY(-2.0)
+        : (cliffSide === -1 ? leftOuter.clone().addScaledVector(horizRight, -26.0).setY(-2.0) : rightOuter.clone());
 
       skirtPos.push(
         leftOuter.x, leftOuter.y, leftOuter.z,
         cL1.x, cL1.y - 0.12, cL1.z,
         cR1.x, cR1.y - 0.12, cR1.z,
-        rightOuter.x, rightOuter.y, rightOuter.z
+        rightOuter.x, rightOuter.y, rightOuter.z,
+        ridgeBack.x, ridgeBack.y, ridgeBack.z
       );
       const cCliff = [0.46, 0.45, 0.43];
       const cGrass = [0.26, 0.43, 0.21];
       const colL = cliffSide === -1 ? cCliff : cGrass;
       const colR = cliffSide === 1 ? cCliff : cGrass;
-      skirtCol.push(...colL, ...colL, ...colR, ...colR);
+      skirtCol.push(...colL, ...colL, ...colR, ...colR, ...cGrass);
     }
 
     if (i < divs) {
@@ -176,10 +352,15 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
       curbIdx.push(c + 2, c + 3, c + 6, c + 3, c + 7, c + 6);
 
       if (withSkirt) {
-        const s = i * 4;
-        skirtIdx.push(s, s + 1, s + 4, s + 1, s + 5, s + 4);
-        skirtIdx.push(s + 1, s + 2, s + 5, s + 2, s + 6, s + 5);
-        skirtIdx.push(s + 2, s + 3, s + 6, s + 3, s + 7, s + 6);
+        const s = i * 5;
+        skirtIdx.push(s, s + 1, s + 5, s + 1, s + 6, s + 5);
+        skirtIdx.push(s + 1, s + 2, s + 6, s + 2, s + 7, s + 6);
+        skirtIdx.push(s + 2, s + 3, s + 7, s + 3, s + 8, s + 7);
+        if (cliffSide === 1) {
+          skirtIdx.push(s + 3, s + 4, s + 8, s + 4, s + 9, s + 8);
+        } else if (cliffSide === -1) {
+          skirtIdx.push(s + 4, s, s + 9, s, s + 5, s + 9);
+        }
       }
     }
   }
@@ -195,9 +376,9 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
   };
 
   const roadGeo = buildGeo(roadPos, roadIdx, roadUV);
-  const roadMat = asphaltMat
-    ? asphaltMat.clone()
-    : new THREE.MeshStandardMaterial({ color: 0x242830, roughness: 0.85 });
+  const roadMat = withSkirt
+    ? makePassRoadMaterial(asphaltMat)
+    : (asphaltMat ? asphaltMat.clone() : new THREE.MeshStandardMaterial({ color: 0x242830, roughness: 0.85 }));
   roadMat.side = THREE.DoubleSide;
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
@@ -207,7 +388,7 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
   const curbGeo = buildGeo(curbPos, curbIdx);
   const curbMesh = new THREE.Mesh(
     curbGeo,
-    new THREE.MeshStandardMaterial({ color: opts.curbColor || 0x9ca3af, roughness: 0.85, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ color: opts.curbColor || (withSkirt ? 0x6f6c64 : 0x9ca3af), roughness: 0.90, side: THREE.DoubleSide })
   );
   curbMesh.receiveShadow = true;
   parent.add(curbMesh);
@@ -216,27 +397,13 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
   const markGeo = buildGeo(markPos, markIdx);
   const markMesh = new THREE.Mesh(
     markGeo,
-    new THREE.MeshBasicMaterial({ color: opts.centerLineColor || 0xfacc15, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ color: opts.centerLineColor || 0xd9a82b, roughness: 0.72, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
   );
   parent.add(markMesh);
 
   if (withSkirt) {
     const skirtGeo = buildGeo(skirtPos, skirtIdx, null, skirtCol);
-    // Add simple world-space UVs so striated cliff rock & grass texture tile naturally along the pass!
-    const uvs = [];
-    for (let i = 0; i < skirtPos.length; i += 3) {
-      uvs.push(skirtPos[i] * 0.045 + skirtPos[i + 2] * 0.045, skirtPos[i + 1] * 0.09);
-    }
-    skirtGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    const skirtMesh = new THREE.Mesh(
-      skirtGeo,
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        map: opts.rockTex || null,
-        roughness: 0.92,
-        side: THREE.DoubleSide,
-      })
-    );
+    const skirtMesh = new THREE.Mesh(skirtGeo, makeMountainSkirtMaterial());
     skirtMesh.receiveShadow = true;
     parent.add(skirtMesh);
 
@@ -249,7 +416,7 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
       for (let i = 0; i < samples.length; i++) {
         const sp = samples[i];
         if (sp.dist < edgeSkipM || sp.dist > totalLen - edgeSkipM || sp.pt.y < 3) continue;
-        const base = i * 12;
+        const base = i * 15;
         // cliffSide = 1: điểm cR1 (vị trí 2) và rightOuter (vị trí 3); cliffSide = -1: leftOuter (0) và cL1 (1)
         const a = cliffSide === 1 ? 2 : 0;
         const b = cliffSide === 1 ? 3 : 1;
@@ -274,42 +441,58 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
     }
   }
 
-  // Valley steel W-beam guardrail posts & rail (InstancedMesh)
+  // Valley steel W-beam guardrail posts, corrugated W-profile rail & red/white reflector tabs
   if (guardrailSide !== 0) {
     const postCount = Math.floor(samples.length / 2);
-    const postGeo = new THREE.BoxGeometry(0.14, 0.75, 0.7);
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.55, roughness: 0.4 });
+    const postGeo = new THREE.BoxGeometry(0.11, 0.82, 0.14);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.58, roughness: 0.44 });
+    const refGeo = new THREE.BoxGeometry(0.06, 0.14, 0.16);
+    const refMat = new THREE.MeshStandardMaterial({ color: 0xfef2f2, emissive: 0xff3b30, emissiveIntensity: 0.95, roughness: 0.25 });
     const inst = new THREE.InstancedMesh(postGeo, postMat, postCount);
+    const refInst = new THREE.InstancedMesh(refGeo, refMat, Math.ceil(postCount / 2));
     const dummy = new THREE.Object3D();
-    let k = 0;
+    let k = 0, rk = 0;
     for (let i = 0; i < samples.length && k < postCount; i += 2) {
       const s = samples[i];
-      const p = s.pt.clone().addScaledVector(s.right, guardrailSide * (width * 0.5 + 0.35));
+      const p = s.pt.clone().addScaledVector(s.right, guardrailSide * (width * 0.5 + 0.42));
+      const yaw = Math.atan2(s.tan.x, s.tan.z);
       dummy.position.set(p.x, p.y + 0.42, p.z);
-      dummy.rotation.set(0, Math.atan2(s.tan.x, s.tan.z), 0);
+      dummy.rotation.set(0, yaw, 0);
       dummy.updateMatrix();
-      inst.setMatrixAt(k++, dummy.matrix);
+      inst.setMatrixAt(k, dummy.matrix);
+      if (k % 2 === 0 && rk < refInst.count) {
+        dummy.position.set(p.x - s.right.x * guardrailSide * 0.09, p.y + 0.86, p.z - s.right.z * guardrailSide * 0.09);
+        dummy.updateMatrix();
+        refInst.setMatrixAt(rk++, dummy.matrix);
+      }
+      k++;
     }
     inst.count = k;
-    parent.add(inst);
+    refInst.count = rk;
+    parent.add(inst, refInst);
 
-    // [SỬA] Trước đây lan can chỉ có cột (không có thanh ray) và KHÔNG có va chạm, nên xe lao thẳng xuống vực.
-    // Thêm thanh ray thép nhìn thấy được + hộp va chạm mỏng dọc theo lan can.
-    const railOff = guardrailSide * (width * 0.5 + 0.35);
+    // Thanh ray sóng W-beam 4 đỉnh (lồi trên/dưới, rãnh lõm đổ bóng giữa)
+    const railOff = guardrailSide * (width * 0.5 + 0.34);
     const railPos = [];
     const railIdx = [];
+    const prof = [[0.46, 0.04], [0.56, -0.05], [0.66, 0.04], [0.78, -0.04]];
     for (let i = 0; i < samples.length; i++) {
       const s = samples[i];
       const p = s.pt.clone().addScaledVector(s.right, railOff);
-      railPos.push(p.x, p.y + 0.45, p.z, p.x, p.y + 0.78, p.z);
+      for (let j = 0; j < 4; j++) {
+        const offIn = prof[j][1] * guardrailSide;
+        railPos.push(p.x + s.right.x * offIn, p.y + prof[j][0], p.z + s.right.z * offIn);
+      }
       if (i < samples.length - 1) {
-        const a = i * 2;
-        railIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        const a = i * 4, b = (i + 1) * 4;
+        for (let j = 0; j < 3; j++) {
+          railIdx.push(a + j, a + j + 1, b + j, a + j + 1, b + j + 1, b + j);
+        }
       }
     }
     const railMesh = new THREE.Mesh(
       buildGeo(railPos, railIdx),
-      new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.6, roughness: 0.35, side: THREE.DoubleSide })
+      new THREE.MeshStandardMaterial({ color: 0xc2c8d0, metalness: 0.68, roughness: 0.34, side: THREE.DoubleSide })
     );
     railMesh.castShadow = true;
     parent.add(railMesh);
@@ -342,60 +525,106 @@ export function buildSplineRoad(RAPIER, world, parent, controlPts, opts = {}) {
   return { curve, samples, totalLen };
 }
 
-// High-FPS 3-Tier Ponderosa Pine Forest with Natural Color Variation
+// High-FPS Multi-Tier Alpha-Cutout Ponderosa Pine Forest (2 draw calls total, zero 3-cone look!)
 export function populateInstancedPines(parent, placements) {
   if (!placements.length) return;
-  const trunkGeo = new THREE.CylinderGeometry(0.15, 0.28, 5.2, 7);
-  trunkGeo.translate(0, 2.6, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.28, 8.8, 7, 3);
+  trunkGeo.translate(0, 4.4, 0);
 
-  const tier1Geo = new THREE.ConeGeometry(2.5, 4.4, 7);
-  tier1Geo.translate(0, 5.0, 0);
-  const tier2Geo = new THREE.ConeGeometry(2.0, 4.0, 7);
-  tier2Geo.translate(0, 7.6, 0);
-  const tier3Geo = new THREE.ConeGeometry(1.35, 3.6, 7);
-  tier3Geo.translate(0, 10.0, 0);
+  // 24 tấm cành lá kim xếp xoắn ốc dày dặn theo 6 tầng + 2 tấm đứng lõi giữa (tán thông Đà Lạt đầy đặn!)
+  const cardParts = [];
+  const tiers = [
+    { y: 2.3, r: 2.85, h: 2.35, n: 5, tilt: 0.46, ao: 0.72 },
+    { y: 3.9, r: 2.55, h: 2.25, n: 5, tilt: 0.44, ao: 0.80 },
+    { y: 5.5, r: 2.15, h: 2.10, n: 4, tilt: 0.40, ao: 0.88 },
+    { y: 7.0, r: 1.65, h: 1.95, n: 4, tilt: 0.34, ao: 0.94 },
+    { y: 8.5, r: 1.15, h: 1.85, n: 3, tilt: 0.24, ao: 1.00 },
+    { y: 9.8, r: 0.65, h: 1.75, n: 3, tilt: 0.12, ao: 1.06 },
+  ];
+  let idxAcc = 0;
+  for (const ti of tiers) {
+    for (let j = 0; j < ti.n; j++) {
+      const ang = (j / ti.n) * Math.PI * 2 + idxAcc * 0.73;
+      const card = new THREE.PlaneGeometry(ti.r * 1.24, ti.h);
+      card.rotateX(-ti.tilt);
+      card.translate(0, ti.h * 0.22, ti.r * 0.36);
+      card.rotateY(ang);
+      card.translate(0, ti.y, 0);
+      const ni = toNIWC(card);
+      const cnt = ni.attributes.position.count;
+      const cols = new Float32Array(cnt * 3);
+      for (let v = 0; v < cnt; v++) {
+        cols[v * 3] = ti.ao;
+        cols[v * 3 + 1] = ti.ao;
+        cols[v * 3 + 2] = ti.ao;
+      }
+      ni.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      cardParts.push(ni);
+      idxAcc++;
+    }
+  }
+  // 2 tấm lá kim đứng chéo chữ X bên trong lõi để tán thông đặc khít không hở trục thân
+  for (const ry of [0, Math.PI * 0.5]) {
+    const core = new THREE.PlaneGeometry(3.4, 8.6);
+    core.rotateY(ry);
+    core.translate(0, 6.6, 0);
+    const ni = toNIWC(core);
+    const cnt = ni.attributes.position.count;
+    const cols = new Float32Array(cnt * 3);
+    for (let v = 0; v < cnt; v++) { cols[v * 3] = 0.64; cols[v * 3 + 1] = 0.68; cols[v * 3 + 2] = 0.62; }
+    ni.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    cardParts.push(ni);
+  }
+  const canopyGeo = mergeGeometries(cardParts, false);
+  cardParts.forEach((g) => g.dispose());
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3221, roughness: 0.94 });
-  const mat1 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 });
-  const mat2 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86 });
-  const mat3 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 });
+  const barkNormal = makeBarkNormalTex();
+  const branchTex = makePineBranchTex();
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x4b3525,
+    normalMap: barkNormal,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughness: 0.94,
+  });
+  const canopyMat = new THREE.MeshStandardMaterial({
+    map: branchTex,
+    alphaTest: 0.38,
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    roughness: 0.84,
+  });
 
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, placements.length);
-  const t1 = new THREE.InstancedMesh(tier1Geo, mat1, placements.length);
-  const t2 = new THREE.InstancedMesh(tier2Geo, mat2, placements.length);
-  const t3 = new THREE.InstancedMesh(tier3Geo, mat3, placements.length);
+  const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, placements.length);
   trunks.castShadow = true;
-  t1.castShadow = true;
-  t2.castShadow = true;
-  t3.castShadow = true;
+  canopies.castShadow = true;
+  trunks.receiveShadow = true;
+  canopies.receiveShadow = true;
 
   const palette = [
-    new THREE.Color(0x1f4526),
-    new THREE.Color(0x27522c),
-    new THREE.Color(0x1b3b22),
-    new THREE.Color(0x2f5e32),
+    new THREE.Color(0x95b890),
+    new THREE.Color(0x88ab82),
+    new THREE.Color(0xa2c298),
+    new THREE.Color(0x7c9e78),
   ];
   const dummy = new THREE.Object3D();
   placements.forEach((p, i) => {
-    const s = p.scale || 1.0;
-    const hScale = s * (0.88 + (i % 5) * 0.08);
+    const s = (p.scale || 1.0) * (0.82 + ((i * 37) % 10) * 0.052);
+    const hScale = s * (0.88 + (i % 5) * 0.075);
+    const leanX = (((i * 19) % 11) - 5) * 0.011;
+    const leanZ = (((i * 23) % 11) - 5) * 0.011;
     dummy.position.set(p.x, p.y, p.z);
-    dummy.rotation.set(0, p.rot || (i * 1.7), 0);
+    dummy.rotation.set(leanX, p.rot || (i * 1.7), leanZ);
     dummy.scale.set(s, hScale, s);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
-    t1.setMatrixAt(i, dummy.matrix);
-    t2.setMatrixAt(i, dummy.matrix);
-    t3.setMatrixAt(i, dummy.matrix);
-    const col = palette[i % palette.length];
-    t1.setColorAt(i, col);
-    t2.setColorAt(i, col.clone().offsetHSL(0, 0.03, 0.03));
-    t3.setColorAt(i, col.clone().offsetHSL(0, 0.04, 0.06));
+    canopies.setMatrixAt(i, dummy.matrix);
+    canopies.setColorAt(i, palette[i % palette.length]);
   });
-  t1.instanceColor.needsUpdate = true;
-  t2.instanceColor.needsUpdate = true;
-  t3.instanceColor.needsUpdate = true;
-  parent.add(trunks, t1, t2, t3);
+  trunks.instanceMatrix.needsUpdate = true;
+  canopies.instanceMatrix.needsUpdate = true;
+  canopies.instanceColor.needsUpdate = true;
+  parent.add(trunks, canopies);
 }
 
 // Realistic Multi-Cluster Mai Anh Đào (Đà Lạt Cherry Blossoms)

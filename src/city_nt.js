@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
-import { createWaterShaderMaterial } from './textures.js?v=20261221aaa3';
+import { createWaterShaderMaterial } from './textures.js?v=20261221aaa4';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
@@ -31,6 +31,9 @@ function makeRoadMaterial(asphaltMat) {
     uTime: { value: 0.0 },
     uSunDir: { value: new THREE.Vector3(0.85, 0.35, 0.3) },
     uSunCol: { value: new THREE.Color(0xfff6e0) },
+    uReflMap: { value: null },
+    uHasRefl: { value: 0.0 },
+    uReflScreen: { value: new THREE.Vector2(1280, 720) },
   };
   m.userData.roadUniforms = roadUniforms;
   m.onBeforeCompile = (sh) => {
@@ -63,6 +66,9 @@ function makeRoadMaterial(asphaltMat) {
         uniform float uTime;
         uniform vec3 uSunDir;
         uniform vec3 uSunCol;
+        uniform sampler2D uReflMap;
+        uniform float uHasRefl;
+        uniform vec2 uReflScreen;
         varying vec3 vRdWPos;
         float rdHash(vec2 p) {
           vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -98,7 +104,10 @@ function makeRoadMaterial(asphaltMat) {
           _rdAggregate = rdNoise(vRdWPos.xz * 1.95);
           float _rdFine = (rdNoise(vRdWPos.xz * 6.5) - 0.5) * 0.04 * _rdNear;
           float _rdMicro = (_rdAggregate - 0.5) * 0.045 * _rdFade + _rdFine;
-          float _trackDark = mix(1.03, 0.89, _rdTrack);
+          // Phong hoá mặt đường thực tế (ETS2/BeamNG): mảng vá nhựa tối, vết nứt mảnh cận cảnh & vệt mòn bánh xe
+          float _tarPatch = smoothstep(0.67, 0.74, rdNoise(vRdWPos.xz * 0.085 + 4.2)) * smoothstep(0.52, 0.70, rdNoise(vRdWPos.xz * 0.23 - 2.1));
+          float _crack = (1.0 - smoothstep(0.0, 0.028, abs(rdNoise(vRdWPos.xz * 0.72 + vec2(rdNoise(vRdWPos.xz * 0.25) * 1.4, 0.0)) - 0.5))) * _rdNear * 0.24;
+          float _trackDark = mix(1.03, 0.87, _rdTrack) * (1.0 - _tarPatch * 0.16 - _crack);
           vec3 _asph = mix(diffuseColor.rgb, vec3(0.140, 0.148, 0.160), 0.58) * _trackDark * (1.0 + _rdMacro + _rdMicro);
           _rdPaint = vColor.a;
           float _pFade = 1.0 - smoothstep(115.0, 250.0, _rdDist);
@@ -126,6 +135,7 @@ function makeRoadMaterial(asphaltMat) {
         #ifdef USE_NORMALMAP
           normal = normalize(mix(normal, _rdGeoNormal, _pFlat));
         #endif
+        vec2 _rpOff = vec2(0.0);
         if (uRain > 0.05 && _rdPuddle > 0.05 && _rdWetEff > 0.1) {
           vec2 _rpUv = vRdWPos.xz * 1.4;
           vec2 _rpCell1 = floor(_rpUv);
@@ -139,8 +149,10 @@ function makeRoadMaterial(asphaltMat) {
           float _rpT2 = fract(uTime * 1.3 + 0.47 + rdHash(_rpCell2 + 11.7));
           float _rpD2 = length(_rpF2);
           float _rpRing2 = sin((_rpD2 - _rpT2 * 0.48) * 58.0) * smoothstep(0.08, 0.0, abs(_rpD2 - _rpT2 * 0.48)) * (1.0 - _rpT2);
-          vec2 _rpOff = ((_rpF1 / max(_rpD1, 0.02)) * _rpRing1 + (_rpF2 / max(_rpD2, 0.02)) * _rpRing2) * 0.06 * uRain * _rdPuddle * _rdWetEff;
-          normal = normalize(normal + vec3(_rpOff.x, 0.0, _rpOff.y));
+          _rpOff = ((_rpF1 / max(_rpD1, 0.02)) * _rpRing1 + (_rpF2 / max(_rpD2, 0.02)) * _rpRing2) * 0.065 * uRain * _rdPuddle * _rdWetEff;
+          // Sửa P0: chuyển nhiễu normal gợn mưa từ world-space sang view-space (viewMatrix) cho khớp chuẩn Three.js!
+          vec3 _rpView = (viewMatrix * vec4(_rpOff.x, 0.0, _rpOff.y, 0.0)).xyz;
+          normal = normalize(normal + _rpView);
         }`
       )
       .replace(
@@ -181,13 +193,27 @@ function makeRoadMaterial(asphaltMat) {
           vec3 _nightSkyRefl = vec3(0.05, 0.10, 0.18) * (0.3 + 0.7 * _rdFres) * _rdPuddle * _rdWetEff * uNight;
           float _pSharp = pow(_lampBands, 2.2) * _rdPuddle;
           vec3 _nightRefl = _neonCol * _pSharp * _streak * (0.32 + 0.90 * _rdFres) * _rdWetEff * uNight;
-          vec3 _dayAdd = (_sunRefl * 0.48 + _skyMirror * 0.34) * (1.0 - _rdPaint);
-          vec3 _nightAdd = (_nightSkyRefl * 0.45 + _nightRefl * 0.14) * (1.0 - _rdPaint);
-          totalEmissiveRadiance += min(_dayAdd, vec3(0.18)) + min(_nightAdd, vec3(0.085));
+          vec3 _dayAdd = (_sunRefl * 0.44 + _skyMirror * 0.28) * (1.0 - _rdPaint);
+          vec3 _nightAdd = (_nightSkyRefl * 0.36 + _nightRefl * 0.10) * (1.0 - _rdPaint);
+          // Phản chiếu gương mặt phẳng thực tế (Planar Mirror 1/3 res) có 5-tap puddle blur & gợn mưa!
+          vec3 _planarAdd = vec3(0.0);
+          if (uHasRefl > 0.01 && _rdPuddle > 0.02) {
+            vec2 _rUv = vec2(gl_FragCoord.x / max(uReflScreen.x, 1.0), 1.0 - gl_FragCoord.y / max(uReflScreen.y, 1.0));
+            _rUv += _pN.xz * 0.09 + _rpOff * 0.18;
+            vec2 _rStep = vec2(2.2) / max(uReflScreen, vec2(1.0));
+            vec3 _rCol = texture2D(uReflMap, clamp(_rUv, 0.004, 0.996)).rgb * 0.40;
+            _rCol += texture2D(uReflMap, clamp(_rUv + vec2(_rStep.x, 0.0), 0.004, 0.996)).rgb * 0.15;
+            _rCol += texture2D(uReflMap, clamp(_rUv - vec2(_rStep.x, 0.0), 0.004, 0.996)).rgb * 0.15;
+            _rCol += texture2D(uReflMap, clamp(_rUv + vec2(0.0, _rStep.y), 0.004, 0.996)).rgb * 0.15;
+            _rCol += texture2D(uReflMap, clamp(_rUv - vec2(0.0, _rStep.y), 0.004, 0.996)).rgb * 0.15;
+            float _rW = clamp(0.18 + 0.78 * _rdFres, 0.0, 0.92) * (_rdPuddle * 0.85 + _rdDamp * 0.14) * _rdWetEff * (1.0 - _rdPaint) * uHasRefl * mix(0.38, 0.86, uNight);
+            _planarAdd = min(_rCol * _rW, vec3(1.05));
+          }
+          totalEmissiveRadiance += _planarAdd + min(_dayAdd, vec3(0.15)) + min(_nightAdd, vec3(0.065));
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad7';
+  m.customProgramCacheKey = () => 'ntRoad8';
   return m;
 }
 
@@ -240,10 +266,23 @@ function makeGroundMaterial() {
         float _wetSand = 0.0;
         float _tileGloss = 0.0;
         bool _isGrassCol = (_gc.g > _gc.r * 1.05 && _gc.g > _gc.b * 1.05);
+        float _zcS = clamp(vGrWPos.z, -2100.0, 1800.0);
+        float _waveCoastS = sin(_zcS * 0.022) * 3.8 + cos(_zcS * 0.058) * 1.9;
+        float _coastXS = 66.0 + _zcS * 0.138 + max(0.0, _zcS - 220.0) * 0.145 + max(0.0, -450.0 - _zcS) * 0.04 + _waveCoastS;
+        bool _isBeachSand = !_isGrassCol && (_gc.r > _gc.b * 1.24) && (_gLum > 0.26) && ((_gSat >= 0.38) || (vGrWPos.x > _coastXS - 38.0 && vGrWPos.y < 0.08));
         if (abs(_gN.y) > 0.65) {
-          if (_gSat < 0.39 && _gLum > 0.22 && !_isGrassCol) {
-            // SỬA LỖI LỚN: trước đây _gSat < 0.24 làm toàn bộ 'sidewalk' (0.311) & 'paving' (0.273) rơi nhầm sang cát biển!
-            // Giờ toàn bộ vỉa hè & quảng trường được đưa về đá granite xám sáng ven biển 0,40 m + ron vát cạnh sắc nét!
+          if (_isBeachSand) {
+            // Bãi cát biển thật + dải cát ướt bóng sẫm uốn lượn tự nhiên khớp sát mép sóng Nha Trang!
+            float _s1 = grNoise(vGrWPos.xz * 0.08);
+            float _s2 = grNoise(vGrWPos.xz * 0.55);
+            float _s3 = grNoise(vGrWPos.xz * 2.40);
+            float _toSea = _coastXS - vGrWPos.x;
+            _wetSand = smoothstep(16.0, -2.5, _toSea) * step(-2100.0, vGrWPos.z) * step(vGrWPos.z, 1850.0);
+            vec3 _sandWarm = vec3(1.00, 0.90, 0.73) * (0.90 + 0.13 * _s1 + 0.06 * _s2 + 0.05 * (_s3 - 0.5) * _gFade);
+            vec3 _sandWet = _sandWarm * vec3(0.52, 0.47, 0.40);
+            diffuseColor.rgb *= mix(_sandWarm, _sandWet, _wetSand);
+          } else if (_gSat < 0.39 && _gLum > 0.22 && !_isGrassCol) {
+            // Toàn bộ vỉa hè & quảng trường được đưa về đá granite xám sáng ven biển 0,40 m + ron vát cạnh sắc nét!
             if (_gSat > 0.24) {
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(_gLum * 1.04), 0.56);
             }
@@ -259,25 +298,13 @@ function makeGroundMaterial() {
             diffuseColor.rgb *= mix(1.0, _tileMul, _gFade * 0.94);
             _tileGloss = (1.0 - _grout) * (0.12 + 0.14 * _tId) * _gFade;
           } else if (_isGrassCol) {
-            // Thảm cỏ công viên & dải phân cách: 3 tầng FBM hữu cơ + sắc cỏ ô-liu/ngọc tự nhiên + hạt lá cỏ cận cảnh
+            // Thảm cỏ công viên & dải phân cách: dịu độ bão hòa về xanh ô-liu ven biển thực tế (hết cỏ xanh nhựa!)
             float _n1 = grNoise(vGrWPos.xz * 0.085);
             float _n2 = grNoise(vGrWPos.xz * 0.34);
             float _n3 = grNoise(vGrWPos.xz * 1.45);
             float _blade = (grNoise(vGrWPos.xz * 6.5) - 0.5) * 0.10 * _gFade;
-            vec3 _grassTint = mix(vec3(0.68, 0.78, 0.58), vec3(0.88, 0.92, 0.72), _n1);
-            diffuseColor.rgb *= _grassTint * (0.84 + 0.22 * _n2 + 0.09 * _n3 * _gFade + _blade);
-          } else if (_gSat >= 0.41 && _gc.r > _gc.b * 1.65 && _gLum > 0.30) {
-            // Chỉ bãi cát biển thật ('sand' 0.483, 'sand_wet' 0.584) mới vào nhánh cát vàng ấm + dải cát ướt mép sóng!
-            float _s1 = grNoise(vGrWPos.xz * 0.08);
-            float _s2 = grNoise(vGrWPos.xz * 0.55);
-            float _s3 = grNoise(vGrWPos.xz * 2.40);
-            float _zc = clamp(vGrWPos.z, -2100.0, 1800.0);
-            float _coastX = 72.0 + _zc * 0.138 + max(0.0, _zc - 220.0) * 0.145 + max(0.0, -450.0 - _zc) * 0.04;
-            float _toSea = _coastX - vGrWPos.x;
-            _wetSand = smoothstep(16.0, 1.5, _toSea) * step(-2100.0, vGrWPos.z) * step(vGrWPos.z, 1850.0);
-            vec3 _sandWarm = vec3(1.00, 0.90, 0.72) * (0.91 + 0.12 * _s1 + 0.06 * _s2 + 0.05 * (_s3 - 0.5) * _gFade);
-            vec3 _sandWet = _sandWarm * vec3(0.66, 0.61, 0.54);
-            diffuseColor.rgb *= mix(_sandWarm, _sandWet, _wetSand);
+            vec3 _grassTint = mix(vec3(0.54, 0.65, 0.42), vec3(0.70, 0.78, 0.52), _n1);
+            diffuseColor.rgb *= _grassTint * (0.82 + 0.22 * _n2 + 0.09 * _n3 * _gFade + _blade);
           }
         } else if (vGrWPos.y > -0.1 && vGrWPos.y < 0.25) {
           // Thành đứng bó vỉa đá granite tự nhiên xám sáng: vệt ố rãnh thoát nước + khe nối khối đá 0,85 m
@@ -290,7 +317,7 @@ function makeGroundMaterial() {
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(mix(0.88, 0.66, _tileGloss), 0.28, _wetSand);`
+        roughnessFactor = mix(mix(0.88, 0.66, _tileGloss), 0.18, _wetSand);`
       );
   };
   m.customProgramCacheKey = () => 'ntGroundTile4';
@@ -496,8 +523,8 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             vec3 viewDir = normalize(-vBldRPos);
             float fres = pow(1.0 - abs(dot(viewDir, wN)), 3.0);
             vec2 wUv = vec2((bx - wx0) / max(0.01, wx1 - wx0), (fy - wy0) / max(0.01, wy1 - wy0));
-            // Parallax Interior Mapping 3D giả lập chiều sâu phòng (0 draw call thêm!)
-            vec3 tU = xDom ? vec3(0.0, 0.0, -sign(wN.x)) : vec3(sign(wN.z), 0.0, 0.0);
+            // Parallax Interior Mapping 3D dùng tiếp tuyến thật của tường (hết lệch phối cảnh nhà xoay nghiêng Trần Phú!)
+            vec3 tU = normalize(cross(vec3(0.0, 1.0, 0.0), wN));
             vec3 tV = vec3(0.0, 1.0, 0.0);
             vec3 rayW = normalize(vBldRPos);
             float rx = dot(rayW, tU);
@@ -585,7 +612,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         totalEmissiveRadiance += _ntEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntBld5';
+  m.customProgramCacheKey = () => 'ntBld6';
   return m;
 }
 
@@ -762,10 +789,66 @@ function makePalmFrondTex() {
   return t;
 }
 
+function makePalmBarkNormalTex() {
+  const w = 128, h = 256;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    // Khoanh đốt vỏ dừa ngang rõ nét + rãnh dọc nhẹ
+    const ring = Math.sin((y / h) * Math.PI * 2 * 18.0);
+    const ringSlope = Math.cos((y / h) * Math.PI * 2 * 18.0) * 0.75;
+    for (let x = 0; x < w; x++) {
+      const grain = Math.sin(x * 0.65 + y * 0.12) * 0.28;
+      const nx = Math.max(-1, Math.min(1, grain));
+      const ny = Math.max(-1, Math.min(1, ringSlope + ring * 0.15));
+      const k = (y * w + x) * 4;
+      img.data[k + 0] = Math.round((nx * 0.5 + 0.5) * 255);
+      img.data[k + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      img.data[k + 2] = 235;
+      img.data[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 3);
+  return t;
+}
+
+function attachWindSway(mat, windUniforms, ampScale = 1.0, cacheKey = 'ntWind') {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWindTime = windUniforms.uWindTime;
+    sh.uniforms.uWindAmp = windUniforms.uWindAmp;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform float uWindAmp;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          float _wFlex = clamp(length(position.xz) * 0.28 + max(0.0, position.y) * 0.08, 0.0, 1.4);
+          vec4 _instP = vec4(0.0, 0.0, 0.0, 1.0);
+          #ifdef USE_INSTANCING
+            _instP = instanceMatrix * _instP;
+          #endif
+          float _wPh = uWindTime * 1.9 + (_instP.x + _instP.z) * 0.18;
+          float _sw = (sin(_wPh) + 0.45 * sin(_wPh * 2.3 + 1.1)) * uWindAmp * ${(0.14 * ampScale).toFixed(3)} * _wFlex;
+          transformed.x += _sw;
+          transformed.y += _sw * 0.25;
+        }`
+      );
+  };
+  mat.customProgramCacheKey = () => cacheKey;
+  return mat;
+}
+
 function makePropKit() {
   const barkTex = makeBarkTex();
+  const palmBarkNormal = makePalmBarkNormalTex();
   const treeLeafTex = makeTreeLeafTex();
   const palmFrondTex = makePalmFrondTex();
+  const windUniforms = { uWindTime: { value: 0 }, uWindAmp: { value: 0.35 } };
   // Thân dừa cong liên mạch 10 đốt loft mượt + vôi gốc mờ dần (1.05..1.35 m) + 4 trái dừa dưới cổ tán!
   const pSegs = [];
   const ptRings = 10, ptRadSegs = 8, ptH = 7.75, ptLean = 1.08;
@@ -820,12 +903,27 @@ function makePropKit() {
     coco.setAttribute('color', new THREE.BufferAttribute(cCols, 3));
     pSegs.push(coco);
   }
+  // Bồn bó vỉa đá granite + đất đen tại gốc dừa (neo chắc xuống vỉa hè, hết cảm giác ống cắm thẳng xuống gạch!)
+  const pPitSoil = new THREE.BoxGeometry(1.12, 0.04, 1.12).toNonIndexed();
+  pPitSoil.translate(0, 0.02, 0);
+  const pSoilCols = new Float32Array(pPitSoil.attributes.position.count * 3);
+  for (let k = 0; k < pPitSoil.attributes.position.count; k++) { pSoilCols[k * 3] = 0.24; pSoilCols[k * 3 + 1] = 0.20; pSoilCols[k * 3 + 2] = 0.15; }
+  pPitSoil.setAttribute('color', new THREE.BufferAttribute(pSoilCols, 3));
+  pSegs.push(pPitSoil);
+  for (const [bx, bz, bw, bd] of [[0, 0.59, 1.24, 0.08], [0, -0.59, 1.24, 0.08], [0.59, 0, 0.08, 1.10], [-0.59, 0, 0.08, 1.10]]) {
+    const curb = new THREE.BoxGeometry(bw, 0.075, bd).toNonIndexed();
+    curb.translate(bx, 0.0375, bz);
+    const cArr = new Float32Array(curb.attributes.position.count * 3);
+    for (let k = 0; k < curb.attributes.position.count; k++) { cArr[k * 3] = 0.72; cArr[k * 3 + 1] = 0.74; cArr[k * 3 + 2] = 0.76; }
+    curb.setAttribute('color', new THREE.BufferAttribute(cArr, 3));
+    pSegs.push(curb);
+  }
   const palmTrunk = mergeGeometries(pSegs, false);
   pSegs.forEach((g) => g.dispose());
 
-  // Tàu lá dừa cong vòm 4 đốt gập chữ V ±20° dùng alpha-cutout lá chét thật (UV 0..1 dọc chiều dài!)
+  // Tàu lá dừa cong vòm 4 đốt dày rậm hơn (halfW: 0.90) gập chữ V ±20° dùng alpha-cutout lá chét thật
   const pfPos = [], pfUv = [], pfIdx = [];
-  const segs = 4, fLen = 3.9, halfW = 0.72, vDrop = halfW * Math.sin(0.35);
+  const segs = 4, fLen = 4.05, halfW = 0.90, vDrop = halfW * Math.sin(0.36);
   for (let s = 0; s <= segs; s++) {
     const u = s / segs;
     const z = u * fLen;
@@ -994,10 +1092,11 @@ function makePropKit() {
   return {
     palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead, lampLed, lampPool, waterTank,
     sigPole, sigBox, sigLensR, sigLensY, sigLensG, sigTimerGeo, sigGantryGeo, bsFrame, bsRoof, signPole,
-    palmTrunkMat: new THREE.MeshStandardMaterial({ map: barkTex, vertexColors: true, roughness: 0.92 }),
-    palmFrondMat: new THREE.MeshStandardMaterial({ map: palmFrondTex, alphaTest: 0.40, side: THREE.DoubleSide, roughness: 0.72 }),
+    windUniforms,
+    palmTrunkMat: new THREE.MeshStandardMaterial({ map: barkTex, normalMap: palmBarkNormal, normalScale: new THREE.Vector2(1.15, 1.15), vertexColors: true, roughness: 0.92 }),
+    palmFrondMat: attachWindSway(new THREE.MeshStandardMaterial({ map: palmFrondTex, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.72 }), windUniforms, 1.0, 'ntPalmWind1'),
     treeTrunkMat: new THREE.MeshStandardMaterial({ map: barkTex, vertexColors: true, roughness: 0.94 }),
-    treeCrownMat: new THREE.MeshStandardMaterial({ color: 0xffffff, map: treeLeafTex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.78 }),
+    treeCrownMat: attachWindSway(new THREE.MeshStandardMaterial({ color: 0xffffff, map: treeLeafTex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.78 }), windUniforms, 0.55, 'ntTreeWind1'),
     steel: new THREE.MeshStandardMaterial({ color: 0xdce2e8, metalness: 0.42, roughness: 0.38 }),
     tankMat: new THREE.MeshStandardMaterial({ color: 0xdbe2e8, metalness: 0.86, roughness: 0.24 }),
     lampHeadMat: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.34, metalness: 0.35, emissive: 0xffd28a, emissiveIntensity: 0 }),
@@ -1988,6 +2087,32 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
         if (ru.uRain) ru.uRain.value = Math.max(0, Math.min(1, rain));
         if (ru.uTime) ru.uTime.value = timeSec;
       }
+      // Tăng quầng sương sáng nhẹ dưới chao đèn đường ban đêm khi trời mưa
+      if (kit.lampPoolMat && kit.lampPoolMeshes.length && kit.lampPoolMeshes[0].visible) {
+        kit.lampPoolMat.opacity = 0.54 + Math.min(0.24, rain * 0.24);
+      }
+    },
+    setRoadReflection(tex, strength = 0.0, bufW = 1280, bufH = 720) {
+      const ru = mats.NT_Road.userData.roadUniforms;
+      if (!ru) return;
+      ru.uReflMap.value = tex || null;
+      ru.uHasRefl.value = tex ? Math.max(0, Math.min(1, strength)) : 0.0;
+      if (ru.uReflScreen) ru.uReflScreen.value.set(Math.max(1, bufW), Math.max(1, bufH));
+    },
+    setWind(timeSec = 0, amp = 0.35) {
+      if (kit.windUniforms) {
+        kit.windUniforms.uWindTime.value = timeSec;
+        kit.windUniforms.uWindAmp.value = amp;
+      }
+    },
+    getReflectHideList() {
+      const list = [water];
+      for (const t of tileList) {
+        if (!t.near) continue;
+        if (t.road) list.push(t.road);
+        if (t.props) list.push(t.props);
+      }
+      return list;
     },
     getSignalPhase(timeSec) {
       const ph = ((timeSec || 0) % 28 + 28) % 28;

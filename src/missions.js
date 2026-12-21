@@ -154,32 +154,68 @@ export class MissionManager {
     this.beaconGroup.add(ring, pil);
     scene.add(this.beaconGroup);
 
-    // 3D Checkpoint Gates for Đèo Khánh Lê Time Attack
+    // 3D Checkpoint Gates for Đèo Khánh Lê Time Attack (cổng Rally thực tế + vạch timing mỏng trên nhựa đường!)
     this.gateGroup = new THREE.Group();
     this.gateGroup.visible = false;
     this.gates = [];
-    const postGeo = new THREE.CylinderGeometry(0.22, 0.26, 7.5, 8);
-    const barGeo = new THREE.BoxGeometry(13.5, 0.65, 0.5);
+    const postGeo = new THREE.CylinderGeometry(0.13, 0.16, 6.2, 8);
+    const barGeo = new THREE.BoxGeometry(13.2, 1.05, 0.24);
+    const stripGeo = new THREE.PlaneGeometry(12.2, 0.58);
+    stripGeo.rotateX(-Math.PI * 0.5);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.38 });
+    const makeRallyBannerTex = (idx, total, label) => {
+      const cv = document.createElement('canvas');
+      cv.width = 512; cv.height = 64;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = idx === total - 1 ? '#b45309' : '#0f172a';
+      ctx.fillRect(0, 0, 512, 64);
+      // Viền cờ caro đua xe hai đầu
+      for (let side of [0, 464]) {
+        for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#f8fafc' : '#0f172a';
+          ctx.fillRect(side + c * 16, r * 16, 16, 16);
+        }
+      }
+      ctx.fillStyle = idx === total - 1 ? '#fef08a' : '#38bdf8';
+      ctx.font = '800 22px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`QL.27C ĐÈO KHÁNH LÊ  •  CP ${idx + 1}/${total}  •  ${label.toUpperCase()}`, 256, 33);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
     for (let i = 0; i < PASS_CHECKPOINTS.length; i++) {
       const cp = PASS_CHECKPOINTS[i];
       const next = PASS_CHECKPOINTS[Math.min(PASS_CHECKPOINTS.length - 1, i + 1)];
       const prev = PASS_CHECKPOINTS[Math.max(0, i - 1)];
       const yaw = Math.atan2(next.x - prev.x, next.z - prev.z);
       const gg = new THREE.Group();
-      const mat = new THREE.MeshBasicMaterial({
-        color: i === PASS_CHECKPOINTS.length - 1 ? 0xfacc15 : 0x22d3ee,
+      const bTex = makeRallyBannerTex(i, PASS_CHECKPOINTS.length, cp.label);
+      const banMat = new THREE.MeshStandardMaterial({
+        map: bTex,
+        emissiveMap: bTex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.25,
+        roughness: 0.5,
+      });
+      const stripMat = new THREE.MeshBasicMaterial({
+        color: i === PASS_CHECKPOINTS.length - 1 ? 0xfacc15 : 0x38bdf8,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.45,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
       });
-      const pL = new THREE.Mesh(postGeo, mat); pL.position.set(-6.5, 3.75, 0); pL.userData.ignoreGTAO = true;
-      const pR = new THREE.Mesh(postGeo, mat); pR.position.set(6.5, 3.75, 0); pR.userData.ignoreGTAO = true;
-      const bar = new THREE.Mesh(barGeo, mat); bar.position.set(0, 7.3, 0); bar.userData.ignoreGTAO = true;
-      gg.add(pL, pR, bar);
+      const pL = new THREE.Mesh(postGeo, postMat); pL.position.set(-6.5, 3.1, 0);
+      const pR = new THREE.Mesh(postGeo, postMat); pR.position.set(6.5, 3.1, 0);
+      const bar = new THREE.Mesh(barGeo, banMat); bar.position.set(0, 5.95, 0);
+      const strip = new THREE.Mesh(stripGeo, stripMat); strip.position.set(0, 0.03, 0); strip.userData.ignoreGTAO = true;
+      gg.add(pL, pR, bar, strip);
       gg.position.set(cp.x, cp.y, cp.z);
       gg.rotation.y = yaw;
-      gg.userData.mat = mat;
+      gg.userData.mat = stripMat;
       this.gateGroup.add(gg);
       this.gates.push(gg);
     }

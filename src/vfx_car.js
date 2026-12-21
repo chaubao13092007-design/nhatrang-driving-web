@@ -10,14 +10,28 @@ const SKID_MAX = 260;
 
 function makeSmokeTex() {
   const cv = document.createElement('canvas');
-  cv.width = cv.height = 64;
+  cv.width = cv.height = 128;
   const ctx = cv.getContext('2d');
-  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  g.addColorStop(0.0, 'rgba(245, 248, 252, 0.82)');
-  g.addColorStop(0.45, 'rgba(226, 232, 240, 0.44)');
-  g.addColorStop(1.0, 'rgba(226, 232, 240, 0.0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
+  // Mây khói nhiều thùy nhiễu hữu cơ (thay vì 1 chấm tròn mịn đơn điệu)
+  const puffs = [
+    [64, 64, 42, 0.45],
+    [48, 56, 30, 0.36],
+    [80, 60, 28, 0.34],
+    [60, 78, 32, 0.34],
+    [74, 48, 24, 0.28],
+    [52, 74, 24, 0.28],
+    [66, 60, 22, 0.32],
+  ];
+  for (const [x, y, r, a] of puffs) {
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0.0, `rgba(246, 249, 252, ${a})`);
+    g.addColorStop(0.55, `rgba(226, 232, 240, ${a * 0.45})`);
+    g.addColorStop(1.0, 'rgba(226, 232, 240, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -160,7 +174,19 @@ export class VehicleVFX {
     this._tmpW = new THREE.Vector3();
     this._tmpUp = new THREE.Vector3();
     this._tmpRight = new THREE.Vector3();
+    this._tmpFwd = new THREE.Vector3();
     this._emitAccum = 0;
+  }
+
+  clear() {
+    for (let i = 0; i < SMOKE_MAX; i++) {
+      this._sLife[i] = 0;
+      this._sAlpha[i] = 0;
+      this._sPos[i * 3 + 1] = -9999;
+    }
+    const attrs = this.smokePoints.geometry.attributes;
+    attrs.position.needsUpdate = true;
+    attrs.aAlpha.needsUpdate = true;
   }
 
   emitPuff(x, y, z, vx, vy, vz, isSpray = false, life = 0.95, isSand = false) {
@@ -237,6 +263,10 @@ export class VehicleVFX {
     const R = car.C?.wheelRadius || 0.30;
     this._tmpUp.set(0, 1, 0).applyQuaternion(car.carGroup.quaternion);
     this._tmpRight.set(1, 0, 0).applyQuaternion(car.carGroup.quaternion);
+    this._tmpFwd.set(0, 0, -1).applyQuaternion(car.carGroup.quaternion);
+    const wakeX = -this._tmpFwd.x * speed * 0.44;
+    const wakeZ = -this._tmpFwd.z * speed * 0.44;
+    const wakeY = 0.42 + Math.min(1.4, speed * 0.04);
     this._emitAccum += dt;
     const canEmit = this._emitAccum >= 0.025;
     if (canEmit) this._emitAccum = 0;
@@ -257,12 +287,13 @@ export class VehicleVFX {
       const isSandKick = surface === 'sand' && speed > 3.5;
 
       if (canEmit && isSandKick) {
-        this.emitPuff(cx, cy + 0.06, cz, 0, 0.28, 0, false, 0.78, true);
+        this.emitPuff(cx - this._tmpFwd.x * 0.32, cy + 0.08, cz - this._tmpFwd.z * 0.32, wakeX * 0.75, wakeY * 0.8, wakeZ * 0.75, false, 0.78, true);
       } else if (canEmit && isSmoking) {
-        this.emitPuff(cx, cy, cz, 0, 0.2, 0, false, 1.05, false);
-        this.emitPuff(cx, cy + 0.08, cz, 0, 0.35, 0, false, 0.85, false);
+        this.emitPuff(cx, cy, cz, wakeX * 0.25, 0.25, wakeZ * 0.25, false, 1.05, false);
+        this.emitPuff(cx, cy + 0.08, cz, wakeX * 0.35, 0.40, wakeZ * 0.35, false, 0.85, false);
       } else if (canEmit && isSpraying) {
-        this.emitPuff(cx, cy + 0.05, cz, 0, 0.12, 0, true, 0.45, false);
+        // Bụi nước cuốn về phía sau đuôi xe theo dòng khí động học (hết lỗi cục bông dính cạnh bánh!)
+        this.emitPuff(cx - this._tmpFwd.x * 0.42, cy + 0.10, cz - this._tmpFwd.z * 0.42, wakeX, wakeY, wakeZ, true, 0.48, false);
       }
 
       if (isSmoking) {

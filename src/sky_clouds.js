@@ -118,6 +118,7 @@ export class SkyLayers {
     this.starMat = new THREE.ShaderMaterial({
       uniforms: {
         uPixelRatio: { value: 1.0 },
+        uStarFade: { value: 1.0 },
       },
       vertexShader: /* glsl */ `
         attribute vec3 color;
@@ -132,10 +133,11 @@ export class SkyLayers {
         }
       `,
       fragmentShader: /* glsl */ `
+        uniform float uStarFade;
         varying vec3 vColor;
         void main() {
           float d = length(gl_PointCoord - 0.5);
-          float a = smoothstep(0.5, 0.14, d) * 0.52;
+          float a = smoothstep(0.5, 0.14, d) * 0.52 * uStarFade;
           if (a <= 0.01) discard;
           gl_FragColor = vec4(vColor, a);
         }
@@ -215,20 +217,22 @@ export class SkyLayers {
       u.uCoverage.value = 0.46;
       u.uOpacity.value = 0.82;
     }
+    this._mode = mode;
     this._baseLit = u.uLit.value.clone();
     this._baseShade = u.uShade.value.clone();
     this._baseCoverage = u.uCoverage.value;
     this._baseOpacity = u.uOpacity.value;
     this._weatherBoost = this._weatherBoost || 0;
     this._weatherDarken = this._weatherDarken || 0;
-    this.setWeather(this._weatherBoost, this._weatherDarken);
-    this.stars.visible = mode === 'night';
+    this._weatherRain = this._weatherRain || 0;
+    this.setWeather(this._weatherBoost, this._weatherDarken, this._weatherRain);
     if (this.nightDome) this.nightDome.visible = mode === 'night';
   }
 
-  setWeather(cloudBoost = 0, darken = 0) {
+  setWeather(cloudBoost = 0, darken = 0, rain = 0) {
     this._weatherBoost = cloudBoost;
     this._weatherDarken = darken;
+    this._weatherRain = rain;
     if (!this._baseLit) return;
     const u = this.cloudMat.uniforms;
     u.uCoverage.value = Math.min(0.95, this._baseCoverage + cloudBoost);
@@ -236,6 +240,10 @@ export class SkyLayers {
     const dk = 1.0 - darken * 0.58;
     u.uLit.value.copy(this._baseLit).multiplyScalar(dk);
     u.uShade.value.copy(this._baseShade).multiplyScalar(1.0 - darken * 0.45);
+    // Ẩn dần sao đêm khi trời nhiều mây / mưa bão (hết lỗi trời bão đêm vẫn đầy sao sáng!)
+    const starClear = Math.max(0, 1.0 - Math.min(1, (cloudBoost + rain * 0.9 - 0.08) / 0.36));
+    if (this.starMat?.uniforms?.uStarFade) this.starMat.uniforms.uStarFade.value = starClear;
+    this.stars.visible = (this._mode === 'night') && starClear > 0.02;
   }
 
   update(timeSec, camPos) {

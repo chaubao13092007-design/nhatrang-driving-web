@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa4';
 
 // Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
 const SIGN_STYLES = {
@@ -201,8 +201,64 @@ function makeSignMeshBuilder(mat, name) {
   };
 }
 
-// Shader kính cao ốc theo toạ độ thế giới (0 UV, 0 texture, không sọc chéo ở mọi kích thước & độ cong!)
-// Ban ngày: lưới kính xanh đại dương / bạc / đồng hiện đại. Ban đêm: ~32% ô phòng sáng ấm/trắng ngẫu nhiên như thật.
+// Atlas 2×2 ảnh nội thất phòng 3D (khách sạn ấm 2700K, văn phòng 5500K, phòng ngủ hổ phách, phòng rèm tối)
+let _roomAtlasTex = null;
+function getInteriorRoomAtlas() {
+  if (_roomAtlasTex) return _roomAtlasTex;
+  const S = 512, H = 256;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const ctx = cv.getContext('2d');
+  const drawRoom = (ox, oy, pal) => {
+    // Tường sau + trần + sàn
+    const wg = ctx.createLinearGradient(ox, oy, ox, oy + H);
+    wg.addColorStop(0.0, pal.ceil);
+    wg.addColorStop(0.22, pal.wallTop);
+    wg.addColorStop(0.76, pal.wallBot);
+    wg.addColorStop(1.0, pal.floor);
+    ctx.fillStyle = wg;
+    ctx.fillRect(ox, oy, H, H);
+    // Bóng góc 4 cạnh (AO sâu trong phòng)
+    const cg = ctx.createRadialGradient(ox + H * 0.5, oy + H * 0.45, H * 0.14, ox + H * 0.5, oy + H * 0.5, H * 0.72);
+    cg.addColorStop(0, 'rgba(0,0,0,0)');
+    cg.addColorStop(1, 'rgba(0,0,0,0.48)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(ox, oy, H, H);
+    // Đèn trần sáng
+    ctx.fillStyle = pal.lamp;
+    if (pal.office) {
+      ctx.fillRect(ox + 34, oy + 14, 72, 14);
+      ctx.fillRect(ox + 150, oy + 14, 72, 14);
+    } else {
+      ctx.beginPath(); ctx.ellipse(ox + 128, oy + 24, 34, 10, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    // Tranh tường / TV hoặc bảng kính
+    ctx.fillStyle = pal.art;
+    ctx.fillRect(ox + 88, oy + 76, 80, 52);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(ox + 88, oy + 76, 80, 52);
+    // Giường / bàn làm việc / ghế sofa
+    ctx.fillStyle = pal.furn;
+    ctx.fillRect(ox + 44, oy + 162, 168, 56);
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(ox + 58, oy + 152, 140, 18);
+    // Rèm cửa 1 bên / 2 bên
+    ctx.fillStyle = pal.curtain;
+    ctx.fillRect(ox, oy, 38, H);
+    if (!pal.office) ctx.fillRect(ox + H - 28, oy, 28, H);
+  };
+  drawRoom(0, 0, { ceil: '#f5e6cc', wallTop: '#dfc498', wallBot: '#b69468', floor: '#5e4632', lamp: '#fff8e0', art: '#294860', furn: '#efe6d8', accent: '#b45309', curtain: 'rgba(92,74,56,0.78)', office: false });
+  drawRoom(H, 0, { ceil: '#e4eef8', wallTop: '#bfd2e4', wallBot: '#8fa4ba', floor: '#475569', lamp: '#f8fdff', art: '#1e293b', furn: '#64748b', accent: '#334155', curtain: 'rgba(51,65,85,0.60)', office: true });
+  drawRoom(0, H, { ceil: '#f2d3a2', wallTop: '#d6a464', wallBot: '#996a3a', floor: '#4a3321', lamp: '#ffe9b8', art: '#6b2c20', furn: '#d4b483', accent: '#7c2d12', curtain: 'rgba(66,42,26,0.82)', office: false });
+  drawRoom(H, H, { ceil: '#64748b', wallTop: '#475569', wallBot: '#334155', floor: '#1e293b', lamp: '#fde68a', art: '#0f172a', furn: '#3b4a5e', accent: '#94a3b8', curtain: 'rgba(15,23,42,0.86)', office: false });
+  _roomAtlasTex = new THREE.CanvasTexture(cv);
+  _roomAtlasTex.colorSpace = THREE.SRGBColorSpace;
+  _roomAtlasTex.anisotropy = 4;
+  return _roomAtlasTex;
+}
+
+// Shader kính cao ốc có Parallax Interior Mapping 3D (dùng Atlas 2×2 phòng thật & tiếp tuyến chuẩn cho nhà xoay nghiêng!)
 function makeTowerGlassMat(tintHex, emitScale, uNight, frameHex = 0xc2ccd6, mullW = 0.08) {
   const uniforms = {
     uNight: uNight || { value: 0.0 },
@@ -210,11 +266,12 @@ function makeTowerGlassMat(tintHex, emitScale, uNight, frameHex = 0xc2ccd6, mull
     uFrame: { value: new THREE.Color(frameHex) },
     uMull: { value: mullW },
     uEmitScale: { value: emitScale },
+    uRoomAtlas: { value: getInteriorRoomAtlas() },
   };
   const m = new THREE.MeshStandardMaterial({
     color: tintHex,
-    roughness: 0.18,
-    metalness: mullW > 0.15 ? 0.18 : 0.52,
+    roughness: 0.14,
+    metalness: mullW > 0.15 ? 0.18 : 0.56,
   });
   m.userData.towerUniforms = uniforms;
   m.onBeforeCompile = (sh) => {
@@ -223,6 +280,7 @@ function makeTowerGlassMat(tintHex, emitScale, uNight, frameHex = 0xc2ccd6, mull
     sh.uniforms.uFrame = uniforms.uFrame;
     sh.uniforms.uMull = uniforms.uMull;
     sh.uniforms.uEmitScale = uniforms.uEmitScale;
+    sh.uniforms.uRoomAtlas = uniforms.uRoomAtlas;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTwWPos;\nvarying vec3 vTwRPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 _tw = modelMatrix * vec4(transformed, 1.0);\nvTwWPos = _tw.xyz;\nvTwRPos = _tw.xyz - cameraPosition;');
@@ -235,6 +293,7 @@ function makeTowerGlassMat(tintHex, emitScale, uNight, frameHex = 0xc2ccd6, mull
         uniform vec3 uFrame;
         uniform float uMull;
         uniform float uEmitScale;
+        uniform sampler2D uRoomAtlas;
         varying vec3 vTwWPos;
         varying vec3 vTwRPos;
         float twHash(vec2 p) {
@@ -251,20 +310,41 @@ function makeTowerGlassMat(tintHex, emitScale, uNight, frameHex = 0xc2ccd6, mull
         vec3 _twEmit = vec3(0.0);
         float _twFade = 1.0 - smoothstep(280.0, 1200.0, length(vTwRPos));
         if (abs(_twN.y) < 0.72) {
-          bool _xDom = abs(_twN.x) > abs(_twN.z);
-          float _tu = _xDom ? vTwWPos.z : vTwWPos.x;
+          // Hệ trục tường tiếp tuyến thực tế theo pháp tuyến (chuẩn phối cảnh kể cả nhà xoay nghiêng dọc Trần Phú!)
+          vec3 _tU = normalize(cross(vec3(0.0, 1.0, 0.0), _twN));
+          vec3 _tV = vec3(0.0, 1.0, 0.0);
+          float _tu = dot(vTwWPos, _tU);
           float _tv = vTwWPos.y;
           float _fx = fract(_tu / 3.2);
           float _fy = fract(_tv / 3.4);
-          float _mull = step(_fx, uMull) + step(1.0 - uMull, _fx) + step(_fy, uMull + 0.05) + step(1.0 - (uMull + 0.02), _fy);
-          float _cellId = twHash(vec2(floor(_tu / 3.2), floor(_tv / 3.4) + floor((_xDom ? vTwWPos.x : vTwWPos.z) * 0.05) * 31.0));
-          // Chuyển sắc độ phản chiếu trời trên từng ô kính (hết cảm giác chấm bi đen trắng thô!)
-          float _skyGrad = mix(0.76, 1.32, smoothstep(0.10, 0.92, _fy));
-          vec3 _pane = mix(uTint * (0.82 + 0.28 * _cellId), vec3(0.46, 0.60, 0.74), 0.22 * _skyGrad * (1.0 - uNight));
-          diffuseColor.rgb = mix(_pane, uFrame, clamp(_mull, 0.0, 1.0) * 0.88 * _twFade);
-          float _lit = step(0.68, _cellId) * (1.0 - clamp(_mull, 0.0, 1.0));
-          vec3 _roomCol = _cellId > 0.87 ? vec3(0.78, 0.90, 1.0) : vec3(1.0, 0.79, 0.44);
-          _twEmit = _roomCol * _lit * uEmitScale * mix(0.35, 1.0, _twFade);
+          float _mull = clamp(step(_fx, uMull) + step(1.0 - uMull, _fx) + step(_fy, uMull + 0.05) + step(1.0 - (uMull + 0.02), _fy), 0.0, 1.0);
+          float _cellId = twHash(vec2(floor(_tu / 3.2), floor(_tv / 3.4) + floor(dot(vTwWPos, _twN) * 0.05) * 31.0));
+          // Chiếu tia Parallax vào hộp phòng 3D (sâu D = 0.72) lấy mẫu từ uRoomAtlas 2×2!
+          vec3 _rayW = normalize(vTwRPos);
+          float _rx = dot(_rayW, _tU);
+          float _ry = dot(_rayW, _tV);
+          float _rz = max(0.09, dot(_rayW, -_twN));
+          float _D = 0.72;
+          float _tB = _D / _rz;
+          float _tX = (_rx > 0.0 ? (1.0 - _fx) : _fx) / (abs(_rx) + 1e-4);
+          float _tY = (_ry > 0.0 ? (1.0 - _fy) : _fy) / (abs(_ry) + 1e-4);
+          float _tMin = min(_tB, min(_tX, _tY));
+          vec3 _hit = vec3(_fx, _fy, 0.0) + vec3(_rx, _ry, _rz) * _tMin;
+          vec2 _rUv = clamp(_hit.xy, 0.02, 0.98);
+          float _qIdx = floor(_cellId * 4.0);
+          float _qC = mod(_qIdx, 2.0);
+          float _qR = floor(_qIdx * 0.5);
+          if (fract(_cellId * 17.3) > 0.5) _rUv.x = 1.0 - _rUv.x;
+          vec2 _aUv = vec2(_qC * 0.5 + _rUv.x * 0.49 + 0.005, _qR * 0.5 + _rUv.y * 0.49 + 0.005);
+          vec3 _roomSample = texture2D(uRoomAtlas, _aUv).rgb;
+          float _depthShade = mix(1.0, 0.56, clamp(_hit.z / _D, 0.0, 1.0));
+          float _isFloor = step(_tY, min(_tB, _tX)) * step(_ry, 0.0);
+          _roomSample *= mix(_depthShade, _depthShade * 0.55, _isFloor);
+          float _fres = pow(1.0 - abs(dot(-_rayW, _twN)), 3.0);
+          vec3 _dayGlass = mix(_roomSample * 0.48 + uTint * 0.35, vec3(0.46, 0.62, 0.78), clamp(0.18 + _fres * 0.68, 0.0, 0.85) * (1.0 - uNight));
+          diffuseColor.rgb = mix(_dayGlass, uFrame, _mull * 0.90 * _twFade);
+          float _lit = step(0.62, _cellId) * (1.0 - _mull);
+          _twEmit = _roomSample * _lit * uEmitScale * mix(0.38, 1.08, _twFade);
         }`
       )
       .replace(
@@ -273,7 +353,7 @@ function makeTowerGlassMat(tintHex, emitScale, uNight, frameHex = 0xc2ccd6, mull
         totalEmissiveRadiance += _twEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntTowerGlass1';
+  m.customProgramCacheKey = () => 'ntTowerGlass2';
   return m;
 }
 
@@ -1176,18 +1256,18 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       addLocalBoxCollider(RAPIER, world, cx, y0 + 20, cz, w * 0.94, 40, d * 0.92, yaw);
 
     } else if (style === 'ntlodge') {
-      // Nha Trang Lodge Hotel (42 Trần Phú): 14 tầng trắng kem + kính xanh cả 4 mặt + viền mái xanh dương
-      const tw = Math.max(20, w * 0.88), td = Math.max(14, d * 0.84);
+      // Nha Trang Lodge Hotel (42 Trần Phú): mở rộng nhẹ bao khối (+5%) bọc trọn khối OSM bên trong → xoá triệt để Z-fighting mặt Đông!
+      const tw = Math.max(21.6, w * 1.05), td = Math.max(15.6, d * 1.05);
       addBox(matWhite, tw, 8.2, td, 0, y0 + 4.1, 0);
-      addBox(matGlassBlue, tw * 0.98, h - 10.6, td * 0.98, 0, y0 + 8.2 + (h - 10.6) * 0.5, 0, 0, false);
+      addBox(matGlassBlue, tw * 0.96, h - 10.6, td * 0.96, 0, y0 + 8.2 + (h - 10.6) * 0.5, 0, 0, false);
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          addBox(matWhite, 2.2, h - 2.5, 2.2, sx * (tw * 0.47), y0 + (h - 2.5) * 0.5, sz * (td * 0.47), 0, false);
+          addBox(matWhite, 2.1, h - 2.5, 2.1, sx * (tw * 0.495), y0 + (h - 2.5) * 0.5, sz * (td * 0.495), 0, false);
         }
       }
-      addBox(matBlueBrand, tw + 1.0, 2.8, td + 1.0, 0, y0 + h - 1.4, 0, 0, false);
-      addSign('lm_lodge', tw * 0.52 + 0.3, y0 + h - 1.4, 0, Math.PI * 0.5, 18, 3.2, false);
-      addSign('lm_lodge', 0, y0 + h - 1.4, td * 0.52 + 0.3, 0, 18, 3.2, false);
+      addBox(matBlueBrand, tw + 1.2, 2.8, td + 1.2, 0, y0 + h - 1.4, 0, 0, false);
+      addSign('lm_lodge', tw * 0.53 + 0.35, y0 + h - 1.4, 0, Math.PI * 0.5, 18, 3.2, false);
+      addSign('lm_lodge', 0, y0 + h - 1.4, td * 0.53 + 0.35, 0, 18, 3.2, false);
       addLocalBoxCollider(RAPIER, world, cx, y0 + h * 0.5, cz, tw, h, td, yaw);
 
     } else if (style === 'vincom') {

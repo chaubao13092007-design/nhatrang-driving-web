@@ -10,16 +10,16 @@ import {
   populateInstancedPines,
   buildDaLatCity,
   buildHaNoiCity,
-} from './world_cities.js';
-import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261221aaa3';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
+} from './world_cities.js?v=20261221aaa4';
+import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261221aaa4';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa4';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261221aaa3';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261221aaa3';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261221aaa3';
-import { buildNhaTrangHeroFacades } from './facades_nt.js?v=20261221aaa3';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261221aaa3';
-import { SkyLayers } from './sky_clouds.js?v=20261221aaa3';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261221aaa4';
+import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261221aaa4';
+import { buildNhaTrangStreetLife } from './street_life.js?v=20261221aaa4';
+import { buildNhaTrangHeroFacades } from './facades_nt.js?v=20261221aaa4';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261221aaa4';
+import { SkyLayers } from './sky_clouds.js?v=20261221aaa4';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
@@ -56,8 +56,8 @@ const TIME_PRESETS = {
     skyGain: 0.24, hemi: 0.36, fill: 0.04, exposure: 1.08, fog: 0.00024, groundRad: [0.12, 0.10, 0.08] },
   noon: { elev: 52, azim: 112, sun: 5.0, sunCol: 0xfff7e2, ambSky: 0xb8dcff, ambGround: 0x736b5e, fogCol: 0xafd0ee,
     skyGain: 0.21, hemi: 0.30, fill: 0.03, exposure: 0.96, fog: 0.00018, groundRad: [0.30, 0.29, 0.26] },
-  sunset: { elev: 7, azim: 265, sun: 3.0, sunCol: 0xffa05e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xd8a88c,
-    skyGain: 0.30, hemi: 0.40, fill: 0.04, exposure: 1.32, fog: 0.00026, groundRad: [0.10, 0.075, 0.055] },
+  sunset: { elev: 11, azim: 265, sun: 3.4, sunCol: 0xffa05e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xd8a88c,
+    skyGain: 0.30, hemi: 0.31, fill: 0.03, exposure: 1.28, fog: 0.00026, groundRad: [0.10, 0.075, 0.055] },
   night: { elev: -12, azim: 260, sun: 0.30, sunCol: 0x7da7e0, ambSky: 0x182538, ambGround: 0x141820, fogCol: 0x071022,
     skyGain: 0.0, hemi: 0.34, fill: 0.06, exposure: 1.08, fog: 0.00058, groundRad: [0.025, 0.032, 0.048],
     moonElev: 40, moonAzim: 215 },
@@ -226,6 +226,8 @@ export class OpenWorldMap {
     if (this.streetLife?.setNight) this.streetLife.setNight(isNight);
     if (this.heroFacades?.setNight) this.heroFacades.setNight(isNight);
     if (this.trafficNT) this.trafficNT.setNight(isNight);
+    if (this._vistaNightU) this._vistaNightU.value = isNight ? 1.0 : 0.0;
+    if (this._vistaFogColU) this._vistaFogColU.value.setHex(P.fogCol);
 
     // Bake live PMREM Sky Environment Map so Vios clearcoat, Tháp Trầm Hương & glass towers reflect the real sky!
     if (this.pmrem) {
@@ -585,7 +587,48 @@ export class OpenWorldMap {
     this.vistaGroup = vistaGltf.scene;
     this.vistaGroup.scale.setScalar(VISTA_SCALE);
     this.vistaGroup.updateMatrixWorld(true);
-    const vistaMat = new THREE.MeshStandardMaterial({ color: 0x3b6354, roughness: 0.94 });
+    // Shader Đảo Hòn Tre & dãy núi xa (tắt fog mặc định FogExp2 vốn rửa trắng 99% ở 9 km → tự trộn sương khí quyển nhẹ 58% để thấy rõ rừng xanh & sống núi!)
+    const vistaNightU = { value: this._isNight ? 1.0 : 0.0 };
+    const vistaFogColU = { value: new THREE.Color(0xcbe0ef) };
+    this._vistaNightU = vistaNightU;
+    this._vistaFogColU = vistaFogColU;
+    const vistaMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, fog: false });
+    vistaMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uVNight = vistaNightU;
+      sh.uniforms.uVFogCol = vistaFogColU;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vViWPos;\nvarying vec3 vViWNor;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvViWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvViWNor = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform float uVNight;
+          uniform vec3 uVFogCol;
+          varying vec3 vViWPos;
+          varying vec3 vViWNor;
+          float viHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+          float viNoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(viHash(i),viHash(i+vec2(1.0,0.0)),u.x), mix(viHash(i+vec2(0.0,1.0)),viHash(i+vec2(1.0,1.0)),u.x), u.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float _vSlope = 1.0 - clamp(abs(vViWNor.y), 0.0, 1.0);
+          float _vn1 = viNoise(vViWPos.xz * 0.0022);
+          float _vn2 = viNoise(vViWPos.xz * 0.0095);
+          vec3 _vJungle = mix(vec3(0.11, 0.25, 0.16), vec3(0.24, 0.36, 0.20), _vn1 * 0.7 + _vn2 * 0.3);
+          vec3 _vRock = vec3(0.38, 0.36, 0.32) * (0.82 + 0.32 * _vn2);
+          vec3 _vShore = vec3(0.56, 0.50, 0.38);
+          vec3 _vCol = mix(_vJungle, _vRock, smoothstep(0.28, 0.52, _vSlope));
+          _vCol = mix(_vShore, _vCol, smoothstep(2.0, 14.0, vViWPos.y));
+          diffuseColor.rgb = _vCol;`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          // Ban đêm: cụm đèn vàng/xanh khu nghỉ dưỡng & bến cáp treo Vinpearl phía Tây đảo Hòn Tre
+          float _vpBand = smoothstep(1400.0, 2600.0, vViWPos.x) * smoothstep(28.0, 3.0, vViWPos.y) * smoothstep(-3.0, 1.5, vViWPos.y);
+          float _vpDots = step(0.84, viHash(floor(vViWPos.xz * 0.045)));
+          vec3 _vpCol = mix(vec3(1.0, 0.76, 0.36), vec3(0.35, 0.85, 1.0), step(0.94, viHash(floor(vViWPos.xz * 0.045) + 7.1)));
+          totalEmissiveRadiance += _vpCol * _vpDots * _vpBand * uVNight * 1.45;`)
+        .replace('#include <fog_fragment>', `#include <fog_fragment>
+          float _vDist = length(vViWPos - cameraPosition);
+          float _vHaze = clamp((1.0 - exp(-_vDist * 0.000095)) * 0.62, 0.0, 0.58);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uVFogCol, _vHaze);`);
+    };
+    vistaMat.customProgramCacheKey = () => 'ntVista2';
     const bb = this.city.data.bbox;
     const cut = { x0: bb.x0 - bb.ring - 60, x1: bb.x1 + bb.ring + 60, z0: bb.z0 - bb.ring - 60, z1: bb.z1 + bb.ring + 60 };
     const vw = new THREE.Vector3();
@@ -676,11 +719,13 @@ export class OpenWorldMap {
       guardrailColliderMinY: 3.0, // [SỬA] lan can chắn xe từ lúc đường bắt đầu lên cao
     });
 
-    // Underlying green mountain range backdrop under the pass so there is zero void beneath switchbacks!
+    // Underlying green mountain range backdrop + 2 distant misty Trường Sơn highland ridges!
     const massifSpecs = [
       [-340, 12, -130, 220, 42, 220],
       [-520, 24, -165, 250, 62, 250],
       [-700, 36, -150, 240, 78, 240],
+      [-520, 22, -490, 520, 145, 520],
+      [-480, 18,  260, 520, 138, 520],
     ];
     massifSpecs.forEach(([mx, my, mz, sx, sy, sz]) => {
       // [SỬA] Trước đây là hình nón trơn (nhìn như cái phễu úp) → đồi có sườn lõm, gồ ghề, màu loang
@@ -702,17 +747,104 @@ export class OpenWorldMap {
       passGroup.add(m);
     });
 
-    // Convex Curve Mirrors & Altitude Milepost Signs + Dense Instanced Pine Forest along the pass!
+    // Convex Curve Mirrors, Altitude Milepost Signs, 18 Yellow-Black Hairpin Chevrons, 70 Boulders, 160 Ferns & Dense Pine Forest!
     const passPines = [];
+    const boulders = [];
+    const ferns = [];
+    const chevrons = [];
     built.samples.forEach((s, idx) => {
-      if (idx > 6 && idx < built.samples.length - 4 && idx % 3 === 0) {
-        const side = idx % 2 === 0 ? 1 : -1;
-        const off = 11.5 + (idx % 5) * 3.2;
-        const p = s.pt.clone().addScaledVector(s.right, side * off);
-        passPines.push({ x: p.x, y: Math.max(0, p.y - (side === -1 ? 2.4 : -0.8)), z: p.z, scale: 0.9 + (idx % 4) * 0.18 });
+      if (idx > 4 && idx < built.samples.length - 4) {
+        if (idx % 2 === 0) {
+          const side = idx % 4 === 0 ? 1 : -1;
+          const off = 11.2 + (idx % 5) * 3.4;
+          const p = s.pt.clone().addScaledVector(s.right, side * off);
+          passPines.push({ x: p.x, y: Math.max(0, p.y - (side === -1 ? 2.6 : -0.6)), z: p.z, scale: 0.92 + (idx % 4) * 0.18 });
+        }
+        // Tảng đá granite đặt sát chân vách ta-luy (y - 0.08 để chìm gốc vào đất, không nổi lơ lửng!)
+        if (idx % 3 === 0 && boulders.length < 70) {
+          const bp = s.pt.clone().addScaledVector(s.right, 8.0 + (idx % 3) * 0.55);
+          boulders.push({ x: bp.x, y: bp.y + 0.05, z: bp.z, s: 0.55 + (idx % 4) * 0.20, r: idx * 1.1 });
+        }
+        if (ferns.length < 160) {
+          const sideF = idx % 2 === 0 ? 1 : -1;
+          const fp = s.pt.clone().addScaledVector(s.right, sideF * (7.5 + (idx % 3) * 0.9));
+          ferns.push({ x: fp.x, y: fp.y + (sideF === 1 ? 0.12 : -0.25), z: fp.z, s: 0.72 + (idx % 4) * 0.22, r: idx * 1.7 });
+        }
+        // Phát hiện độ cong lớn (khúc cua tay áo) → cắm biển chevron vàng–đen >>>
+        if (idx > 6 && idx < built.samples.length - 6 && idx % 4 === 0 && chevrons.length < 18) {
+          const prevT = built.samples[idx - 3].tan;
+          const nextT = built.samples[idx + 3].tan;
+          const turn = prevT.x * nextT.z - prevT.z * nextT.x;
+          if (Math.abs(turn) > 0.16) {
+            const outSide = turn > 0 ? -1 : 1;
+            const cp = s.pt.clone().addScaledVector(s.right, outSide * 7.65);
+            chevrons.push({ x: cp.x, y: cp.y, z: cp.z, look: s.pt.clone().addScaledVector(s.tan, -14) });
+          }
+        }
       }
     });
     populateInstancedPines(passGroup, passPines);
+
+    if (boulders.length) {
+      const bGeo = new THREE.DodecahedronGeometry(0.95, 1);
+      const bMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.94, flatShading: true });
+      const bMesh = new THREE.InstancedMesh(bGeo, bMat, boulders.length);
+      const dm = new THREE.Object3D();
+      boulders.forEach((b, i) => {
+        dm.position.set(b.x, b.y, b.z);
+        dm.rotation.set(b.r * 0.4, b.r, b.r * 0.3);
+        dm.scale.set(b.s * 1.35, b.s * 0.75, b.s);
+        dm.updateMatrix();
+        bMesh.setMatrixAt(i, dm.matrix);
+      });
+      bMesh.instanceMatrix.needsUpdate = true;
+      bMesh.castShadow = true; bMesh.receiveShadow = true;
+      passGroup.add(bMesh);
+    }
+    if (ferns.length) {
+      const fCv = document.createElement('canvas'); fCv.width = fCv.height = 128;
+      const fCtx = fCv.getContext('2d');
+      for (let i = 0; i < 24; i++) {
+        const ang = -Math.PI + (i / 23) * Math.PI;
+        fCtx.strokeStyle = i % 2 === 0 ? '#244e22' : '#35662a';
+        fCtx.lineWidth = 5; fCtx.lineCap = 'round';
+        fCtx.beginPath(); fCtx.moveTo(64, 124); fCtx.quadraticCurveTo(64 + Math.cos(ang) * 32, 82, 64 + Math.cos(ang) * 58, 118 + Math.sin(ang) * 96); fCtx.stroke();
+      }
+      const fTex = new THREE.CanvasTexture(fCv); fTex.colorSpace = THREE.SRGBColorSpace;
+      const fp1 = new THREE.PlaneGeometry(1.4, 0.9); fp1.translate(0, 0.42, 0);
+      const fp2 = new THREE.PlaneGeometry(1.4, 0.9); fp2.rotateY(Math.PI * 0.5); fp2.translate(0, 0.42, 0);
+      const fGeo = mergeGeometries([fp1.toNonIndexed(), fp2.toNonIndexed()], false);
+      fp1.dispose(); fp2.dispose();
+      const fMesh = new THREE.InstancedMesh(fGeo, new THREE.MeshStandardMaterial({ map: fTex, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.88 }), ferns.length);
+      const dm = new THREE.Object3D();
+      ferns.forEach((f, i) => {
+        dm.position.set(f.x, f.y, f.z); dm.rotation.set(0, f.r, 0); dm.scale.setScalar(f.s); dm.updateMatrix();
+        fMesh.setMatrixAt(i, dm.matrix);
+      });
+      fMesh.instanceMatrix.needsUpdate = true;
+      passGroup.add(fMesh);
+    }
+    if (chevrons.length) {
+      const chCv = document.createElement('canvas'); chCv.width = 128; chCv.height = 128;
+      const cc = chCv.getContext('2d');
+      cc.fillStyle = '#eab308'; cc.fillRect(0, 0, 128, 128);
+      cc.fillStyle = '#0f172a';
+      cc.beginPath(); cc.moveTo(32, 16); cc.lineTo(74, 16); cc.lineTo(108, 64); cc.lineTo(74, 112); cc.lineTo(32, 112); cc.lineTo(66, 64); cc.closePath(); cc.fill();
+      const chTex = new THREE.CanvasTexture(chCv); chTex.colorSpace = THREE.SRGBColorSpace;
+      const chPostGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.75, 6);
+      const chPlateGeo = new THREE.BoxGeometry(0.75, 0.75, 0.06);
+      const chPostMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.45 });
+      const chPlateMat = new THREE.MeshStandardMaterial({ map: chTex, emissiveMap: chTex, emissive: 0xffffff, emissiveIntensity: 0.18, roughness: 0.42 });
+      chevrons.forEach((ch) => {
+        const g = new THREE.Group();
+        const post = new THREE.Mesh(chPostGeo, chPostMat); post.position.y = 0.88;
+        const plate = new THREE.Mesh(chPlateGeo, chPlateMat); plate.position.y = 1.65;
+        g.add(post, plate);
+        g.position.set(ch.x, ch.y, ch.z);
+        g.lookAt(ch.look.x, ch.y, ch.look.z);
+        passGroup.add(g);
+      });
+    }
 
     // 3 Convex Safety Mirrors & Distance Signs at Hairpin Apexes
     const mirrorIndices = [

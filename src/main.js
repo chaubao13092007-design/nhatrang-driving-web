@@ -1,21 +1,22 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261221aaa3';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221aaa3';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
+import { ViosVehicle } from './physics.js?v=20261221aaa4';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221aaa4';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa4';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
 import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220opt1';
 import { DashCluster } from './cluster.js?v=20261219k';
-import { VehicleAudio } from './audio.js?v=20261221aaa3';
-import { VehicleHUD } from './hud.js?v=20261221aaa3';
+import { VehicleAudio } from './audio.js?v=20261221aaa4';
+import { VehicleHUD } from './hud.js?v=20261221aaa4';
 import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
 import { CockpitHead } from './cockpitcam.js?v=20261219col';
-import { PostFX } from './postfx.js?v=20261221aaa3';
-import { PlayerCharacter } from './character.js?v=20261221aaa3';
-import { WeatherSystem } from './weather.js?v=20261221aaa3';
-import { VehicleVFX } from './vfx_car.js?v=20261221aaa3';
-import { GPSMinimap } from './minimap.js?v=20261221aaa3';
-import { MissionManager } from './missions.js?v=20261221aaa3';
+import { PostFX } from './postfx.js?v=20261221aaa4';
+import { PlayerCharacter } from './character.js?v=20261221aaa4';
+import { WeatherSystem } from './weather.js?v=20261221aaa4';
+import { VehicleVFX } from './vfx_car.js?v=20261221aaa4';
+import { GPSMinimap } from './minimap.js?v=20261221aaa4';
+import { MissionManager } from './missions.js?v=20261221aaa4';
+import { PlanarRoadReflection } from './road_reflection.js?v=20261221aaa4';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
@@ -59,6 +60,7 @@ async function boot() {
     // độ sâu gần như chỉ phụ thuộc mặt phẳng gần (0,12 m) nên không đổi.
     const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.12, 26000);
     const postfx = new PostFX(renderer, scene, camera);
+    const roadRefl = new PlanarRoadReflection(0.34);
     // [HIỆU NĂNG] camera chính thấy thêm lớp 1 (núi xa, phố rút gọn ở xa, cây công viên); gương và bóng đổ thì không
     camera.layers.enable(LAYER_MAIN_ONLY);
 
@@ -67,6 +69,7 @@ async function boot() {
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
       postfx.setSize(window.innerWidth, window.innerHeight);
+      roadRefl.setSize(window.innerWidth, window.innerHeight);
     });
 
     // Build World + Load GLBs (pass renderer for live PMREM Sky Environment Reflections!)
@@ -165,7 +168,7 @@ async function boot() {
         hud.showToast('Chế độ Ảnh Điện Ảnh — kéo chuột để xoay • bấm O hoặc Esc để thoát', 3000);
       }
     };
-    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, setCamMode, setCinemaMode, get missions() { return missions; } };
+    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, roadRefl, setCamMode, setCinemaMode, get missions() { return missions; } };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
@@ -976,8 +979,10 @@ async function boot() {
         camera.quaternion.copy(carQuat).multiply(lookQ);
       } else {
         const isFar = camMode === 'ChaseFar';
-        const baseDist = isFar ? 8.1 : 6.2;
-        const baseH = isFar ? 2.85 : 2.18;
+        const fwdCam = new THREE.Vector3(0, 0, -1).applyQuaternion(carQuat);
+        const pitchUp = Math.max(0, fwdCam.y);
+        const baseDist = (isFar ? 8.1 : 6.2) + Math.min(1.2, pitchUp * 2.5);
+        const baseH = (isFar ? 2.85 : 2.18) + Math.min(0.85, pitchUp * 4.5);
         const yawLookRad = THREE.MathUtils.degToRad(smoothLookYaw);
         const accelPull = THREE.MathUtils.clamp(smoothLongG * 0.62, -0.45, 0.82);
         const latSwing = THREE.MathUtils.clamp(-smoothLatG * 0.52, -0.68, 0.68);
@@ -1036,9 +1041,11 @@ async function boot() {
       const yawRad = Math.atan2(fwd.x, -fwd.z);
 
       const focusPos = player.active ? player.pos : carPos;
-      weather.update(frameDt, focusPos, carLv, camera, map._timeMode || 'dawn', !player.active && !cinemaMode && camMode === 'Cockpit', paused);
+      const groundY = Math.max(0, focusPos.y - 0.55);
+      weather.update(frameDt, focusPos, carLv, camera, map._timeMode || 'dawn', !player.active && !cinemaMode && camMode === 'Cockpit', paused, groundY);
       if (map.city?.setWetness) map.city.setWetness(weather.wetness, weather.rainIntensity, now / 1000);
-      if (map.skyLayers?.setWeather) map.skyLayers.setWeather(weather.cloudBoost, weather.darken);
+      if (map.city?.setWind) map.city.setWind(now / 1000, 0.35 + weather.rainIntensity * 1.45);
+      if (map.skyLayers?.setWeather) map.skyLayers.setWeather(weather.cloudBoost, weather.darken, weather.rainIntensity);
       if (scene.fog && map._baseFogDensity) scene.fog.density = map._baseFogDensity * weather.fogMult;
       if (weather.lightningFlash > 0.01 && map.sun) {
         map.sun.intensity = 1.0 + weather.lightningFlash * 9.5;
@@ -1052,6 +1059,21 @@ async function boot() {
       if (!player.active) dash.update(frameDt);
       const tDraw0 = performance.now();
       if (!player.active && !cinemaMode) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
+      // Phản chiếu gương mặt phẳng trên đường ướt Trần Phú (chỉ chạy khi đường ướt & đồ hoạ >= Vừa!)
+      const wantRoadRefl = weather.wetness > 0.42 && gfx.name !== 'Thap' && focusPos.x > NT_WEST_LIMIT && map.city?.getReflectHideList;
+      if (wantRoadRefl) {
+        const hideList = [...map.city.getReflectHideList(), weather.rainMesh, weather.splashMesh, vfx.smokePoints, vfx.skidMesh];
+        roadRefl.update(renderer, scene, camera, true, hideList, () => map.city.setRoadReflection(null, 0, 1, 1));
+        map.city.setRoadReflection(
+          roadRefl.active ? roadRefl.texture : null,
+          roadRefl.active ? (map._isNight ? 0.92 : 0.65) : 0.0,
+          roadRefl.drawingBufferSize.x,
+          roadRefl.drawingBufferSize.y
+        );
+      } else if (map.city?.setRoadReflection) {
+        roadRefl.active = false;
+        map.city.setRoadReflection(null, 0, 1, 1);
+      }
       postfx.updateSunGlare(map.sunDir, map.sunColor);
       postfx.setDrivingFX((player.active || cinemaMode) ? 0 : speedKmh, impactPulse, now / 1000);
       postfx.render(frameDt);

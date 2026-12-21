@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa3';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa4';
+
+function makeSoftBlobTex() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0.0, 'rgba(0, 0, 0, 0.58)');
+  g.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+  g.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
 
 // Hệ thống giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe máy có người lái) & người đi bộ dạo Quảng trường 2/4
 // - Toàn bộ bám 100% tim đường OSM thật (Trần Phú bắc/nam qua Cầu Trần Phú + các trục đường chính nội đô).
@@ -743,6 +756,24 @@ export async function buildNhaTrangTraffic({ RAPIER = null, world = null, parent
   const imPedShirt = mkIM(pedG.shirtGeo, pedShirtMat, peds.length, false);
   const imPedPants = mkIM(pedG.pantsGeo, pedPantsMat, peds.length, false);
   const imPedHead = mkIM(pedG.headGeo, pedHeadMat, peds.length, false);
+  // Đĩa bóng tiếp xúc siêu nhẹ (~0 ms GPU) dưới chân 90 người đi bộ & 112 xe máy (hết cảm giác bay lơ lửng!)
+  const blobMat = new THREE.MeshBasicMaterial({
+    map: makeSoftBlobTex(),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  blobMat.userData.keepBasic = true;
+  const pedShGeo = new THREE.CircleGeometry(0.46, 10);
+  pedShGeo.rotateX(-Math.PI * 0.5);
+  const motoShGeo = new THREE.PlaneGeometry(1.05, 2.05);
+  motoShGeo.rotateX(-Math.PI * 0.5);
+  const imPedShadow = mkIM(pedShGeo, blobMat, peds.length, false);
+  const imMotoShadow = mkIM(motoShGeo, blobMat, motos.length, false);
+  imPedShadow.receiveShadow = false; imPedShadow.renderOrder = 2; imPedShadow.userData.ignoreGTAO = true;
+  imMotoShadow.receiveShadow = false; imMotoShadow.renderOrder = 2; imMotoShadow.userData.ignoreGTAO = true;
   for (let i = 0; i < peds.length; i++) {
     col.setHex(peds[i].colorHex);
     imPedShirt.setColorAt(i, col);
@@ -865,6 +896,9 @@ export async function buildNhaTrangTraffic({ RAPIER = null, world = null, parent
       if (imMotoRider) imMotoRider.setMatrixAt(i, dummy.matrix);
       imMotoHead.setMatrixAt(i, dummy.matrix);
       imMotoTail.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(m.x, m.y + 0.02, m.z);
+      dummy.updateMatrix();
+      imMotoShadow.setMatrixAt(i, dummy.matrix);
     }
     if (motos.length) {
       imMotoBody.instanceMatrix.needsUpdate = true;
@@ -872,6 +906,7 @@ export async function buildNhaTrangTraffic({ RAPIER = null, world = null, parent
       if (imMotoRider) imMotoRider.instanceMatrix.needsUpdate = true;
       imMotoHead.instanceMatrix.needsUpdate = true;
       imMotoTail.instanceMatrix.needsUpdate = true;
+      imMotoShadow.instanceMatrix.needsUpdate = true;
     }
 
     for (let i = 0; i < peds.length; i++) {
@@ -884,11 +919,15 @@ export async function buildNhaTrangTraffic({ RAPIER = null, world = null, parent
       imPedShirt.setMatrixAt(i, dummy.matrix);
       imPedPants.setMatrixAt(i, dummy.matrix);
       imPedHead.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(wx, p.yBase + 0.018, wz);
+      dummy.updateMatrix();
+      imPedShadow.setMatrixAt(i, dummy.matrix);
     }
     if (peds.length) {
       imPedShirt.instanceMatrix.needsUpdate = true;
       imPedPants.instanceMatrix.needsUpdate = true;
       imPedHead.instanceMatrix.needsUpdate = true;
+      imPedShadow.instanceMatrix.needsUpdate = true;
     }
   }
 

@@ -955,6 +955,7 @@ export class ViosVehicle {
     });
     this.contactShadow = new THREE.Mesh(csGeo, csMat);
     this.contactShadow.name = 'Vios_ContactShadow';
+    this.contactShadow.renderOrder = 3;
     this.contactShadow.userData.ignoreGTAO = true;
     this.contactShadow.castShadow = false;
     this.contactShadow.receiveShadow = false;
@@ -1060,7 +1061,7 @@ export class ViosVehicle {
     e[0] = R.x; e[1] = R.y; e[2] = R.z; e[3] = 0;
     e[4] = N.x; e[5] = N.y; e[6] = N.z; e[7] = 0;
     e[8] = -F.x; e[9] = -F.y; e[10] = -F.z; e[11] = 0;
-    e[12] = P.x + N.x * 0.01; e[13] = P.y + N.y * 0.01; e[14] = P.z + N.z * 0.01; e[15] = 1;
+    e[12] = P.x + N.x * 0.015; e[13] = P.y + N.y * 0.015; e[14] = P.z + N.z * 0.015; e[15] = 1;
     cs.matrixWorldNeedsUpdate = true;
   }
 

@@ -722,9 +722,9 @@ body.on-foot #walk-hud {
 /* Polished Forza-style Bottom-Right Obsidian Glass Cluster */
 #bottom-cluster {
   left: auto;
-  right: 16px;
-  bottom: 12px;
-  transform: scale(0.84);
+  right: 14px;
+  bottom: 10px;
+  transform: scale(0.76);
   transform-origin: bottom right;
   background: rgba(8, 13, 24, 0.78);
   border: 1px solid rgba(56, 189, 248, 0.24);

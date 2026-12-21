@@ -268,9 +268,10 @@ export function createWaterShaderMaterial(opts = {}) {
         // Khoảng cách từ bờ cát Nha Trang (cong nhẹ theo cung vịnh Trần Phú!)
         float shoreDist = 180.0;
         if (uCoastalNT > 0.5) {
-          // Đường cong bờ cát thực tế dọc Trần Phú (từ Cầu Trần Phú z=-2100 đến Công viên Phù Đổng z=+1600)
+          // Đường cong bờ cát thực tế dọc Trần Phú có độ uốn lượn tự nhiên (khớp với city_nt.js _wetSand!)
           float zc = clamp(vWorldPos.z, -2100.0, 1800.0);
-          float coastX = 72.0 + zc * 0.138 + max(0.0, zc - 220.0) * 0.145 + max(0.0, -450.0 - zc) * 0.04;
+          float waveCoast = sin(zc * 0.022) * 3.8 + cos(zc * 0.058) * 1.9;
+          float coastX = 66.0 + zc * 0.138 + max(0.0, zc - 220.0) * 0.145 + max(0.0, -450.0 - zc) * 0.04 + waveCoast;
           if (vWorldPos.z > -2050.0 && vWorldPos.z < 1850.0 && vWorldPos.x > coastX - 25.0) {
             shoreDist = max(0.0, vWorldPos.x - coastX);
           }
