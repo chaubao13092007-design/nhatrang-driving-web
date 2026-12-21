@@ -56,15 +56,15 @@ export function registerFeature(def) {
   }
   const order = def.order === undefined ? 1000 : Number(def.order);
   if (!Number.isFinite(order)) throw new Error(`[features] "${def.id}".order phải là số`);
-  const feature = { ...def, order, seq: seqCounter++, disabled: false };
+  const feature = { ...def, order, seq: seqCounter++, disabled: false, starting: false, ready: false };
   registry.push(feature);
   sortRegistry();
-  // Đăng ký muộn (sau khi game đã chạy): khởi động ngay
+  // Đăng ký muộn (sau khi game đã chạy): khởi động ngay. Tính năng chỉ nhận update/fixedStep/...
+  // khi init() đã chạy XONG (ready = true), kể cả khi init() là hàm async chạy lâu.
   if (initialized) {
-    Promise.resolve()
-      .then(() => feature.init?.(initCtx))
-      .then(() => { if (initCtx?.car) feature.onVehicleChange?.(initCtx.car); })
-      .catch((err) => reportError(feature, 'init', err));
+    startFeature(feature, initCtx).then(() => {
+      if (feature.ready && initCtx?.car) callHook(feature, 'onVehicleChange', [initCtx.car]);
+    });
   }
   return feature;
 }
@@ -74,32 +74,47 @@ export function listFeatures() {
   return registry.map((f) => ({ id: f.id, order: f.order, disabled: f.disabled }));
 }
 
+/**
+ * Chạy init() của một tính năng (nếu có) rồi đánh dấu sẵn sàng. Không bao giờ ném lỗi ra ngoài.
+ * Trước khi xong, runHook bỏ qua tính năng này, nên update()/fixedStep() không thể chạy trước init().
+ */
+async function startFeature(f, ctx) {
+  f.starting = true;
+  try {
+    if (f.init) await f.init(ctx);
+  } catch (err) {
+    reportError(f, 'init', err);
+    return;
+  }
+  if (!f.disabled && registry.includes(f)) f.ready = true;
+}
+
+function callHook(f, hook, args) {
+  const fn = f[hook];
+  if (!fn || f.disabled || !f.ready) return;
+  try {
+    fn.apply(f, args);
+  } catch (err) {
+    reportError(f, hook, err);
+  }
+}
+
 /** Gọi init() của mọi tính năng theo thứ tự, rồi onVehicleChange(ctx.car). */
 export async function initFeatures(ctx) {
   initCtx = ctx;
-  for (const f of [...registry]) {
-    if (f.disabled || !f.init) continue;
-    try {
-      await f.init(ctx);
-    } catch (err) {
-      reportError(f, 'init', err);
-    }
+  // Lặp đến khi hết tính năng chưa khởi động: một tính năng đăng ký trong lúc chờ init()
+  // của tính năng khác cũng được khởi động, không bị bỏ sót.
+  for (;;) {
+    const pending = registry.filter((f) => !f.starting && !f.disabled);
+    if (pending.length === 0) break;
+    for (const f of pending) await startFeature(f, ctx);
   }
   initialized = true;
   if (ctx?.car) notifyVehicleChange(ctx.car);
 }
 
 function runHook(hook, ...args) {
-  for (let i = 0; i < registry.length; i++) {
-    const f = registry[i];
-    const fn = f[hook];
-    if (!fn || f.disabled) continue;
-    try {
-      fn.apply(f, args);
-    } catch (err) {
-      reportError(f, hook, err);
-    }
-  }
+  for (let i = 0; i < registry.length; i++) callHook(registry[i], hook, args);
 }
 
 export function updateFeatures(dt, ctx) {

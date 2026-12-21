@@ -8,3 +8,6 @@ node_modules/
 tools/city/data/cache/
 tools/city/out/
 tools/bin/
+
+# Quy tắc 3 (MASTER_PLAN_V3): không commit deno.lock — mỗi máy tự sinh khi chạy deno
+deno.lock

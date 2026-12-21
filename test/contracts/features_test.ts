@@ -126,3 +126,65 @@ Deno.test("đăng ký muộn (sau khi game chạy) được khởi động ngay"
   assert(listFeatures().some((f) => f.id === "late"));
   disposeFeatures();
 });
+
+Deno.test("đăng ký muộn với init() async: không nhận update/fixedStep trước khi init() xong", async () => {
+  disposeFeatures();
+  await initFeatures({ car: { name: "vios" } });
+  const log: string[] = [];
+  let finishInit: () => void = () => {};
+  registerFeature({
+    id: "cham",
+    init: () => new Promise<void>((res) => { log.push("init-bat-dau"); finishInit = () => { log.push("init-xong"); res(); }; }),
+    update: () => log.push("update"),
+    fixedStep: () => log.push("fixed"),
+    onVehicleChange: () => log.push("xe"),
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  updateFeatures(0.016, {});
+  fixedStepFeatures(1 / 120, {});
+  notifyCameraModeChange("Hood");
+  assertEquals(log, ["init-bat-dau"]);
+  finishInit();
+  await new Promise((r) => setTimeout(r, 0));
+  updateFeatures(0.016, {});
+  fixedStepFeatures(1 / 120, {});
+  assertEquals(log, ["init-bat-dau", "init-xong", "xe", "update", "fixed"]);
+  disposeFeatures();
+});
+
+Deno.test("tính năng đăng ký trong lúc init() của tính năng khác đang chờ vẫn được khởi động trước khi chạy", async () => {
+  disposeFeatures();
+  const log: string[] = [];
+  registerFeature({
+    id: "a",
+    init: async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      registerFeature({ id: "b", init: () => { log.push("b-init"); }, update: () => log.push("b-update") });
+    },
+  });
+  await initFeatures({ car: {} });
+  updateFeatures(0.016, {});
+  assertEquals(log, ["b-init", "b-update"]);
+  disposeFeatures();
+});
+
+Deno.test("src/features/index.js: mỗi Phase 1–11 có đúng một ô riêng, import chỉ nằm trong ô", async () => {
+  const text = await Deno.readTextFile(new URL("../../src/features/index.js", import.meta.url));
+  const lines = text.split(/\r?\n/);
+  let slot = 0;
+  const seen = new Set<number>();
+  for (const line of lines) {
+    const h = line.match(/^\/\/ ---- Phase (\d+) ----$/);
+    if (h) {
+      slot = Number(h[1]);
+      assert(!seen.has(slot), `ô Phase ${slot} bị lặp`);
+      seen.add(slot);
+      continue;
+    }
+    if (line.trim() === "") { slot = 0; continue; }
+    if (/^\s*import\s/.test(line)) {
+      assert(slot > 0, `dòng import nằm ngoài ô của Phase nào: ${line}`);
+    }
+  }
+  for (let n = 1; n <= 11; n++) assert(seen.has(n), `thiếu ô Phase ${n}`);
+});

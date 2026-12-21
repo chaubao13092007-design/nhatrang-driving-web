@@ -229,22 +229,40 @@ async function main() {
       undefined,
       { timeout: 240_000, polling: 500 },
     );
-    await page.evaluate((preset) => {
+    // Lựa chọn đồ hoạ người chơi đã lưu (localStorage) KHÔNG được đổi vì lần đo này:
+    // nhớ giá trị cũ, đặt preset đo với persist:false, đo xong trả lại đúng như cũ.
+    const savedGfx = await page.evaluate((preset) => {
       // deno-lint-ignore no-explicit-any
-      const S = (globalThis as any).__SIM;
+      const g = globalThis as any;
+      const S = g.__SIM;
+      const saved: Record<string, string | null> = {};
+      for (const k of ["vios.gfx", "vios.gfxAuto"]) {
+        try { saved[k] = g.localStorage?.getItem(k) ?? null; } catch { saved[k] = null; }
+      }
       S.gfx?.setAuto?.(false); // không để game tự hạ đồ hoạ giữa lúc đo
-      if (preset) S.gfx?.set?.(preset);
+      if (preset) S.gfx?.set?.(preset, { persist: false });
+      return saved;
     }, args.preset);
 
     const views: Record<string, unknown> = {};
-    for (const v of VIEWS) {
-      console.log(`[perf] Đo: ${v.label} (${args.warmup} s chờ + ${args.seconds} s đo)`);
-      const r = await measureView(page, v, args.warmup, args.seconds);
-      views[v.id] = r;
-      console.log(
-        `        ${r.fps_avg} FPS TB · trung vị ${r.ms_median} ms · p99 ${r.ms_p99} ms · 1% low ${r.low1_fps} FPS` +
-          (r.gpu_ms_median !== null ? ` · GPU ${r.gpu_ms_median} ms` : " · (không có bộ đếm GPU)"),
-      );
+    try {
+      for (const v of VIEWS) {
+        console.log(`[perf] Đo: ${v.label} (${args.warmup} s chờ + ${args.seconds} s đo)`);
+        const r = await measureView(page, v, args.warmup, args.seconds);
+        views[v.id] = r;
+        console.log(
+          `        ${r.fps_avg} FPS TB · trung vị ${r.ms_median} ms · p99 ${r.ms_p99} ms · 1% low ${r.low1_fps} FPS` +
+            (r.gpu_ms_median !== null ? ` · GPU ${r.gpu_ms_median} ms` : " · (không có bộ đếm GPU)"),
+        );
+      }
+    } finally {
+      await page.evaluate((saved) => {
+        // deno-lint-ignore no-explicit-any
+        const ls = (globalThis as any).localStorage;
+        for (const [k, v] of Object.entries(saved)) {
+          try { if (v === null) ls?.removeItem(k); else ls?.setItem(k, v); } catch { /* bỏ qua */ }
+        }
+      }, savedGfx).catch(() => {});
     }
 
     const chromeVersion = browser.version();
