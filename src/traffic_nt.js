@@ -168,9 +168,9 @@ function makeBusGeos() {
   const mirR = new THREE.BoxGeometry(0.18, 0.42, 0.22); mirR.translate(1.32, 2.25, 4.78);
   const bodyGeo = mergeGeometries([toNI(busRaw), toNI(acUnit), toNI(mirL), toNI(mirR)], false);
 
-  const sideWin = new THREE.BoxGeometry(2.50, 1.06, 8.75); sideWin.translate(0, 2.18, -0.08);
-  const frontWin = new THREE.BoxGeometry(2.26, 1.38, 0.14); frontWin.rotateX(-0.08); frontWin.translate(0, 2.16, 4.86);
-  const rearWin = new THREE.BoxGeometry(2.05, 0.86, 0.12); rearWin.translate(0, 2.36, -4.84);
+  const sideWin = new THREE.BoxGeometry(2.58, 1.04, 8.75); sideWin.translate(0, 2.18, -0.08);
+  const frontWin = new THREE.BoxGeometry(2.30, 1.38, 0.14); frontWin.rotateX(-0.08); frontWin.translate(0, 2.16, 4.92);
+  const rearWin = new THREE.BoxGeometry(2.08, 0.86, 0.12); rearWin.translate(0, 2.36, -4.90);
   const wheels = [[-1.18, 2.85], [1.18, 2.85], [-1.18, -2.65], [1.18, -2.65]].map(([wx, wz]) => {
     const w = new THREE.CylinderGeometry(0.46, 0.46, 0.30, 14);
     w.rotateZ(Math.PI * 0.5);
@@ -207,22 +207,22 @@ function makeMovingMotoGeos() {
   shield.scale(1.05, 1.0, 0.65); shield.rotateX(-0.24); shield.translate(0, 0.66, 0.52);
   const tailBody = new THREE.BoxGeometry(0.36, 0.28, 0.88); tailBody.translate(0, 0.56, -0.24);
   const headCowling = new THREE.BoxGeometry(0.28, 0.16, 0.22); headCowling.translate(0, 1.00, 0.44);
-  // Người lái: thân áo khoác hơi nghiêng trước + 2 cánh tay vươn tới ghi-đông
-  const torso = new THREE.CylinderGeometry(0.18, 0.20, 0.54, 8);
-  torso.scale(1.18, 1.0, 0.72); torso.rotateX(0.24); torso.translate(0, 1.24, -0.06);
+  // Người lái: thân áo khoác hơi nghiêng trước ngồi chắc trên yên + 2 cánh tay vươn tới ghi-đông
+  const torso = new THREE.CylinderGeometry(0.18, 0.21, 0.58, 8);
+  torso.scale(1.18, 1.0, 0.74); torso.rotateX(0.22); torso.translate(0, 1.12, -0.08);
   const armL = new THREE.CylinderGeometry(0.055, 0.048, 0.54, 6);
-  armL.rotateX(1.10); armL.rotateZ(-0.18); armL.translate(-0.24, 1.24, 0.22);
+  armL.rotateX(1.06); armL.rotateZ(-0.18); armL.translate(-0.24, 1.14, 0.20);
   const armR = new THREE.CylinderGeometry(0.055, 0.048, 0.54, 6);
-  armR.rotateX(1.10); armR.rotateZ(0.18); armR.translate(0.24, 1.24, 0.22);
+  armR.rotateX(1.06); armR.rotateZ(0.18); armR.translate(0.24, 1.14, 0.20);
   const bodyGeo = mergeGeometries([toNI(shield), toNI(tailBody), toNI(headCowling), toNI(torso), toNI(armL), toNI(armR)], false);
 
   const wf = new THREE.CylinderGeometry(0.26, 0.26, 0.11, 10); wf.rotateZ(Math.PI * 0.5); wf.translate(0, 0.26, 0.60);
   const wr = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 10); wr.rotateZ(Math.PI * 0.5); wr.translate(0, 0.26, -0.58);
   const handle = new THREE.CylinderGeometry(0.02, 0.02, 0.70, 6); handle.rotateZ(Math.PI * 0.5); handle.translate(0, 1.02, 0.42);
-  const legL = new THREE.CylinderGeometry(0.08, 0.07, 0.54, 6); legL.rotateX(-0.35); legL.translate(-0.16, 0.70, 0.18);
-  const legR = new THREE.CylinderGeometry(0.08, 0.07, 0.54, 6); legR.rotateX(-0.35); legR.translate(0.16, 0.70, 0.18);
-  const helmet = new THREE.SphereGeometry(0.155, 10, 8); helmet.scale(0.95, 1.02, 1.08); helmet.translate(0, 1.66, 0.04);
-  const visor = new THREE.BoxGeometry(0.22, 0.09, 0.10); visor.translate(0, 1.64, 0.16);
+  const legL = new THREE.CylinderGeometry(0.085, 0.072, 0.58, 6); legL.rotateX(-0.32); legL.translate(-0.16, 0.70, 0.16);
+  const legR = new THREE.CylinderGeometry(0.085, 0.072, 0.58, 6); legR.rotateX(-0.32); legR.translate(0.16, 0.70, 0.16);
+  const helmet = new THREE.SphereGeometry(0.155, 10, 8); helmet.scale(0.95, 1.02, 1.08); helmet.translate(0, 1.54, 0.02);
+  const visor = new THREE.BoxGeometry(0.22, 0.09, 0.10); visor.translate(0, 1.52, 0.14);
   const darkGeo = mergeGeometries([toNI(wf), toNI(wr), toNI(handle), toNI(legL), toNI(legR), toNI(helmet), toNI(visor)], false);
 
   const head = new THREE.BoxGeometry(0.18, 0.11, 0.08); head.translate(0, 0.98, 0.58);

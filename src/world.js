@@ -17,7 +17,8 @@ import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
 import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220aaa1';
 import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220aaa1';
 import { buildNhaTrangStreetLife } from './street_life.js?v=20261220aaa1';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220aaa1';
+import { buildNhaTrangHeroFacades } from './facades_nt.js?v=20261220fac1';
+import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261220fac1';
 import { SkyLayers } from './sky_clouds.js?v=20261220perf2';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
@@ -211,6 +212,7 @@ export class OpenWorldMap {
     if (this.realLandmarks) this.realLandmarks.setNight(isNight);
     if (this.tramHuongSquare) this.tramHuongSquare.setNight(isNight);
     if (this.streetLife?.setNight) this.streetLife.setNight(isNight);
+    if (this.heroFacades?.setNight) this.heroFacades.setNight(isNight);
     if (this.trafficNT) this.trafficNT.setNight(isNight);
 
     // Bake live PMREM Sky Environment Map so Vios clearcoat, Tháp Trầm Hương & glass towers reflect the real sky!
@@ -325,6 +327,7 @@ export class OpenWorldMap {
     if (this.realLandmarks) this.realLandmarks.setNight(this._isNight);
     if (this.tramHuongSquare) this.tramHuongSquare.setNight(this._isNight);
     if (this.streetLife?.setNight) this.streetLife.setNight(this._isNight);
+    if (this.heroFacades?.setNight) this.heroFacades.setNight(this._isNight);
     if (this.trafficNT) this.trafficNT.setNight(this._isNight);
 
     onProgress(96, 'Hoàn tất nạp bản đồ liên tỉnh Việt Nam!');
@@ -488,6 +491,17 @@ export class OpenWorldMap {
       });
     } catch (e) {
       console.warn('Street life build skipped:', e);
+    }
+
+    // Mặt tiền kiến trúc 3D mô-đun điêu khắc bằng Blender 5.3 (Trần Phú, Nguyễn Thiện Thuật, Hùng Vương, Lê Thánh Tôn)
+    try {
+      this.heroFacades = await buildNhaTrangHeroFacades({
+        loader: this.loader,
+        parent: ntGroup,
+        yPlaza: H_PLAZA,
+      });
+    } catch (e) {
+      console.warn('Hero 3D facades build skipped:', e);
     }
 
     // Giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe khách, xe máy) & người đi bộ dạo Quảng trường 2/4
