@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
-import { createWaterShaderMaterial } from './textures.js?v=20261220audit1';
+import { createWaterShaderMaterial } from './textures.js?v=20261220wet1';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
@@ -22,7 +22,17 @@ function makeRoadMaterial(asphaltMat) {
   const m = asphaltMat.clone();
   m.vertexColors = true;
   m.flatShading = true;
+  if (m.normalScale) m.normalScale = new THREE.Vector2(0.18, 0.18);
+  const roadUniforms = {
+    uNight: { value: 0.0 },
+    uSunset: { value: 0.0 },
+    uWet: { value: 0.72 },
+    uSunDir: { value: new THREE.Vector3(0.85, 0.35, 0.3) },
+    uSunCol: { value: new THREE.Color(0xfff6e0) },
+  };
+  m.userData.roadUniforms = roadUniforms;
   m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, roadUniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRdWPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRdWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
@@ -44,6 +54,11 @@ function makeRoadMaterial(asphaltMat) {
       .replace(
         '#include <common>',
         `#include <common>
+        uniform float uNight;
+        uniform float uSunset;
+        uniform float uWet;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunCol;
         varying vec3 vRdWPos;
         float rdHash(vec2 p) {
           vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -66,32 +81,90 @@ function makeRoadMaterial(asphaltMat) {
         `float _rdAggregate = 0.5;
         float _rdTrack = 0.5;
         float _rdPaint = 0.0;
+        float _rdDamp = 0.0;
+        float _rdPuddle = 0.0;
+        float _rdWetEff = 0.0;
         #if defined( USE_COLOR_ALPHA )
-          // Nhựa đường xám ven biển chân thực: vệt mòn bóng bánh xe + hạt đá mịn + vạch sơn sắc nét
+          // Nhựa đường xám ven biển chân thực: vệt mòn bóng bánh xe + hạt đá mịn + vũng nước ẩm + vạch sơn sắc nét
           float _rdDist = length(vRdWPos - cameraPosition);
           float _rdFade = 1.0 - smoothstep(18.0, 120.0, _rdDist);
-          float _rdNear = 1.0 - smoothstep(10.0, 55.0, _rdDist);
+          float _rdNear = 1.0 - smoothstep(10.0, 50.0, _rdDist);
           float _rdMacro = (rdNoise(vRdWPos.xz * 0.055) - 0.5) * 0.10;
           _rdTrack = smoothstep(0.32, 0.72, rdNoise(vRdWPos.xz * 0.18));
           _rdAggregate = rdNoise(vRdWPos.xz * 1.95);
-          float _rdFine = (rdNoise(vRdWPos.xz * 7.5) - 0.5) * 0.065 * _rdNear;
-          float _rdMicro = (_rdAggregate - 0.5) * 0.06 * _rdFade + _rdFine;
-          float _trackDark = mix(1.03, 0.90, _rdTrack);
-          vec3 _asph = mix(diffuseColor.rgb, vec3(0.142, 0.150, 0.162), 0.44) * _trackDark * (1.0 + _rdMacro + _rdMicro);
+          float _rdFine = (rdNoise(vRdWPos.xz * 6.5) - 0.5) * 0.04 * _rdNear;
+          float _rdMicro = (_rdAggregate - 0.5) * 0.045 * _rdFade + _rdFine;
+          float _trackDark = mix(1.03, 0.89, _rdTrack);
+          vec3 _asph = mix(diffuseColor.rgb, vec3(0.140, 0.148, 0.160), 0.58) * _trackDark * (1.0 + _rdMacro + _rdMicro);
           _rdPaint = vColor.a;
-          diffuseColor.rgb = mix(_asph, vColor.rgb * 0.96, vColor.a);
+          float _pFade = 1.0 - smoothstep(115.0, 250.0, _rdDist);
+          float _pBase = rdNoise(vRdWPos.xz * 0.052 + vec2(1.4, -0.8)) * 0.62 + rdNoise(vRdWPos.xz * 0.16 + vec2(3.1, -1.7)) * 0.28 + rdNoise(vRdWPos.xz * 0.44) * 0.10;
+          _rdDamp = smoothstep(0.28, 0.62, _pBase) * _pFade;
+          _rdPuddle = smoothstep(0.47, 0.66, _pBase) * _pFade * (1.0 - _rdPaint * 0.55);
+          _rdWetEff = uWet * mix(0.28, 1.0, max(uNight, uSunset * 0.92));
+          float _wetDark = mix(1.0, 0.72, _rdDamp * _rdWetEff);
+          _wetDark = mix(_wetDark, 0.46, _rdPuddle * _rdWetEff);
+          _asph *= _wetDark;
+          diffuseColor.rgb = mix(_asph, vColor.rgb * mix(0.96, 0.84, _rdPuddle * _rdWetEff), vColor.a);
         #elif defined( USE_COLOR )
           diffuseColor.rgb *= vColor;
         #endif`
       )
       .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        vec3 _rdGeoNormal = normal;`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        float _pFlat = clamp((_rdDamp * 0.45 + _rdPuddle * 0.92) * _rdWetEff, 0.0, 0.95);
+        #ifdef USE_NORMALMAP
+          normal = normalize(mix(normal, _rdGeoNormal, _pFlat));
+        #endif`
+      )
+      .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        float _asphRough = mix(mix(0.88, 0.62, _rdTrack), 0.86, _rdAggregate * 0.42);
-        roughnessFactor = mix(_asphRough, 0.56, _rdPaint);`
+        float _asphRough = mix(mix(0.86, 0.58, _rdTrack), 0.84, _rdAggregate * 0.38);
+        _asphRough = mix(_asphRough, 0.28, _rdDamp * _rdWetEff);
+        _asphRough = mix(_asphRough, 0.06, _rdPuddle * _rdWetEff);
+        roughnessFactor = mix(_asphRough, mix(0.54, 0.16, _rdPuddle * _rdWetEff), _rdPaint);`
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+        vec3 _rdView = normalize(cameraPosition - vRdWPos);
+        float _rdFres = pow(1.0 - max(_rdView.y, 0.0), 2.8);
+        metalnessFactor = mix(metalnessFactor, clamp(0.18 + 0.42 * _rdFres, 0.0, 0.56), _rdPuddle * _rdWetEff * (1.0 - _rdPaint * 0.55));`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        if (_rdWetEff > 0.01 && (_rdPuddle + _rdDamp) > 0.01) {
+          vec3 _pN = normalize(vec3((rdNoise(vRdWPos.xz * 2.0) - 0.5) * 0.018, 1.0, (rdNoise(vRdWPos.xz * 2.0 + 7.3) - 0.5) * 0.018));
+          vec3 _rdSun = normalize(uSunDir);
+          vec3 _rdH = normalize(_rdSun + _rdView);
+          float _sunSpec = pow(max(dot(_pN, _rdH), 0.0), mix(28.0, 88.0, _rdPuddle));
+          vec3 _sunRefl = uSunCol * _sunSpec * (_rdPuddle * 0.72 + _rdDamp * 0.16) * _rdWetEff * (1.0 - uNight) * (0.20 + 0.95 * uSunset);
+          // Phản chiếu bầu trời hoàng hôn ấm / trời xanh nhạt trên mặt vũng nước (không phụ thuộc hướng nhìn)
+          vec3 _skyMirrorCol = mix(vec3(0.46, 0.62, 0.82), vec3(0.96, 0.64, 0.38), uSunset);
+          vec3 _skyMirror = _skyMirrorCol * (0.14 + 0.68 * _rdFres) * _rdPuddle * _rdWetEff * (1.0 - uNight) * mix(0.14, 0.52, uSunset);
+          // Phản chiếu dải đèn đường vàng ấm & biển hiệu cửa hàng xanh ngọc/đỏ ven biển ban đêm
+          float _lampGrid = 0.5 + 0.5 * sin(vRdWPos.z * 0.21 + sin(vRdWPos.x * 0.12) * 1.1);
+          float _lampBands = smoothstep(0.32, 0.94, _lampGrid);
+          float _streak = 0.58 + 0.42 * rdNoise(vec2(vRdWPos.x * 0.48, vRdWPos.z * 0.085));
+          float _shopHue = rdNoise(vec2(vRdWPos.x * 0.06, vRdWPos.z * 0.06));
+          float _inUrban = smoothstep(-520.0, -300.0, vRdWPos.x) * smoothstep(105.0, 15.0, vRdWPos.x);
+          vec3 _coolSign = mix(vec3(0.28, 0.78, 1.0), vec3(1.0, 0.44, 0.36), smoothstep(0.55, 0.82, _shopHue));
+          vec3 _neonCol = mix(vec3(1.0, 0.68, 0.28), _coolSign, _inUrban * smoothstep(0.38, 0.72, _shopHue) * 0.58);
+          vec3 _nightSkyRefl = vec3(0.06, 0.11, 0.20) * (0.3 + 0.7 * _rdFres) * _rdPuddle * _rdWetEff * uNight;
+          vec3 _nightRefl = _neonCol * (_lampBands * 0.78 + 0.24) * _streak * (0.36 + 0.95 * _rdFres) * (_rdPuddle * 1.05 + _rdDamp * 0.18) * _rdWetEff * uNight;
+          totalEmissiveRadiance += _sunRefl + _skyMirror + _nightSkyRefl + _nightRefl * 0.82;
+        }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad4';
+  m.customProgramCacheKey = () => 'ntRoad6';
   return m;
 }
 
@@ -1783,6 +1856,15 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
       for (const pm of kit.lampPoolMeshes) pm.visible = !!isNight;
       if (kit.signPlateMat) kit.signPlateMat.emissiveIntensity = isNight ? 0.18 : 0;
       if (mats.NT_Building.userData.facadeUniforms) mats.NT_Building.userData.facadeUniforms.uNight.value = isNight ? 1.0 : 0.0;
+      if (mats.NT_Road.userData.roadUniforms) mats.NT_Road.userData.roadUniforms.uNight.value = isNight ? 1.0 : 0.0;
+    },
+    setTimeLighting({ isNight, isSunset, sunDir, sunCol }) {
+      const ru = mats.NT_Road.userData.roadUniforms;
+      if (!ru) return;
+      if (isNight !== undefined) ru.uNight.value = isNight ? 1.0 : 0.0;
+      if (isSunset !== undefined) ru.uSunset.value = isSunset ? 1.0 : 0.0;
+      if (sunDir) ru.uSunDir.value.copy(sunDir);
+      if (sunCol) ru.uSunCol.value.copy(sunCol);
     },
     // [HIỆU NĂNG] gọi mỗi khung hình: ẩn/hiện ô theo camera, nạp/gỡ va chạm theo xe
     update(camPos, carPos) {
@@ -1799,7 +1881,12 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphalt
       if (world.updateSceneQueries) world.updateSceneQueries();
     },
     setQuality({ drawRadius, propRadius, parkTrees }) {
-      if (drawRadius) cfg.drawRadius = drawRadius;
+      if (drawRadius) {
+        cfg.drawRadius = drawRadius;
+        if (mats.NT_Road.userData.roadUniforms) {
+          mats.NT_Road.userData.roadUniforms.uWet.value = drawRadius <= 560 ? 0.0 : (drawRadius >= 1100 ? 0.92 : 0.72);
+        }
+      }
       if (propRadius) cfg.propRadius = propRadius;
       if (parkTrees !== undefined) cfg.parkTrees = parkTrees;
       for (const t of tileList) applyVis(t);

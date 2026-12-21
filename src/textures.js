@@ -278,11 +278,23 @@ export function createWaterShaderMaterial(opts = {}) {
           shoreDist = max(0.0, vWorldPos.x - uShoreX);
         }
 
-        // Chuyển màu nước ngọc bích ven bờ → xanh lam sâu ngoài khơi; ban đêm tối sâu tự nhiên!
+        // Chuyển màu nước ngọc bích ven bờ → xanh lam sâu ngoài khơi; tán xạ ngọc & caustics nước nông ban ngày!
         float depthT = smoothstep(0.0, 115.0, shoreDist);
         vec3 dayShallow = uShallow * (0.90 + 0.18 * h0);
         vec3 dayDeep = uDeep * (0.88 + 0.22 * h0);
         vec3 waterDay = mix(dayShallow, dayDeep, depthT);
+        // Tán xạ ngọc bích dưới sóng (subsurface scattering) ở vùng nước nông
+        float sss = pow(max(0.0, h0 - 0.42), 2.0) * (1.0 - uNight) * (1.0 - depthT * 0.65);
+        waterDay += vec3(0.08, 0.68, 0.66) * sss * 0.45;
+        // Hoa văn ánh nắng khúc xạ đáy cát (caustics) vùng bờ nông (< 42 m)
+        if (shoreDist < 42.0 && uNight < 0.95) {
+          float cWarp = h0 * 2.4;
+          float c1 = sin(wp.x * 0.88 + cWarp - uTime * 1.35) * cos(wp.y * 0.82 - cWarp + uTime * 1.05);
+          float c2 = sin(wp.x * 1.42 - wp.y * 0.98 + cWarp + uTime * 1.65);
+          float caust = pow(clamp(0.5 + 0.5 * (c1 * 0.58 + c2 * 0.42), 0.0, 1.0), 3.0);
+          float caustMask = smoothstep(38.0, 2.0, shoreDist) * (1.0 - uNight) * rippleFade;
+          waterDay += vec3(0.30, 0.90, 0.86) * caust * caustMask * 0.34;
+        }
         vec3 waterNight = mix(vec3(0.025, 0.065, 0.115), vec3(0.012, 0.032, 0.068), depthT);
         vec3 baseCol = mix(waterDay, waterNight, uNight);
 
@@ -291,28 +303,39 @@ export function createWaterShaderMaterial(opts = {}) {
         vec3 skyRefl = mix(uSkyTint * 0.92, vec3(0.05, 0.09, 0.16), uNight);
         vec3 col = mix(baseCol, skyRefl, clamp(fresnel * mix(0.62, 0.42, uNight), 0.0, 0.68));
 
-        // Vệt lóa mặt trời lấp lánh trên sóng nhỏ ban ngày & ánh trăng/đèn phố dịu ban đêm
+        // Vệt lóa mặt trời hoàng hôn/ban ngày lấp lánh trên sóng & dải phản chiếu đèn phố/Tháp Trầm Hương ban đêm
         vec3 L = normalize(uSunDir);
         vec3 H = normalize(L + viewDir);
-        float specSharp = pow(max(dot(N, H), 0.0), 180.0);
-        float specBroad = pow(max(dot(N, H), 0.0), 22.0);
-        vec3 glint = uSunCol * (specSharp * 1.45 + specBroad * 0.16) * (1.0 - uNight * 0.85);
-        // Phản chiếu ánh đèn ấm ven bờ thành phố vào ban đêm
-        float cityRefl = uNight * smoothstep(260.0, 0.0, shoreDist) * (0.35 + 0.65 * wNoise(wp * vec2(0.08, 0.28) + vec2(0.0, uTime * 0.4)));
-        col += glint + vec3(0.24, 0.16, 0.08) * cityRefl * 0.35;
+        float lowSun = smoothstep(0.45, 0.04, L.y) * (1.0 - uNight);
+        float specSharp = pow(max(dot(N, H), 0.0), 220.0);
+        float specTrail = pow(max(dot(N, H), 0.0), 42.0) * (0.35 + 1.15 * lowSun);
+        float specBroad = pow(max(dot(N, H), 0.0), 18.0);
+        vec3 glint = uSunCol * (specSharp * 1.55 + specTrail * 0.58 + specBroad * 0.15) * (1.0 - uNight * 0.88) * (1.0 + lowSun * 0.35);
+        // Phản chiếu đường chân trời khách sạn ven biển (chuyển mượt KHÔNG dùng floor gây sọc ngang!)
+        float cityMask = uNight * smoothstep(340.0, 28.0, shoreDist);
+        if (cityMask > 0.005) {
+          float waveRibbon = (abs(N.x) * 3.0 + 0.52) * (0.38 + 0.62 * wNoise(wp * vec2(0.055, 0.22) + vec2(0.0, uTime * 0.32)));
+          float bandHue = wNoise(vec2(wp.x * 0.006, wp.y * 0.011) + vec2(4.2, 1.7));
+          vec3 cityCol = mix(vec3(1.0, 0.66, 0.28), vec3(0.22, 0.68, 1.0), smoothstep(0.48, 0.80, bandHue) * 0.68);
+          float shimmer = 0.55 + 0.45 * wNoise(vec2(wp.x * 0.16, wp.y * 0.03) + vec2(-uTime * 0.22, 0.0));
+          col += cityCol * cityMask * waveRibbon * shimmer * (0.35 + 0.65 * fresnel) * 0.38;
+        }
+        col += glint;
 
-        // 2-3 lớp bọt sóng trắng ren hữu cơ vỡ xô bờ cát Nha Trang (chuẩn clip Flycam Henry Cường & Văn Định!)
-        if (shoreDist < 42.0) {
-          float warp = wFbm(wp * 0.09 + vec2(0.0, uTime * 0.12), uTime) * 7.5;
+        // 2-3 lớp bọt sóng trắng ren hữu cơ mảnh, trong rõ đáy nước ngọc ven bờ cát Nha Trang
+        if (shoreDist < 34.0) {
+          float warp = wFbm(wp * 0.10 + vec2(0.0, uTime * 0.12), uTime) * 6.5;
           float s = shoreDist + warp;
-          float wavePhase1 = sin(s * 0.55 - uTime * 2.1);
-          float wavePhase2 = sin(s * 0.36 - uTime * 1.45 + 1.9);
-          float lace = wNoise(wp * 0.42 + vec2(-uTime * 0.35, 0.0));
-          float surf1 = smoothstep(0.62, 0.95, wavePhase1) * smoothstep(34.0, 4.0, shoreDist);
-          float surf2 = smoothstep(0.68, 0.96, wavePhase2) * smoothstep(40.0, 10.0, shoreDist);
-          float wash = smoothstep(8.5, 0.0, shoreDist) * (0.55 + 0.45 * lace);
-          float foam = clamp((surf1 * 0.72 + surf2 * 0.52) * (0.45 + 0.75 * lace) + wash * 0.85, 0.0, 0.92);
-          vec3 foamCol = mix(vec3(0.95, 0.97, 0.99), vec3(0.16, 0.22, 0.30), uNight);
+          float wavePhase1 = sin(s * 0.58 - uTime * 2.1);
+          float wavePhase2 = sin(s * 0.38 - uTime * 1.45 + 1.9);
+          float lace1 = wNoise(wp * 0.48 + vec2(-uTime * 0.36, 0.0));
+          float lace2 = wNoise(wp * 1.35 + vec2(-uTime * 0.55, uTime * 0.2));
+          float lace = pow(clamp(mix(lace1, lace1 * 0.55 + lace2 * 0.45, rippleFade), 0.0, 1.0), 1.35);
+          float surf1 = smoothstep(0.70, 0.96, wavePhase1) * smoothstep(26.0, 3.0, shoreDist);
+          float surf2 = smoothstep(0.74, 0.97, wavePhase2) * smoothstep(32.0, 9.0, shoreDist);
+          float wash = smoothstep(4.8, 0.0, shoreDist) * (0.35 + 0.65 * lace);
+          float foam = clamp((surf1 * 0.68 + surf2 * 0.46) * (0.30 + 0.85 * lace) + wash * 0.78, 0.0, 0.88);
+          vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), vec3(0.16, 0.22, 0.30), uNight);
           col = mix(col, foamCol, foam);
         }
 

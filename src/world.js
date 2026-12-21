@@ -11,8 +11,8 @@ import {
   buildDaLatCity,
   buildHaNoiCity,
 } from './world_cities.js';
-import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220audit1';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220aaa1';
+import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261220wet1';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261220wet1';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
 import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261220aaa1';
 import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261220aaa1';
@@ -206,8 +206,19 @@ export class OpenWorldMap {
     this.towerFloodlights.forEach((l) => {
       l.intensity = isNight ? 9.5 : 0;
     });
+    this._timeMode = mode;
     this._isNight = isNight;
-    if (this.city) this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
+    if (this.city) {
+      this.city.setNight(isNight); // [MỚI khuôn thành phố] chao đèn đường tự sáng ban đêm
+      if (this.city.setTimeLighting) {
+        this.city.setTimeLighting({
+          isNight,
+          isSunset: mode === 'sunset' || mode === 'dawn',
+          sunDir: this.sunDir,
+          sunCol: this.sunColor,
+        });
+      }
+    }
     if (this.gaNhaTrang) this.gaNhaTrang.setNight(isNight);
     if (this.realLandmarks) this.realLandmarks.setNight(isNight);
     if (this.tramHuongSquare) this.tramHuongSquare.setNight(isNight);
@@ -397,6 +408,15 @@ export class OpenWorldMap {
       waterMaterials: this.waterMaterials,
       onProgress,
     });
+    if (this.city.setTimeLighting) {
+      const m = this._timeMode || 'noon';
+      this.city.setTimeLighting({
+        isNight: !!this._isNight,
+        isSunset: m === 'sunset' || m === 'dawn',
+        sunDir: this.sunDir,
+        sunCol: this.sunColor,
+      });
+    }
 
     // Tháp Trầm Hương 1:1 mét điêu khắc bằng Blender 5.3 (tools/city/build_tramhuong.py), khớp OSM way 232454020.
     // Giữ nguyên normals EdgeSplit sắc nét từ Blender (không gọi lại computeVertexNormals làm mềm cạnh!).

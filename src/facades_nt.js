@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220aaa1';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261220wet1';
 
 // Hệ thống mặt tiền kiến trúc 3D mô-đun điêu khắc bằng Blender 5.3 (tools/city/build_shop_kit.py)
 // Rải đúng tọa độ 1:1 mặt tiền nhà thật dọc Trần Phú (mặt Tây), Nguyễn Thiện Thuật, Hùng Vương, Lê Thánh Tôn.
