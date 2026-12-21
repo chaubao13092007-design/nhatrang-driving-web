@@ -34,7 +34,7 @@
 // (Phase 7: chưa có)
 
 // ---- Phase 8 ----
-// (Phase 8: chưa có)
+import './vn_speed_limits.js'; // giới hạn tốc độ TT 38/2024 + biển P.127 QCVN 41:2024
 
 // ---- Phase 9 ----
 // (Phase 9: chưa có)

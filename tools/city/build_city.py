@@ -1606,6 +1606,14 @@ def main():
     log('JSON:', os.path.getsize(os.path.join(args.out, 'assets', 'data', 'nt_city.json')) // 1024, 'KB')
     log('Thống kê:', json.dumps(meta['stats'], ensure_ascii=False))
 
+    # [PHASE 8] giới hạn tốc độ + vị trí biển P.127 (đọc OSM + nt_city.json vừa ghi → nt_speed_limits.json)
+    if os.path.abspath(args.out) == os.path.abspath(REPO):
+        try:
+            import build_speed_limits
+            build_speed_limits.main()
+        except Exception as e:  # không chặn việc dựng thành phố
+            log('Không tạo được nt_speed_limits.json:', e)
+
     if args.plots:
         import pickle
         os.makedirs(os.path.join(HERE, 'out'), exist_ok=True)

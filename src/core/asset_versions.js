@@ -10,6 +10,7 @@ export const ASSET_VERSIONS = Object.freeze({
   "assets/data/nt_gen_houses.bin": "54190eec",
   "assets/data/nt_hero_facades.json": "e37a96e2",
   "assets/data/nt_real_pois.json": "6df93cef",
+  "assets/data/nt_speed_limits.json": "b69d5ad9",
   "assets/models/longson_buddha.glb": "206cd96a",
   "assets/models/nt_city_00_00.glb": "9eadac5d",
   "assets/models/nt_city_00_01.glb": "06c019a0",
@@ -179,7 +180,7 @@ export const ASSET_VERSIONS = Object.freeze({
   "assets/textures/TP_Asphalt_Normal.ktx2": "b102c161",
   "assets/textures/TP_Asphalt_Rough.ktx2": "a141f4e9",
   "src/engine-worklet.js": "2d8368a4",
-  "styles.css": "aba7af9a",
+  "styles.css": "f13ca6c6",
 });
 
 function keyOf(url) {

@@ -21,7 +21,8 @@
 
 | Tệp | Nguồn | Giấy phép | Trạng thái |
 | :-- | :-- | :-- | :-- |
-| `assets/models/nt_city_*.glb`, `assets/models/nt_city_water.glb`, `assets/data/nt_city.json`, `assets/data/nt_gen_houses.bin`, `assets/data/nt_real_pois.json`, `assets/data/nt_hero_facades.json`, `assets/textures/NT_ZoneMask.png` | Sinh offline từ © OpenStreetMap contributors bằng `tools/city/*.py` | ODbL 1.0 — đã ghi công trong `index.html` (màn hình tải + góc dưới phải) | OK |
+| `assets/models/nt_city_*.glb`, `assets/models/nt_city_water.glb`, `assets/data/nt_city.json`, `assets/data/nt_gen_houses.bin`, `assets/data/nt_real_pois.json`, `assets/data/nt_hero_facades.json`, `assets/data/nt_speed_limits.json` (Phase 8), `assets/textures/NT_ZoneMask.png` | Sinh offline từ © OpenStreetMap contributors bằng `tools/city/*.py` | ODbL 1.0 — đã ghi công trong `index.html` (màn hình tải + góc dưới phải) | OK |
+| Mặt biển P.127 (`src/vn_signage.js`, vẽ bằng canvas lúc chạy) | Theo hình mẫu QCVN 41:2024/BGTVT (quy chuẩn nhà nước, không phải thương hiệu); tốc độ mặc định theo Thông tư 38/2024/TT-BGTVT | Văn bản quy phạm pháp luật — không thuộc đối tượng bảo hộ quyền tác giả | OK |
 | Mặt nạ đất liền / độ cao quanh vịnh (`tools/city/dem_land.py`) | Copernicus DEM GLO-30 © DLR e.V. 2010-2014 và © Airbus Defence and Space GmbH 2014-2018, chương trình Copernicus của EU | Giấy phép Copernicus DEM (dùng tự do, phải ghi nguồn) | OK — nên thêm dòng ghi nguồn này vào màn hình tải cạnh dòng OSM |
 
 ## 3. Mô hình 3D

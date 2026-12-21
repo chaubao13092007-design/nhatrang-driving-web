@@ -821,3 +821,34 @@ body.cinema-mode #help-panel,
 body.cinema-mode #osm-attrib {
   display: none !important;
 }
+
+/* [PHASE 8] Biển P.127 nhỏ ở góc bản đồ GPS — tốc độ tối đa của đoạn đường đang chạy (QCVN 41:2024) */
+#speed-limit-badge {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  width: 46px;
+  height: 46px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #fff;
+  border: 5px solid #d7191f;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+#speed-limit-badge .slb-num {
+  font: 800 19px/1 "Arial Narrow", "Roboto Condensed", Arial, sans-serif;
+  color: #111;
+  letter-spacing: -0.5px;
+}
+#speed-limit-badge.three-digit .slb-num { font-size: 15px; }
+#speed-limit-badge.hidden { opacity: 0; transform: scale(0.7); }
+#speed-limit-badge.over { animation: slb-over 0.8s ease-in-out infinite; }
+@keyframes slb-over {
+  0%, 100% { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55); }
+  50% { box-shadow: 0 0 0 5px rgba(215, 25, 31, 0.55), 0 3px 14px rgba(215, 25, 31, 0.8); }
+}
