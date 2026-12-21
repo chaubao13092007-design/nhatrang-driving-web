@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addTrimeshCollider } from './world_cities.js';
+import { addTrimeshCollider } from './world_cities.js?v=20261221aaa4';
 import { createWaterShaderMaterial } from './textures.js?v=20261221aaa4';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -10,7 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   assets/models/nt_city_water.glb      : mặt biển + sông hồ
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
-const V = '20261220m3d1';
+const V = '20261221p0ktx2';
 const V_JSON = '20261220m3d1';
 const UV_SCALE = 0.12;
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
@@ -334,6 +334,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
     uNight: { value: 0.0 },
     uShopTex: { value: shopTex },
     uHasShopTex: { value: shopTex ? 1.0 : 0.0 },
+    uShopFlipY: { value: shopTex && !shopTex.flipY ? 1.0 : 0.0 },
     uZoneMask: { value: zoneMaskTex },
     uHasZoneMask: { value: zoneMaskTex ? 1.0 : 0.0 },
     uZoneBounds: { value: new THREE.Vector4(zoneBounds[0], zoneBounds[1], zoneBounds[2], zoneBounds[3]) },
@@ -345,6 +346,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
     sh.uniforms.uNight = uniforms.uNight;
     sh.uniforms.uShopTex = uniforms.uShopTex;
     sh.uniforms.uHasShopTex = uniforms.uHasShopTex;
+    sh.uniforms.uShopFlipY = uniforms.uShopFlipY;
     sh.uniforms.uZoneMask = uniforms.uZoneMask;
     sh.uniforms.uHasZoneMask = uniforms.uHasZoneMask;
     sh.uniforms.uZoneBounds = uniforms.uZoneBounds;
@@ -358,6 +360,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         uniform float uNight;
         uniform sampler2D uShopTex;
         uniform float uHasShopTex;
+        uniform float uShopFlipY;
         uniform sampler2D uZoneMask;
         uniform float uHasZoneMask;
         uniform vec4 uZoneBounds;
@@ -466,6 +469,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
                 qCol * 0.5 + mix(0.004, 0.496, lu),
                 (1.0 - qRow) * 0.5 + mix(0.006, 0.494, lv)
               );
+              sUv.y = mix(sUv.y, 1.0 - sUv.y, uShopFlipY);
               vec3 sc = texture2D(uShopTex, sUv).rgb * ao;
               float lum = dot(sc, vec3(0.2126, 0.7152, 0.0722));
               float openShop = qIdx < 2.5 ? 1.0 : 0.18;
@@ -1662,26 +1666,41 @@ const PHYS_TILE_IN = 260, PHYS_TILE_OUT = 400;
 const POST_CELL = 125, PHYS_POST_IN = 140, PHYS_POST_OUT = 220;
 const DRAW_HYST = 150, PROP_HYST = 80; // vùng đệm chống nhấp nháy khi chạy qua ranh giới
 
-export async function buildNhaTrangCity({ RAPIER, world, parent, loader, asphaltMat, sunDir, waterMaterials, onProgress = () => {} }) {
+export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets = null, asphaltMat, sunDir, waterMaterials, onProgress = () => {} }) {
   const res = await fetch(`./assets/data/nt_city.json?v=${V_JSON}`);
   const data = await res.json();
   const group = new THREE.Group();
   group.name = 'NT_City_OSM';
   parent.add(group);
 
-  const texLoader = new THREE.TextureLoader();
-  const shopTex = texLoader.load('./assets/textures/NT_Shops_Color.jpg?v=20261220shops');
-  shopTex.colorSpace = THREE.SRGBColorSpace;
-  shopTex.wrapS = shopTex.wrapT = THREE.ClampToEdgeWrapping;
-  shopTex.anisotropy = 4;
-  shopTex.minFilter = THREE.LinearMipmapLinearFilter;
-
-  const zoneMaskTex = texLoader.load('./assets/textures/NT_ZoneMask.png?v=20261220real');
-  zoneMaskTex.colorSpace = THREE.NoColorSpace;
-  zoneMaskTex.flipY = false;
-  zoneMaskTex.wrapS = zoneMaskTex.wrapT = THREE.ClampToEdgeWrapping;
-  zoneMaskTex.minFilter = THREE.LinearFilter;
-  zoneMaskTex.magFilter = THREE.LinearFilter;
+  let shopTex = null;
+  let zoneMaskTex = null;
+  if (assets) {
+    [shopTex, zoneMaskTex] = await Promise.all([
+      assets.loadTexture(`./assets/textures/NT_Shops_Color.ktx2?v=${V}`, {
+        wrapS: THREE.ClampToEdgeWrapping,
+        wrapT: THREE.ClampToEdgeWrapping,
+        anisotropy: 4,
+        minFilter: THREE.LinearMipmapLinearFilter,
+      }),
+      assets.loadTexture('./assets/textures/NT_ZoneMask.png?v=20261220real', {
+        colorSpace: THREE.NoColorSpace,
+        flipY: false,
+        wrapS: THREE.ClampToEdgeWrapping,
+        wrapT: THREE.ClampToEdgeWrapping,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      }),
+    ]);
+  } else {
+    const texLoader = new THREE.TextureLoader();
+    zoneMaskTex = texLoader.load('./assets/textures/NT_ZoneMask.png?v=20261220real');
+    zoneMaskTex.colorSpace = THREE.NoColorSpace;
+    zoneMaskTex.flipY = false;
+    zoneMaskTex.wrapS = zoneMaskTex.wrapT = THREE.ClampToEdgeWrapping;
+    zoneMaskTex.minFilter = THREE.LinearFilter;
+    zoneMaskTex.magFilter = THREE.LinearFilter;
+  }
 
   const mats = {
     NT_Road: makeRoadMaterial(asphaltMat),

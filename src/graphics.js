@@ -104,13 +104,15 @@ export class GraphicsQuality {
 
 // Bảng hiệu năng: FPS, ms khung hình, ms vật lý, ms vẽ (phần JavaScript), lệnh vẽ và tam giác của từng lượt vẽ.
 export class PerfPanel {
-  constructor({ renderer, mirrors, map, gfx, world, postfx = null }) {
+  constructor({ renderer, mirrors, map, gfx, world, postfx = null, assets = null, scene = null }) {
     this.renderer = renderer;
     this.mirrors = mirrors;
     this.map = map;
     this.gfx = gfx;
     this.world = world;
     this.postfx = postfx;
+    this.assets = assets || map?.assets || null;
+    this.scene = scene || map?.scene || null;
     this.visible = false;
     this.el = null;
     this.hooked = false;
@@ -200,6 +202,10 @@ export class PerfPanel {
     const mir = ['gương trái', 'gương giữa', 'gương phải'].map((l) => [l, per(P[l])]).filter(([, p]) => p);
     const st = this.map.city && this.map.city.streamStats ? this.map.city.streamStats() : null;
     const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : '—';
+    const vram = this.assets ? this.assets.estimateVRAM(this.scene, this.gfx.name) : null;
+    const fmtTags = vram
+      ? Object.entries(vram.formats).map(([fn, cnt]) => `${fn}:${cnt}`).join(' ')
+      : '';
     const lines = [
       `FPS ${(1000 * n / a.frame).toFixed(0)}  •  khung ${(a.frame / n).toFixed(1)} ms (chậm nhất ${a.frameMax.toFixed(1)})`,
       `Vật lý ${(a.phys / n).toFixed(2)} ms/khung (${(a.steps / n).toFixed(1)} bước)  •  Vẽ (JS) ${(a.draw / n).toFixed(2)} ms`,
@@ -209,6 +215,9 @@ export class PerfPanel {
       fx   ? `Hậu kỳ:     ${k(fx.calls)} lệnh vẽ, ${k(fx.tris)} tam giác` : '',
       ...mir.map(([l, p]) => `${l.padEnd(11)} ${k(p.calls)} lệnh vẽ, ${k(p.tris)} tam giác (${Math.round(p.rate * 100)}% số khung)`),
       `Đồ hoạ: ${this.gfx.label}${this.gfx.auto ? ' (tự hạ: bật)' : ''}  •  tỉ lệ điểm ảnh ${this.renderer.getPixelRatio().toFixed(2)}`,
+      vram ? `Textures: ${vram.rendererTextures} (${vram.ktx2Textures} KTX2)  •  Geometries: ${vram.rendererGeometries}` : '',
+      vram ? `VRAM ước tính: ${vram.totalVramMB.toFixed(1)} MB / ${vram.budgetMB} MB (Tex ${vram.textureVramMB.toFixed(1)}, Geo ${vram.geometryVramMB.toFixed(1)})` : '',
+      vram ? `KTX2+Meshopt: ${(vram.ktx2Enabled && vram.meshoptEnabled) ? 'ON' : 'OFF'}${fmtTags ? '  •  ' + fmtTags : ''}` : '',
       st ? `Ô phố chi tiết ${st.near}/${st.tiles}  •  ô có cây/đèn ${st.propsOn}  •  nạp ô lâu nhất ${Math.max(st.colBuildMaxMs, st.genBuildMaxMs)} ms` : '',
       `Va chạm ${this.world.colliders.len()}${st ? ` (ô ${st.colTiles}, trụ ${st.posts})` : ''}  •  bộ nhớ JS ${mem}`,
       'F3: ẩn bảng',

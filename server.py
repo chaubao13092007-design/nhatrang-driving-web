@@ -15,6 +15,7 @@ class SimHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         '.json': 'application/json; charset=utf-8',
         '.wasm': 'application/wasm',
         '.glb': 'model/gltf-binary',
+        '.ktx2': 'image/ktx2',
         '.png': 'image/png',
         '.jpg': 'image/jpeg',
     }

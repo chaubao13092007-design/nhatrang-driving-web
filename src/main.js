@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ViosVehicle } from './physics.js?v=20261221aaa4';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221aaa4';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa4';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221p0ktx2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
-import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261220opt1';
+import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261221p0ktx2';
 import { DashCluster } from './cluster.js?v=20261219k';
 import { VehicleAudio } from './audio.js?v=20261221aaa4';
 import { VehicleHUD } from './hud.js?v=20261221aaa4';
@@ -81,14 +81,14 @@ async function boot() {
     // Load Toyota Vios 1.5E MT GLB & Physics
     setProgress(97, 'Đang lắp ráp xe Toyota Vios 1.5E MT (số sàn 5 cấp)...');
     const car = new ViosVehicle(RAPIER, world, scene);
-    const viosGltf = await map.loadGLB('./assets/models/vios_15emt.glb?v=20261220mat'); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số
+    const viosGltf = await map.loadGLB('./assets/models/vios_15emt.glb?v=20261221p0ktx2'); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số + Meshopt -noq + KTX2 UASTC
     car.attachGLB(viosGltf.scene);
     map.prepareAt(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.z); // [HIỆU NĂNG] nạp va chạm quanh điểm xuất phát trước khi đặt xe
     car.teleport(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
 
     // [MỚI] Nhân vật 3D đi bộ quanh thành phố (GLB dựng từ Blender, 18 xương + Idle/Walk/Run/Jump)
     const player = new PlayerCharacter({ RAPIER, world, scene, car, map });
-    await player.load(map.loader).catch((e) => console.warn('Character load error:', e));
+    await player.load(map.loader, './assets/models/player_char.glb?v=20261221p0ktx2').catch((e) => console.warn('Character load error:', e));
 
     // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
     // Mắt người lái trong toạ độ mô hình xe = vị trí camera khoang lái bên dưới (-0.34, 1.19, -0.08) đổi trục.
@@ -139,7 +139,7 @@ async function boot() {
     };
     updateGfxAutoBtn();
     elGfxAuto?.addEventListener('click', () => { gfx.setAuto(!gfx.auto); updateGfxAutoBtn(); });
-    const perf = new PerfPanel({ renderer, mirrors, map, gfx, world, postfx });
+    const perf = new PerfPanel({ renderer, mirrors, map, gfx, world, postfx, assets: map.assets, scene });
     // [MỚI khuôn thành phố] HUD: tên đường thật (OSM) khi ở Nha Trang; 3 bản đồ kia tính vùng theo toạ độ trước khi dời
     hud.otherOffset = OFS;
     hud.inNhaTrang = (p) => p.x > NT_WEST_LIMIT;
@@ -168,7 +168,7 @@ async function boot() {
         hud.showToast('Chế độ Ảnh Điện Ảnh — kéo chuột để xoay • bấm O hoặc Esc để thoát', 3000);
       }
     };
-    window.__SIM = { car, map, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, roadRefl, setCamMode, setCinemaMode, get missions() { return missions; } };
+    window.__SIM = { car, map, assets: map.assets, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, roadRefl, setCamMode, setCinemaMode, get missions() { return missions; } };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 

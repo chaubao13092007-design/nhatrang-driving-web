@@ -7,3 +7,4 @@ node_modules/
 .parallax/
 tools/city/data/cache/
 tools/city/out/
+tools/bin/

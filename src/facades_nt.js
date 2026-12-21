@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221aaa4';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
+
+const V_FACADE = '20261221p0ktx2';
 
 // Hệ thống mặt tiền kiến trúc 3D mô-đun điêu khắc bằng Blender 5.3 (tools/city/build_shop_kit.py)
 // Rải đúng tọa độ 1:1 mặt tiền nhà thật dọc Trần Phú (mặt Tây), Nguyễn Thiện Thuật, Hùng Vương, Lê Thánh Tôn.
@@ -35,20 +37,19 @@ function makeStripedAwningTex() {
   return t;
 }
 
-function makeShopPBRMaterial(texLoader) {
-  const load = (url, isColor) => {
-    const t = texLoader.load(url);
-    t.flipY = false; // Khớp chính xác UV xuất từ glTF (origin top-left)!
-    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-    t.anisotropy = 4;
-    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
-    else t.colorSpace = THREE.NoColorSpace;
-    return t;
+async function makeShopPBRMaterial(assets) {
+  const opts = {
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+    anisotropy: 4,
+    minFilter: THREE.LinearMipmapLinearFilter,
   };
-  const map = load('./assets/textures/NT_Shops_Color.jpg?v=20261220shops', true);
-  const normalMap = load('./assets/textures/NT_Shops_Normal.png?v=20261220fac1', false);
-  const roughnessMap = load('./assets/textures/NT_Shops_Rough.png?v=20261220fac1', false);
-  const emissiveMap = load('./assets/textures/NT_Shops_Emissive.jpg?v=20261220fac1', true);
+  const [map, normalMap, roughnessMap, emissiveMap] = await Promise.all([
+    assets.loadTexture(`./assets/textures/NT_Shops_Color.ktx2?v=${V_FACADE}`, opts),
+    assets.loadTexture(`./assets/textures/NT_Shops_Normal.ktx2?v=${V_FACADE}`, opts),
+    assets.loadTexture(`./assets/textures/NT_Shops_Rough.ktx2?v=${V_FACADE}`, opts),
+    assets.loadTexture(`./assets/textures/NT_Shops_Emissive.ktx2?v=${V_FACADE}`, opts),
+  ]);
 
   const m = new THREE.MeshStandardMaterial({
     map,
@@ -135,14 +136,18 @@ function hash01(n) {
   return s - Math.floor(s);
 }
 
-export async function buildNhaTrangHeroFacades({ loader, parent, yPlaza = 0.15 }) {
+export async function buildNhaTrangHeroFacades({ loader, assets = null, parent, yPlaza = 0.15 }) {
   const group = new THREE.Group();
   group.name = 'NT_HeroFacades_3D';
   parent.add(group);
 
-  const [data, gltf] = await Promise.all([
+  const glbUrl = `./assets/models/nt_shop_kit.glb?v=${V_FACADE}`;
+  const [data, gltf, shopMat] = await Promise.all([
     fetch('./assets/data/nt_hero_facades.json?v=20261220m3d1').then((r) => r.json()),
-    new Promise((resolve, reject) => loader.load('./assets/models/nt_shop_kit.glb?v=20261220m3d1', resolve, undefined, reject)),
+    assets
+      ? assets.loadGLB(glbUrl)
+      : new Promise((resolve, reject) => loader.load(glbUrl, resolve, undefined, reject)),
+    makeShopPBRMaterial(assets),
   ]);
 
   const bays = data?.bays || [];
@@ -158,10 +163,11 @@ export async function buildNhaTrangHeroFacades({ loader, parent, yPlaza = 0.15 }
     g.applyMatrix4(o.matrixWorld);
     geoByName.set(o.name, g);
   });
+  // Giải phóng tài nguyên gốc không dùng của nt_shop_kit.glb (đã thay bằng vật liệu PBR KTX2 riêng)
+  if (assets) assets.dispose(glbUrl);
 
-  const texLoader = new THREE.TextureLoader();
   const mats = {
-    shop: makeShopPBRMaterial(texLoader),
+    shop: shopMat,
     glass: makeBalconyGlassMaterial(),
     balustrade: new THREE.MeshPhysicalMaterial({
       color: 0x102232,
