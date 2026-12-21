@@ -11,7 +11,7 @@
 
 import { registerFeature } from '../core/features.js';
 import { versioned } from '../core/asset_versions.js';
-import { buildSpeedIndex, querySpeedLimit, buildSignMeshes, createSpeedBadge, SIGN } from '../vn_signage.js';
+import { buildSpeedIndex, querySpeedLimit, buildSignMeshes, createSpeedBadge, probeGroundY, SIGN } from '../vn_signage.js';
 
 const QUERY_EVERY = 0.2;   // s
 const HOLD_GAP = 1.5;      // s — giữ số cũ khi đi qua chỗ không khớp đường (giữa ngã tư rộng, bãi đỗ)
@@ -22,8 +22,21 @@ const state = {
   index: null, signs: [], meshes: null, badge: null,
   acc: 0, physAcc: 0, prevWay: -1, current: null, lostFor: 0, night: null,
   colliders: new Map(), // chỉ số biển → collider
+  groundY: [], // chỉ số biển → cao độ chân cột đã dò được (null = chưa dò được, ô đường quanh đó chưa có va chạm)
   world: null,
 };
+
+/** Dò mặt đất dưới biển i nếu chưa có; đặt lại hình biển theo cao độ dò được. Trả cao độ chân cột dùng được. */
+function resolveGround(ctx, i) {
+  const known = state.groundY[i];
+  if (known != null) return known;
+  const s = state.signs[i];
+  const y = probeGroundY(ctx.world, ctx.RAPIER, s[0], s[1], SIGN.ground);
+  if (y == null) return SIGN.ground;
+  state.groundY[i] = y;
+  state.meshes?.setBaseY(i, y);
+  return y;
+}
 
 function inData(index, x, z) {
   const b = index.bbox;
@@ -46,8 +59,9 @@ function streamPoleColliders(ctx, x, z) {
     const s = state.signs[i];
     if (Math.abs(s[0] - x) > PHYS_IN || Math.abs(s[1] - z) > PHYS_IN) continue;
     if (Math.hypot(s[0] - x, s[1] - z) > PHYS_IN) continue;
+    const baseY = resolveGround(ctx, i); // dò TRƯỚC khi có va chạm cột (tia không gặp chính cột)
     const desc = RAPIER.ColliderDesc.cylinder(h / 2, SIGN.poleRadius + 0.01)
-      .setTranslation(s[0], SIGN.ground + h / 2, s[1]).setFriction(0.8);
+      .setTranslation(s[0], baseY + h / 2, s[1]).setFriction(0.8);
     state.colliders.set(i, world.createCollider(desc));
   }
 }
@@ -68,6 +82,9 @@ registerFeature({
       state.meshes = buildSignMeshes(state.signs);
       parent.add(state.meshes.group);
     }
+    // Chân cột theo mặt đất thật (dốc, cầu): dò ngay những biển có va chạm đường đã nạp, số còn lại dò khi xe tới gần
+    state.groundY = state.signs.map(() => null);
+    for (let i = 0; i < state.signs.length; i++) resolveGround(ctx, i);
     state.badge = createSpeedBadge();
     // Cho các Phase sau (giao thông AI, GPS) tra tốc độ đoạn đường
     ctx.speedLimits = {
@@ -83,7 +100,7 @@ registerFeature({
     const car = ctx.car;
     const g = car?.carGroup;
     if (!g) return;
-    const p = ctx.player?.active ? ctx.player.pos : g.position;
+    const p = g.position; // đang đi bộ thì bên dưới ẩn biển góc bản đồ và không tra, nên chỉ cần vị trí xe
 
     // ban đêm: màng phản quang mặt biển sáng nhẹ
     const night = !!ctx.map?._isNight;
@@ -130,6 +147,7 @@ registerFeature({
     const world = state.world;
     if (world) for (const col of state.colliders.values()) world.removeCollider(col, false);
     state.colliders.clear();
+    state.groundY = [];
     state.index = null; state.meshes = null; state.badge = null; state.current = null;
   },
 });

@@ -22,8 +22,28 @@ export const SIGN = Object.freeze({
   diameter: 0.70,      // m — biển tròn cỡ thông dụng trong đô thị
   centerHeight: 2.35,  // m — mép dưới biển cách mặt vỉa hè ~2,0 m
   poleRadius: 0.038,   // m — ống thép mạ kẽm Ø ~76 mm
-  ground: 0.15,        // m — cao độ vỉa hè (nt_city.json heights.ground)
+  ground: 0.15,        // m — cao độ vỉa hè mặc định (nt_city.json heights.ground), dùng khi chưa dò được mặt đất
+  probeUp: 12,         // m — dò mặt đất: tia bắt đầu cao hơn cao độ mặc định chừng này (đủ cao để gặp mặt cầu)...
+  probeDown: 8,        // m — ...và xuống thấp hơn tối đa chừng này
 });
+
+/**
+ * Cao độ mặt đất / mặt cầu (y) dưới chân biển, dò bằng tia Rapier thẳng đứng từ trên xuống.
+ * Chỉ nhận mặt ngửa lên (pháp tuyến y > 0,7) của vật tĩnh; bỏ qua xe và vật động. Không gặp gì (ô đường chưa nạp
+ * va chạm) thì trả null để thử lại sau.
+ */
+export function probeGroundY(world, RAPIER, x, z, guessY = SIGN.ground) {
+  if (!world || !RAPIER?.Ray || typeof world.castRayAndGetNormal !== 'function') return null;
+  const top = guessY + SIGN.probeUp;
+  const maxDist = SIGN.probeUp + SIGN.probeDown;
+  const ray = new RAPIER.Ray({ x, y: top, z }, { x: 0, y: -1, z: 0 });
+  const flags = RAPIER.QueryFilterFlags?.EXCLUDE_DYNAMIC;
+  const hit = world.castRayAndGetNormal(ray, maxDist, true, flags);
+  if (!hit) return null;
+  if (!(hit.normal?.y > 0.7)) return null;
+  const toi = hit.timeOfImpact ?? hit.toi;
+  return Number.isFinite(toi) ? top - toi : null;
+}
 
 const CELL = 40;
 const keyOf = (i, j) => i * 100003 + j;
@@ -169,21 +189,30 @@ export function buildSignMeshes(signs) {
   const faceGeo = new THREE.CircleGeometry(R, 48);
 
   const byKmh = new Map();
-  signs.forEach((s, i) => {
-    const [x, z, yaw, kmh] = s;
+  const placed = []; // mỗi biển: chỗ của nó trong các InstancedMesh, để đặt lại độ cao sau khi dò mặt đất
+  // Đặt cột + mặt sau + mặt biển của biển i với chân cột ở cao độ baseY
+  const compose = (i, baseY, faceIm = null, faceIdx = -1) => {
+    const [x, z, yaw] = signs[i];
     q.setFromAxisAngle(up, yaw);
-    pos.set(x, SIGN.ground + poleH / 2, z);
+    pos.set(x, baseY + poleH / 2, z);
     m.compose(pos, q, s1);
     poles.setMatrixAt(i, m);
     // mặt biển ở +Z cục bộ (hướng về xe tới)
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    pos.set(x + fx * 0.045, SIGN.ground + SIGN.centerHeight, z + fz * 0.045);
+    pos.set(x + fx * 0.045, baseY + SIGN.centerHeight, z + fz * 0.045);
     m.compose(pos, q, s1);
     backs.setMatrixAt(i, m);
-    pos.set(x + fx * 0.05, SIGN.ground + SIGN.centerHeight, z + fz * 0.05);
+    pos.set(x + fx * 0.05, baseY + SIGN.centerHeight, z + fz * 0.05);
     m.compose(pos, q, s1);
+    if (faceIm) faceIm.setMatrixAt(faceIdx, m);
+    return m;
+  };
+  signs.forEach((s, i) => {
+    const kmh = s[3];
+    const fm = compose(i, SIGN.ground);
     if (!byKmh.has(kmh)) byKmh.set(kmh, []);
-    byKmh.get(kmh).push(m.clone());
+    placed[i] = { kmh, faceIdx: byKmh.get(kmh).length, baseY: SIGN.ground };
+    byKmh.get(kmh).push(fm.clone());
   });
   poles.count = backs.count = signs.length;
   for (const im of [poles, backs]) {
@@ -195,6 +224,7 @@ export function buildSignMeshes(signs) {
   }
 
   const faceMats = [];
+  const faceByKmh = new Map();
   for (const [kmh, mats] of byKmh) {
     const mat = new THREE.MeshStandardMaterial({
       map: makeFaceTexture(kmh), roughness: 0.35, metalness: 0.0,
@@ -209,11 +239,26 @@ export function buildSignMeshes(signs) {
     im.castShadow = true;
     im.name = `P127_${kmh}`;
     group.add(im);
+    faceByKmh.set(kmh, im);
   }
 
   return {
     group,
     faceMats,
+    /** Đặt lại chân cột biển i ở cao độ y (mặt đất / mặt cầu dò được), không làm gì nếu đã đúng. */
+    setBaseY(i, y) {
+      const pl = placed[i];
+      if (!pl || !Number.isFinite(y) || Math.abs(pl.baseY - y) < 0.005) return;
+      pl.baseY = y;
+      const fim = faceByKmh.get(pl.kmh);
+      compose(i, y, fim, pl.faceIdx);
+      for (const im of [poles, backs, fim]) {
+        if (!im) continue;
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+      }
+    },
+    baseY(i) { return placed[i]?.baseY ?? SIGN.ground; },
     setNight(isNight) {
       for (const fm of faceMats) fm.emissiveIntensity = isNight ? 0.28 : 0;
     },

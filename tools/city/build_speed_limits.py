@@ -227,6 +227,10 @@ def main():
             w.limit, w.src = TT38_DONG_DAN_CU['hai_chieu_hoac_1chieu_1lan'], 'tt38'
         src_count[(w.src, w.limit)] += 1
     log('Tốc độ theo nguồn:', dict(sorted(src_count.items())))
+    # Vì sao 94 chứ không phải 105 (số way có thẻ `maxspeed` trong file OSM, đếm lại 2026-12-21):
+    #   105 way có `maxspeed` − 14 là đường ray tàu hoả (railway, không có highway: tốc độ tàu) − 1 cấm ô tô
+    #   (access/motorcar) = 90, cộng 4 way chỉ có `maxspeed:motorcar` = 94. Ngoài ra 8 way chỉ có `maxspeed:advisory`
+    #   (tốc độ khuyến nghị, không phải giới hạn luật) bị bỏ qua có chủ ý.
     log('Đoạn có maxspeed OSM:', sum(1 for w in ways if w.src == 'osm'),
         '— đường đôi phát hiện:', sum(1 for w in ways if w.dual))
 

@@ -1607,12 +1607,19 @@ def main():
     log('Thống kê:', json.dumps(meta['stats'], ensure_ascii=False))
 
     # [PHASE 8] giới hạn tốc độ + vị trí biển P.127 (đọc OSM + nt_city.json vừa ghi → nt_speed_limits.json)
+    # Lỗi ở đây KHÔNG được im lặng: file nt_speed_limits.json cũ sẽ không khớp nt_city.json mới. Vẫn dựng xong phần còn lại
+    # (thành phố đã ghi), nhưng in lỗi đầy đủ và thoát mã 1 ở cuối để người chạy / CI biết phải sửa rồi chạy lại.
+    speed_limits_error = None
     if os.path.abspath(args.out) == os.path.abspath(REPO):
         try:
             import build_speed_limits
             build_speed_limits.main()
-        except Exception as e:  # không chặn việc dựng thành phố
-            log('Không tạo được nt_speed_limits.json:', e)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            speed_limits_error = e
+    else:
+        log('Bỏ qua nt_speed_limits.json (chỉ tạo khi --out là thư mục repo); chạy riêng: python tools/city/build_speed_limits.py')
 
     if args.plots:
         import pickle
@@ -1621,6 +1628,16 @@ def main():
             pickle.dump({'road': road_ground, 'sidewalk': sidewalk, 'median': median, 'beach': beach_l, 'water': water, 'sea': sea_r,
                          'osm_bld': [b['g'] for b in osm_blds], 'gen': [g_['g'] for g_ in gen], 'green': green, 'paving': paving,
                          'bridges': [br['fp'] for br in bridges], 'BB': BB, 'tth': tth}, f)
+
+    if speed_limits_error is not None:
+        sp = os.path.join(REPO, 'assets', 'data', 'nt_speed_limits.json')
+        print('\n' + '!' * 78, file=sys.stderr)
+        print(f'LỖI: không tạo được nt_speed_limits.json: {speed_limits_error!r}', file=sys.stderr)
+        if os.path.exists(sp):
+            print(f'File CŨ vẫn nằm ở {sp} và KHÔNG khớp nt_city.json vừa dựng.', file=sys.stderr)
+        print('Sửa lỗi rồi chạy lại: python tools/city/build_speed_limits.py', file=sys.stderr)
+        print('!' * 78, file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == '__main__':

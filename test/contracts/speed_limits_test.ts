@@ -1,6 +1,8 @@
 // [PHASE 8] Giới hạn tốc độ (assets/data/nt_speed_limits.json) + tra cứu (src/vn_signage.js)
 import { assert, assertEquals } from "@std/assert";
-import { buildSpeedIndex, querySpeedLimit } from "../../src/vn_signage.js";
+import { buildSpeedIndex, probeGroundY, querySpeedLimit, SIGN } from "../../src/vn_signage.js";
+// @ts-ignore: JS thuần
+import RAPIER from "../../vendor/rapier.es.js";
 
 const ROOT = new URL("../../", import.meta.url);
 const data = JSON.parse(await Deno.readTextFile(new URL("assets/data/nt_speed_limits.json", ROOT)));
@@ -102,4 +104,29 @@ Deno.test("tính năng được cắm đúng 1 dòng trong src/features/index.js
   const lines = idx.split("\n").filter((l) => l.startsWith("import "));
   assert(lines.some((l) => l.includes("./vn_speed_limits.js")));
   assert(!idx.includes("?v="), "không gõ tay ?v=");
+});
+
+Deno.test("chân biển theo mặt đất thật: dốc, mặt cầu; chưa có va chạm thì null (giữ cao độ mặc định, dò lại sau)", async () => {
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  // dốc 10% dọc trục x quanh gốc (mặt trên đi qua y = 0,15 tại x = 0)
+  const ang = Math.atan(0.10);
+  const s = Math.sin(-ang / 2), c = Math.cos(-ang / 2);
+  world.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 10).setTranslation(0.5 * Math.sin(ang), 0.15 - 0.5 * Math.cos(ang), 0)
+    .setRotation({ x: 0, y: 0, z: -s, w: c }));
+  // mặt cầu cao 7,5 m ở z = 100
+  world.createCollider(RAPIER.ColliderDesc.cuboid(20, 0.4, 6).setTranslation(0, 7.1, 100));
+  // một xe (vật động) đứng trên dốc: không được tính là mặt đất
+  const rb = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(-20, 4, 0));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(1, 0.7, 2), rb);
+  world.step();
+  const y20 = probeGroundY(world, RAPIER, 20, 0);
+  assert(y20 !== null && Math.abs(y20 - (0.15 + 2.0)) < 0.05, `x=20 dốc lên: ${y20}`);
+  const ym20 = probeGroundY(world, RAPIER, -20, 0);
+  assert(ym20 !== null && Math.abs(ym20 - (0.15 - 2.0)) < 0.05, `x=-20 dốc xuống, bỏ qua xe: ${ym20}`);
+  const yb = probeGroundY(world, RAPIER, 0, 100);
+  assert(yb !== null && Math.abs(yb - 7.5) < 0.01, `mặt cầu: ${yb}`);
+  assertEquals(probeGroundY(world, RAPIER, 0, 400), null);
+  assertEquals(probeGroundY(null, RAPIER, 0, 0), null);
+  assertEquals(SIGN.ground, 0.15);
 });
