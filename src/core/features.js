@@ -1,0 +1,143 @@
+// =====================================================================================
+// [PHASE 0.5] FEATURE REGISTRY — "ổ cắm" cho các Phase sau cắm tính năng mới vào game
+// -------------------------------------------------------------------------------------
+// Mỗi tính năng mới (Phase 1–11) là MỘT file trong src/features/, tự gọi registerFeature()
+// rồi được thêm đúng 1 dòng import vào src/features/index.js. main.js không phải sửa thêm.
+//
+// Vòng đời một tính năng (mọi hàm đều tuỳ chọn):
+//   init(ctx)                 gọi 1 lần sau khi thế giới, xe, camera, HUD đã sẵn sàng (có thể async)
+//   fixedStep(dt, ctx)        gọi mỗi bước vật lý 120 Hz, NGAY SAU car.step + world.step
+//   update(dt, ctx)           gọi mỗi khung hình, sau khi cập nhật xe/thế giới, trước khi vẽ gương và cảnh chính
+//   onCameraModeChange(mode)  'Chase' | 'ChaseFar' | 'Hood' | 'Cockpit'
+//   onPresetChange(preset)    'Thap' | 'Vua' | 'Cao' (Phase 1 thêm 'SieuThuc')
+//   onVehicleChange(car)      khi đổi xe (lúc khởi động gọi 1 lần với xe Vios)
+//   dispose()                 gỡ tính năng
+//
+// Thứ tự chạy theo `order` (nhỏ chạy trước; cùng order thì theo thứ tự đăng ký).
+// Một tính năng bị lỗi chỉ bị tắt riêng nó (in lỗi ra console 1 lần), game vẫn chạy tiếp.
+// Khi CHƯA có tính năng nào đăng ký (như ngay sau Phase 0.5), mọi hàm dưới đây không làm gì,
+// nên game chạy y hệt trước.
+// =====================================================================================
+
+const HOOKS = ['init', 'update', 'fixedStep', 'onCameraModeChange', 'onPresetChange', 'onVehicleChange', 'dispose'];
+
+/** @type {Array<{id:string, order:number, seq:number, disabled:boolean, [k:string]:any}>} */
+const registry = [];
+let seqCounter = 0;
+let initialized = false;
+let initCtx = null;
+
+function reportError(feature, hook, err) {
+  if (feature.disabled) return;
+  feature.disabled = true;
+  console.error(`[features] Tính năng "${feature.id}" lỗi ở ${hook}() và đã được tắt riêng:`, err);
+}
+
+function sortRegistry() {
+  registry.sort((a, b) => (a.order - b.order) || (a.seq - b.seq));
+}
+
+/**
+ * Đăng ký một tính năng. Trả về đối tượng đã đăng ký.
+ * @param {{id:string, order?:number, init?:Function, update?:Function, fixedStep?:Function,
+ *          onCameraModeChange?:Function, onPresetChange?:Function, onVehicleChange?:Function, dispose?:Function}} def
+ */
+export function registerFeature(def) {
+  if (!def || typeof def.id !== 'string' || !def.id.trim()) {
+    throw new Error('[features] registerFeature cần { id: "ten-tinh-nang" }');
+  }
+  if (registry.some((f) => f.id === def.id)) {
+    throw new Error(`[features] Trùng id tính năng "${def.id}"`);
+  }
+  for (const k of HOOKS) {
+    if (def[k] !== undefined && typeof def[k] !== 'function') {
+      throw new Error(`[features] "${def.id}".${k} phải là hàm`);
+    }
+  }
+  const order = def.order === undefined ? 1000 : Number(def.order);
+  if (!Number.isFinite(order)) throw new Error(`[features] "${def.id}".order phải là số`);
+  const feature = { ...def, order, seq: seqCounter++, disabled: false };
+  registry.push(feature);
+  sortRegistry();
+  // Đăng ký muộn (sau khi game đã chạy): khởi động ngay
+  if (initialized) {
+    Promise.resolve()
+      .then(() => feature.init?.(initCtx))
+      .then(() => { if (initCtx?.car) feature.onVehicleChange?.(initCtx.car); })
+      .catch((err) => reportError(feature, 'init', err));
+  }
+  return feature;
+}
+
+/** Danh sách tính năng đang có (bản sao, chỉ để đọc / kiểm tra). */
+export function listFeatures() {
+  return registry.map((f) => ({ id: f.id, order: f.order, disabled: f.disabled }));
+}
+
+/** Gọi init() của mọi tính năng theo thứ tự, rồi onVehicleChange(ctx.car). */
+export async function initFeatures(ctx) {
+  initCtx = ctx;
+  for (const f of [...registry]) {
+    if (f.disabled || !f.init) continue;
+    try {
+      await f.init(ctx);
+    } catch (err) {
+      reportError(f, 'init', err);
+    }
+  }
+  initialized = true;
+  if (ctx?.car) notifyVehicleChange(ctx.car);
+}
+
+function runHook(hook, ...args) {
+  for (let i = 0; i < registry.length; i++) {
+    const f = registry[i];
+    const fn = f[hook];
+    if (!fn || f.disabled) continue;
+    try {
+      fn.apply(f, args);
+    } catch (err) {
+      reportError(f, hook, err);
+    }
+  }
+}
+
+export function updateFeatures(dt, ctx) {
+  if (registry.length === 0 || !initialized) return;
+  runHook('update', dt, ctx);
+}
+
+export function fixedStepFeatures(dt, ctx) {
+  if (registry.length === 0 || !initialized) return;
+  runHook('fixedStep', dt, ctx);
+}
+
+export function notifyCameraModeChange(mode) {
+  if (registry.length === 0 || !initialized) return;
+  runHook('onCameraModeChange', mode);
+}
+
+export function notifyPresetChange(preset) {
+  if (registry.length === 0 || !initialized) return;
+  runHook('onPresetChange', preset);
+}
+
+export function notifyVehicleChange(car) {
+  if (registry.length === 0 || !initialized) return;
+  runHook('onVehicleChange', car);
+}
+
+/** Gỡ toàn bộ tính năng (dùng cho test, hoặc khi tải lại trò chơi). */
+export function disposeFeatures() {
+  for (const f of [...registry].reverse()) {
+    if (!f.dispose) continue;
+    try {
+      f.dispose();
+    } catch (err) {
+      console.error(`[features] "${f.id}" lỗi khi dispose():`, err);
+    }
+  }
+  registry.length = 0;
+  initialized = false;
+  initCtx = null;
+}

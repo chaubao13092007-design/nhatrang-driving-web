@@ -8,7 +8,9 @@
 //  - trong khoang lái: tiếng ngoài bị vách và kính lọc trầm + nhỏ đi; camera ngoài: nghe ống xả rõ hơn
 // Hiệu năng: mọi nút âm thanh tạo một lần lúc khởi động; mỗi khung hình chỉ đổi tham số (setTargetAtTime).
 // Chỉ bắt đầu sau thao tác đầu tiên của người chơi (chính sách tự phát âm thanh của trình duyệt): main.js gọi init().
-const WORKLET_URL = new URL('./engine-worklet.js?v=20261219aud', import.meta.url);
+import { versionQuery } from './core/asset_versions.js';
+
+const WORKLET_URL = new URL('./engine-worklet.js' + versionQuery('src/engine-worklet.js'), import.meta.url);
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // răng bánh răng chủ động trên trục sơ cấp từng số (ước tính, không có số liệu Toyota công bố) và số lùi răng thẳng

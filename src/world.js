@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AssetManager } from './asset_manager.js?v=20261221p0ktx2';
+import { AssetManager } from './asset_manager.js';
 import {
   makeSignTexture,
   addTrimeshCollider,
@@ -10,16 +10,17 @@ import {
   populateInstancedPines,
   buildDaLatCity,
   buildHaNoiCity,
-} from './world_cities.js?v=20261221aaa4';
-import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261221aaa4';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
-import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
-import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261221p0ktx2';
-import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261221p0ktx2';
-import { buildNhaTrangStreetLife } from './street_life.js?v=20261221p0ktx2';
-import { buildNhaTrangHeroFacades } from './facades_nt.js?v=20261221p0ktx2';
-import { buildNhaTrangTraffic } from './traffic_nt.js?v=20261221p0ktx2';
-import { SkyLayers } from './sky_clouds.js?v=20261221aaa4';
+} from './world_cities.js';
+import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js';
+import { buildGaNhaTrang } from './landmark_ga.js';
+import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js';
+import { buildTramHuongSquare } from './landmark_tramhuong.js';
+import { buildNhaTrangStreetLife } from './street_life.js';
+import { buildNhaTrangHeroFacades } from './facades_nt.js';
+import { buildNhaTrangTraffic } from './traffic_nt.js';
+import { SkyLayers } from './sky_clouds.js';
+import { versioned } from './core/asset_versions.js';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
@@ -316,9 +317,9 @@ export class OpenWorldMap {
       anisotropy: 8, // [MỚI khuôn thành phố] mặt đường nhìn xiên xa không bị nhoè
     };
     const [colTex, norTex, rghTex] = await Promise.all([
-      this.assets.loadTexture('./assets/textures/TP_Asphalt_Color.ktx2?v=20261221p0ktx2', asphaltOpts),
-      this.assets.loadTexture('./assets/textures/TP_Asphalt_Normal.ktx2?v=20261221p0ktx2', asphaltOpts),
-      this.assets.loadTexture('./assets/textures/TP_Asphalt_Rough.ktx2?v=20261221p0ktx2', asphaltOpts),
+      this.assets.loadTexture(versioned('./assets/textures/TP_Asphalt_Color.ktx2'), asphaltOpts),
+      this.assets.loadTexture(versioned('./assets/textures/TP_Asphalt_Normal.ktx2'), asphaltOpts),
+      this.assets.loadTexture(versioned('./assets/textures/TP_Asphalt_Rough.ktx2'), asphaltOpts),
     ]);
 
     const asphaltMat = new THREE.MeshStandardMaterial({
@@ -456,7 +457,7 @@ export class OpenWorldMap {
     onProgress(50, 'Đang dựng Tháp Trầm Hương...');
     const thLm = this.city.landmarks.tram_huong || { x: 0, z: 0 };
     const thX = thLm.x, thZ = thLm.z;
-    const thGltf = await this.loadGLB('./assets/models/tram_huong.glb?v=20261221p0ktx2');
+    const thGltf = await this.loadGLB(versioned('./assets/models/tram_huong.glb'));
     const thRoot = thGltf.scene;
     thRoot.scale.setScalar(1.0);
     thRoot.position.set(thX, H_PLAZA, thZ);
@@ -521,13 +522,13 @@ export class OpenWorldMap {
     let poiData = null;
     let buddhaRoot = null;
     try {
-      const bGltf = await this.loadGLB('./assets/models/longson_buddha.glb?v=20261221p0ktx2');
+      const bGltf = await this.loadGLB(versioned('./assets/models/longson_buddha.glb'));
       buddhaRoot = bGltf.scene;
     } catch (e) {
       console.warn('longson_buddha.glb load skipped:', e);
     }
     try {
-      const poiRes = await fetch('./assets/data/nt_real_pois.json?v=20261220m3d1');
+      const poiRes = await fetch(versioned('./assets/data/nt_real_pois.json'));
       if (poiRes.ok) {
         poiData = await poiRes.json();
         this.poiData = poiData;
@@ -586,7 +587,7 @@ export class OpenWorldMap {
     // đông–đông nam ngoài biển như thật. Phần địa hình nằm trong khung phố OSM (+ vành 300 m) được hạ xuống dưới mặt đất
     // để không đâm xuyên phố.
     onProgress(55, 'Đang nạp Hòn Tre & dãy núi quanh vịnh Nha Trang...');
-    const vistaGltf = await this.loadGLB('./assets/models/nt_vista.glb?v=20261221p0ktx2');
+    const vistaGltf = await this.loadGLB(versioned('./assets/models/nt_vista.glb'));
     this.vistaGroup = vistaGltf.scene;
     this.vistaGroup.scale.setScalar(VISTA_SCALE);
     this.vistaGroup.updateMatrixWorld(true);

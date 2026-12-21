@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { addTrimeshCollider } from './world_cities.js?v=20261221aaa4';
-import { createWaterShaderMaterial } from './textures.js?v=20261221aaa4';
+import { addTrimeshCollider } from './world_cities.js';
+import { createWaterShaderMaterial } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { versioned } from './core/asset_versions.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
 // Dữ liệu sinh offline bằng tools/city/build_city.py:
@@ -10,8 +11,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //   assets/models/nt_city_water.glb      : mặt biển + sông hồ
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
-const V = '20261221p0ktx2';
-const V_JSON = '20261220m3d1';
 const UV_SCALE = 0.12;
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
@@ -1667,7 +1666,7 @@ const POST_CELL = 125, PHYS_POST_IN = 140, PHYS_POST_OUT = 220;
 const DRAW_HYST = 150, PROP_HYST = 80; // vùng đệm chống nhấp nháy khi chạy qua ranh giới
 
 export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets = null, asphaltMat, sunDir, waterMaterials, onProgress = () => {} }) {
-  const res = await fetch(`./assets/data/nt_city.json?v=${V_JSON}`);
+  const res = await fetch(versioned(`./assets/data/nt_city.json`));
   const data = await res.json();
   const group = new THREE.Group();
   group.name = 'NT_City_OSM';
@@ -1677,13 +1676,13 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   let zoneMaskTex = null;
   if (assets) {
     [shopTex, zoneMaskTex] = await Promise.all([
-      assets.loadTexture(`./assets/textures/NT_Shops_Color.ktx2?v=${V}`, {
+      assets.loadTexture(versioned(`./assets/textures/NT_Shops_Color.ktx2`), {
         wrapS: THREE.ClampToEdgeWrapping,
         wrapT: THREE.ClampToEdgeWrapping,
         anisotropy: 4,
         minFilter: THREE.LinearMipmapLinearFilter,
       }),
-      assets.loadTexture('./assets/textures/NT_ZoneMask.png?v=20261220real', {
+      assets.loadTexture(versioned('./assets/textures/NT_ZoneMask.png'), {
         colorSpace: THREE.NoColorSpace,
         flipY: false,
         wrapS: THREE.ClampToEdgeWrapping,
@@ -1694,7 +1693,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     ]);
   } else {
     const texLoader = new THREE.TextureLoader();
-    zoneMaskTex = texLoader.load('./assets/textures/NT_ZoneMask.png?v=20261220real');
+    zoneMaskTex = texLoader.load(versioned('./assets/textures/NT_ZoneMask.png'));
     zoneMaskTex.colorSpace = THREE.NoColorSpace;
     zoneMaskTex.flipY = false;
     zoneMaskTex.wrapS = zoneMaskTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -1741,7 +1740,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   let done = 0;
   const loadOne = (td) =>
     new Promise((resolve, reject) => {
-      loader.load(`./assets/models/${td.file}?v=${V}`, (gltf) => {
+      loader.load(versioned(`./assets/models/${td.file}`), (gltf) => {
         const t = getTile(td.file);
         const meshes = [];
         gltf.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
@@ -1765,7 +1764,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
         resolve();
       }, undefined, reject);
     });
-  const genReq = fetch(`./assets/data/${data.gen_houses.file}?v=${V}`).then((r) => r.arrayBuffer());
+  const genReq = fetch(versioned(`./assets/data/${data.gen_houses.file}`)).then((r) => r.arrayBuffer());
   await Promise.all(data.tiles.map(loadOne));
 
   // Nhà ống phát sinh: chỉ đọc danh sách theo ô. Lưới chi tiết dựng khi ô lần đầu vào bán kính vẽ gần (dàn ra từng ô
@@ -1831,7 +1830,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   }
 
   // Mặt biển + sông hồ (một lưới, shader nước sẵn có; toạ độ cục bộ x/bắc như PlaneGeometry cũ)
-  const waterGltf = await new Promise((resolve, reject) => loader.load(`./assets/models/nt_city_water.glb?v=${V}`, resolve, undefined, reject));
+  const waterGltf = await new Promise((resolve, reject) => loader.load(versioned(`./assets/models/nt_city_water.glb`), resolve, undefined, reject));
   const oceanMat = createWaterShaderMaterial({ shallow: 0x1e969e, deep: 0x0b4368, skyTint: 0xb7dcf2, waveAmp: 0.08, sunDir, coastalNT: true });
   waterMaterials.push(oceanMat);
   const farLand = [];

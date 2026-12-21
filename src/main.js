@@ -1,22 +1,27 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261221aaa4';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221p0ktx2';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
-import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
-import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261221p0ktx2';
-import { DashCluster } from './cluster.js?v=20261219k';
-import { VehicleAudio } from './audio.js?v=20261221aaa4';
-import { VehicleHUD } from './hud.js?v=20261221aaa4';
-import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
-import { CockpitHead } from './cockpitcam.js?v=20261219col';
-import { PostFX } from './postfx.js?v=20261221aaa4';
-import { PlayerCharacter } from './character.js?v=20261221aaa4';
-import { WeatherSystem } from './weather.js?v=20261221aaa4';
-import { VehicleVFX } from './vfx_car.js?v=20261221aaa4';
-import { GPSMinimap } from './minimap.js?v=20261221aaa4';
-import { MissionManager } from './missions.js?v=20261221aaa4';
-import { PlanarRoadReflection } from './road_reflection.js?v=20261221aaa4';
+import { ViosVehicle } from './physics.js';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js';
+import { LAYER_MAIN_ONLY } from './city_nt.js';
+import { RealMirrorSystem } from './mirrors.js';
+import { GraphicsQuality, PerfPanel } from './graphics.js';
+import { DashCluster } from './cluster.js';
+import { VehicleAudio } from './audio.js';
+import { VehicleHUD } from './hud.js';
+import { RobloxGamepadController, SteerController } from './gamepad.js';
+import { CockpitHead } from './cockpitcam.js';
+import { PostFX } from './postfx.js';
+import { PlayerCharacter } from './character.js';
+import { WeatherSystem } from './weather.js';
+import { VehicleVFX } from './vfx_car.js';
+import { GPSMinimap } from './minimap.js';
+import { MissionManager } from './missions.js';
+import { PlanarRoadReflection } from './road_reflection.js';
+import { versioned } from './core/asset_versions.js';
+// [PHASE 0.5] Ổ cắm tính năng + bảng phím chung. Chưa có tính năng nào đăng ký thì không đổi gì trong game.
+import { initFeatures, updateFeatures, fixedStepFeatures, notifyCameraModeChange, notifyPresetChange } from './core/features.js';
+import { featureKeyDown, featureKeyUp } from './core/keymap.js';
+import './features/index.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
@@ -81,14 +86,14 @@ async function boot() {
     // Load Toyota Vios 1.5E MT GLB & Physics
     setProgress(97, 'Đang lắp ráp xe Toyota Vios 1.5E MT (số sàn 5 cấp)...');
     const car = new ViosVehicle(RAPIER, world, scene);
-    const viosGltf = await map.loadGLB('./assets/models/vios_15emt.glb?v=20261221p0ktx2'); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số + Meshopt -noq + KTX2 UASTC
+    const viosGltf = await map.loadGLB(versioned('./assets/models/vios_15emt.glb')); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số + Meshopt -noq + KTX2 UASTC
     car.attachGLB(viosGltf.scene);
     map.prepareAt(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.z); // [HIỆU NĂNG] nạp va chạm quanh điểm xuất phát trước khi đặt xe
     car.teleport(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
 
     // [MỚI] Nhân vật 3D đi bộ quanh thành phố (GLB dựng từ Blender, 18 xương + Idle/Walk/Run/Jump)
     const player = new PlayerCharacter({ RAPIER, world, scene, car, map });
-    await player.load(map.loader, './assets/models/player_char.glb?v=20261221p0ktx2').catch((e) => console.warn('Character load error:', e));
+    await player.load(map.loader, versioned('./assets/models/player_char.glb')).catch((e) => console.warn('Character load error:', e));
 
     // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
     // Mắt người lái trong toạ độ mô hình xe = vị trí camera khoang lái bên dưới (-0.34, 1.19, -0.08) đổi trục.
@@ -121,6 +126,7 @@ async function boot() {
         postfx.setQuality(pq);
         postfx.setSize(window.innerWidth, window.innerHeight);
         if (elGfx && elGfx.value !== name) elGfx.value = name;
+        notifyPresetChange(name); // [PHASE 0.5]
         if (reason) hud.showToast(`Đã tự hạ đồ hoạ xuống ${gfx.label} (${reason}) — chỉnh lại ở thanh trên`, 4200);
       },
     });
@@ -157,6 +163,7 @@ async function boot() {
       camera.fov = (m === 'Cockpit' ? 60 : (m === 'Hood' ? 64 : 62)) + fovOffset;
       camera.updateProjectionMatrix();
       updateCamButton();
+      notifyCameraModeChange(m); // [PHASE 0.5]
     };
     const setCinemaMode = (on) => {
       cinemaMode = !!on;
@@ -421,6 +428,7 @@ async function boot() {
       snapChaseCam();
       if (!silent) hud.showToast(target.label);
     };
+    window.__SIM.teleportTo = teleportTo; // [PHASE 0.5] cho test/perf/run_gpu.ts đặt xe ở góc đo cố định
     missions = new MissionManager({ scene, car, map, hud, minimap, audio, teleportTo });
     document.getElementById('btn-mode-taxi')?.addEventListener('click', () => { audio.init(); missions.start('taxi'); document.getElementById('quick-drawer')?.classList.add('hidden'); });
     document.getElementById('btn-mode-b2')?.addEventListener('click', () => { audio.init(); missions.start('b2'); document.getElementById('quick-drawer')?.classList.add('hidden'); });
@@ -540,6 +548,8 @@ async function boot() {
     window.addEventListener('keydown', (e) => {
       audio.init();
       const code = e.code;
+      // [PHASE 0.5] phím mới (F2, F4, X, Y, Tab, 7, Backspace, F8) chỉ chạy khi có tính năng nhận (keymap.js)
+      if (featureKeyDown(e)) { keys[code] = true; return; }
       if (code === 'F3') e.preventDefault(); // cả khi giữ phím (lặp phím) cũng không mở ô tìm kiếm của Chrome
       if (keys[code]) return;
       keys[code] = true;
@@ -627,6 +637,7 @@ async function boot() {
     });
 
     window.addEventListener('keyup', (e) => {
+      featureKeyUp(e); // [PHASE 0.5]
       keys[e.code] = false;
       if (!player.active && e.code === 'Space') parkingBrakeRelease();
     });
@@ -737,6 +748,19 @@ async function boot() {
       if (wm === 'rain' || wm === 'storm') car.headlightsOn = true;
       e.target.blur();
     });
+
+    // [PHASE 0.5] Khởi động các tính năng đã cắm qua src/features/index.js (hiện chưa có tính năng nào)
+    const featureCtx = {
+      THREE, RAPIER, world, scene, camera, renderer, map, car, player, mirrors, dash, audio, hud, weather, vfx,
+      minimap, postfx, roadRefl, gfx, perf, gamepad, head, keys, TELEPORTS, teleportTo,
+      get camMode() { return camMode; },
+      get cinemaMode() { return cinemaMode; },
+      get missions() { return missions; },
+      paused: false,
+      now: 0,
+    };
+    await initFeatures(featureCtx);
+    window.__SIM.featureCtx = featureCtx;
 
     // Hide loading screen
     setProgress(100, 'Sẵn sàng!');
@@ -876,6 +900,7 @@ async function boot() {
         }, physEnv);
         world.step();
         head.step(FIXED_DT, car); // [SỬA chân thật] đầu người lái theo gia tốc xe (đứng yên khi tạm dừng)
+        fixedStepFeatures(FIXED_DT, featureCtx); // [PHASE 0.5]
         accumulator -= FIXED_DT;
       }
       const physMs = performance.now() - tPhys0;
@@ -1057,6 +1082,9 @@ async function boot() {
         missions.update(frameDt, car, carPos, smoothLongG, smoothLatG);
       }
       if (!player.active) dash.update(frameDt);
+      featureCtx.paused = paused; // [PHASE 0.5]
+      featureCtx.now = now;
+      updateFeatures(frameDt, featureCtx);
       const tDraw0 = performance.now();
       if (!player.active && !cinemaMode) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
       // Phản chiếu gương mặt phẳng trên đường ướt Trần Phú (chỉ chạy khi đường ướt & đồ hoạ >= Vừa!)

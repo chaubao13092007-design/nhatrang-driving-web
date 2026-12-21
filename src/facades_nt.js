@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
+import { LAYER_MAIN_ONLY } from './city_nt.js';
+import { versioned } from './core/asset_versions.js';
 
-const V_FACADE = '20261221p0ktx2';
 
 // Hệ thống mặt tiền kiến trúc 3D mô-đun điêu khắc bằng Blender 5.3 (tools/city/build_shop_kit.py)
 // Rải đúng tọa độ 1:1 mặt tiền nhà thật dọc Trần Phú (mặt Tây), Nguyễn Thiện Thuật, Hùng Vương, Lê Thánh Tôn.
@@ -45,10 +45,10 @@ async function makeShopPBRMaterial(assets) {
     minFilter: THREE.LinearMipmapLinearFilter,
   };
   const [map, normalMap, roughnessMap, emissiveMap] = await Promise.all([
-    assets.loadTexture(`./assets/textures/NT_Shops_Color.ktx2?v=${V_FACADE}`, opts),
-    assets.loadTexture(`./assets/textures/NT_Shops_Normal.ktx2?v=${V_FACADE}`, opts),
-    assets.loadTexture(`./assets/textures/NT_Shops_Rough.ktx2?v=${V_FACADE}`, opts),
-    assets.loadTexture(`./assets/textures/NT_Shops_Emissive.ktx2?v=${V_FACADE}`, opts),
+    assets.loadTexture(versioned(`./assets/textures/NT_Shops_Color.ktx2`), opts),
+    assets.loadTexture(versioned(`./assets/textures/NT_Shops_Normal.ktx2`), opts),
+    assets.loadTexture(versioned(`./assets/textures/NT_Shops_Rough.ktx2`), opts),
+    assets.loadTexture(versioned(`./assets/textures/NT_Shops_Emissive.ktx2`), opts),
   ]);
 
   const m = new THREE.MeshStandardMaterial({
@@ -141,9 +141,9 @@ export async function buildNhaTrangHeroFacades({ loader, assets = null, parent, 
   group.name = 'NT_HeroFacades_3D';
   parent.add(group);
 
-  const glbUrl = `./assets/models/nt_shop_kit.glb?v=${V_FACADE}`;
+  const glbUrl = versioned(`./assets/models/nt_shop_kit.glb`);
   const [data, gltf, shopMat] = await Promise.all([
-    fetch('./assets/data/nt_hero_facades.json?v=20261220m3d1').then((r) => r.json()),
+    fetch(versioned('./assets/data/nt_hero_facades.json')).then((r) => r.json()),
     assets
       ? assets.loadGLB(glbUrl)
       : new Promise((resolve, reject) => loader.load(glbUrl, resolve, undefined, reject)),

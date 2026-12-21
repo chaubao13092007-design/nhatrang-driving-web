@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
+import { LAYER_MAIN_ONLY } from './city_nt.js';
+import { versioned } from './core/asset_versions.js';
 
 function makeSoftBlobTex() {
   const cv = document.createElement('canvas');
@@ -371,7 +372,7 @@ export async function buildNhaTrangTraffic({ RAPIER = null, world = null, parent
   if (loader) {
     try {
       const gltf = await new Promise((resolve, reject) =>
-        loader.load('./assets/models/nt_traffic_kit.glb?v=20261221p0ktx2', resolve, undefined, reject)
+        loader.load(versioned('./assets/models/nt_traffic_kit.glb'), resolve, undefined, reject)
       );
       kitGeos = new Map();
       gltf.scene.updateMatrixWorld(true);
