@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAYER_MAIN_ONLY } from './city_nt.js';
+import { registerRoadFeature } from './surface_physics.js';
 
 // Đời sống đường phố Nha Trang (tối ưu 60 FPS — đối chiếu ảnh thực tế 2023–2025 baokhanhhoa.vn, dashcam Trần Phú & nội đô):
 // 1. Xe máy đỗ vỉa hè, bàn ghế nhựa cà phê, mái hiên bạt kẻ sọc đặc trưng Việt Nam.
@@ -1286,6 +1287,16 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
     }
     mDrain.instanceMatrix.needsUpdate = true;
     mDrain.receiveShadow = true;
+    // [PHASE 3] mỗi nắp cống nhìn thấy được = một chỗ trũng ~1 cm cho bánh xe (surface_physics.js, chỉ khi bật Mặt đường vật lý)
+    try {
+      parent?.updateWorldMatrix?.(true, false);
+      const pw = new THREE.Vector3();
+      for (const d of drainPts) {
+        pw.set(d.x, 0, d.z);
+        if (parent?.matrixWorld) pw.applyMatrix4(parent.matrixWorld);
+        registerRoadFeature({ type: 'grate', x: pw.x, z: pw.z, yaw: d.yaw, w: 0.46, l: 0.72, height: -0.010, edge: 0.03, source: 'street_life.js: nắp cống Trần Phú (mDrain)' });
+      }
+    } catch (e) { console.warn('[surface] drain features skipped', e); }
     mDrain.layers.set(LAYER_MAIN_ONLY);
     group.add(mDrain);
   }

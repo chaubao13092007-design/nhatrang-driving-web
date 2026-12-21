@@ -884,10 +884,12 @@ async function boot() {
       const tPhys0 = performance.now();
       let nSteps = 0;
       const cpNow = car.carGroup.position;
-      const coastSandX = 24.0 + cpNow.z * 0.138 + Math.max(0.0, cpNow.z - 220.0) * 0.145 + Math.max(0.0, -450.0 - cpNow.z) * 0.04;
-      const inSand = cpNow.x > NT_WEST_LIMIT && cpNow.y < 1.25 && cpNow.x > coastSandX;
+      // [PHASE 3] cùng công thức bờ cát cũ, viết thành hàm để mặt đường vật lý xét RIÊNG từng bánh (tâm xe vẫn quyết định curSurface như trước)
+      const sandAt = (x, y, z) => x > NT_WEST_LIMIT && y < 1.25 && x > 24.0 + z * 0.138 + Math.max(0.0, z - 220.0) * 0.145 + Math.max(0.0, -450.0 - z) * 0.04;
+      const inSand = sandAt(cpNow.x, cpNow.y, cpNow.z);
       const curSurface = inSand ? 'sand' : 'asphalt';
-      const physEnv = { wetness: weather.wetness, surface: curSurface };
+      // puddleScale: đồ hoạ Thấp không vẽ vũng nước (city_nt._wetCap = 0) thì vật lý cũng không có vũng
+      const physEnv = { wetness: weather.wetness, surface: curSurface, sandAt, puddleScale: map.city?._wetCap ?? 1 };
       while (accumulator >= FIXED_DT) {
         nSteps++;
         car.step(FIXED_DT, {

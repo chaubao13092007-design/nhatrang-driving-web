@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markPuddleCollider, unmarkPuddleCollider } from './surface_physics.js';
 import { addTrimeshCollider } from './world_cities.js';
 import { createWaterShaderMaterial } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1962,13 +1963,14 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
       if (!o) continue;
       const c = addTrimeshCollider(RAPIER, world, o.geometry, o.matrixWorld);
       if (c) t.colliders.push(c);
+      if (c && o === t.road) markPuddleCollider(c); // [PHASE 3] mặt NT_Road có shader vũng nước → bánh xe đọc cùng puddleMask
     }
     phys.tiles++;
     phys.lastMs = performance.now() - t0;
     phys.maxMs = Math.max(phys.maxMs, phys.lastMs);
   };
   const dropTileColliders = (t) => {
-    for (const c of t.colliders) world.removeCollider(c, false);
+    for (const c of t.colliders) { unmarkPuddleCollider(c); world.removeCollider(c, false); }
     t.colliders = null;
     phys.tiles--;
   };

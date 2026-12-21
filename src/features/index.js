@@ -19,7 +19,7 @@
 // (Phase 2: chưa có)
 
 // ---- Phase 3 ----
-// (Phase 3: chưa có)
+import './surface_ui.js';
 
 // ---- Phase 4 ----
 // (Phase 4: chưa có)
