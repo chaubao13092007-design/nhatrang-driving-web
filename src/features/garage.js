@@ -182,6 +182,7 @@ registerFeature({
     let at = 0;
     const btns = [...panel.querySelectorAll('button')], mark = () => btns.forEach((b, i) => b.classList.toggle('pad', !panel.hidden && !!ctx.gamepad?.connected && i === at));
     const nav = (i) => {
+      if (i === 3) return;
       if (i === 1) panel.hidden = true;
       else if (i === 0) btns[at].click();
       else if (i === 12 || i === 13) { at = (at + (i === 12 ? btns.length - 1 : 1)) % btns.length; mark(); }

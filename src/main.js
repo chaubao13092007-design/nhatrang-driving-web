@@ -578,6 +578,8 @@ async function boot() {
       // View + D-pad: chạy đúng việc của phím X / Y
       wiper: () => keymap.downFns.get('wiper')?.(),
       garage: () => keymap.downFns.get('garage')?.(),
+      rewind: (on) => { if (on) features?.ctx.replay?.startRewind(); else features?.ctx.replay?.endRewind(); },
+      replay: () => features?.ctx.replay?.openViewer(),
       window: () => features?.ctx.cabinWindow?.toggle(false),
       say: (msg) => hud.showToast(msg),
     });

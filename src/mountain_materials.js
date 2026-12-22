@@ -45,6 +45,14 @@ export function terrainMaterial(U) {
           float mx = smoothstep(0.35, 0.65, mtN(vMP.xz * 0.23 + k * 7.0));
           vec2 o = vec2(0.37, 0.61); mat2 R = mat2(0.8, 0.6, -0.6, 0.8);
           if (steep < 0.99) {
+            // lồi lõm theo góc nhìn (parallax) trong 14 m quanh máy: hòn đất, lá, đá dăm che khuất nhau
+            vec3 V = cameraPosition - vec3(vMP.x + uOff.x, vMP.y, vMP.z + uOff.y); float vd = length(V);
+            if (vd < 14.0) {
+              float dep = (k < 0.5 ? 0.055 : k < 1.5 ? 0.06 : k < 2.5 ? 0.20 : k < 3.5 ? 0.07 : 0.03) * smoothstep(14.0, 8.0, vd) * uTex;
+              vec2 pv = V.xz / max(V.y, 0.32 * vd) * dep * s, a0 = a; float h = 1.0 - textureGrad(tC, vec3(a, k), ax, ay).a;
+              for (int i = 0; i < 3; i++) { a = a0 - pv * h; h = mix(h, 1.0 - textureGrad(tC, vec3(a, k), ax, ay).a, 0.6); }
+              a = a0 - pv * h;
+            }
             vec4 c0 = textureGrad(tC, vec3(a, k), ax, ay), n0 = textureGrad(tN, vec3(a, k), ax, ay);
             if (mx > 0.01) { vec2 q = R * a * 0.83 + o; vec4 c1 = textureGrad(tC, vec3(q, k), ax, ay), n1 = textureGrad(tN, vec3(q, k), ax, ay); c0 = mix(c0, c1, mx); n1.xy = (n1.xy * 2.0 - 1.0) * R * 0.5 + 0.5; n0 = mix(n0, n1, mx); }
             vec2 t = n0.xy * 2.0 - 1.0; c = c0; n = n0; dn = vec3(t.x, 0.0, -t.y);
@@ -88,7 +96,7 @@ export function terrainMaterial(U) {
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= _ao; reflectedLight.indirectSpecular *= _ao * (0.35 + 0.65 * step(0.2, 1.0 - _rough));');
     addHeadlightRetro(sh, 'vec3(0.016 + 0.10 * diffuseColor.rgb)'); // đèn pha rọi: mặt nhám hắt ngược về phía người lái
   };
-  m.customProgramCacheKey = () => 'mtDat2';
+  m.customProgramCacheKey = () => 'mtDat3';
   return m;
 }
 

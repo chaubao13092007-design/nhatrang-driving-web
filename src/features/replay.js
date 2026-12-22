@@ -256,6 +256,7 @@ function openViewer() {
     keys: {}, drag: false, snap: true, shots: roadside(), shot: -1, fpos: new THREE.Vector3(), fyaw: 0, fpitch: 0 };
   volume = ctx.audio.volume ?? 1;
   ctx.freeze = { frame: viewFrame };
+  if (ctx.gamepad) ctx.gamepad.menu = padNav;
   document.body.classList.add('replay-mode');
   bar.hidden = false;
   ui.slider.max = String(tape.count - 1);
@@ -268,6 +269,7 @@ function closeViewer() {
   const ctx = ctxRef, car = view.car;
   view = null;
   ctx.freeze = null;
+  if (ctx.gamepad?.menu === padNav) ctx.gamepad.menu = null;
   document.body.classList.remove('replay-mode');
   bar.hidden = true;
   ctx.audio.setVolume(volume);
@@ -388,6 +390,17 @@ function togglePlay() {
   if (!view.playing && view.u >= tape.count - 1) view.u = 0;
   view.playing = !view.playing;
   sync();
+}
+
+// tay cầm: A phát/dừng, B thoát, D-pad ←→ lùi/tới 2 giây, ↑↓ đổi góc máy, Y chụp ảnh
+function padNav(i) {
+  if (!view) return;
+  const at = CAMS.findIndex(([id]) => id === view.cam), n = CAMS.length;
+  if (i === 0) togglePlay();
+  else if (i === 1) closeViewer();
+  else if (i === 14 || i === 15) { view.u = Math.max(0, Math.min(tape.count - 1, view.u + (i === 14 ? -2 : 2) * RATE)); view.snap = true; sync(); }
+  else if (i === 12 || i === 13) setCam(CAMS[(at + (i === 12 ? n - 1 : 1)) % n][0]);
+  else if (i === 3) ctxRef.keymap.downFns.get('photo')?.();
 }
 
 function buildUi(ctx) {

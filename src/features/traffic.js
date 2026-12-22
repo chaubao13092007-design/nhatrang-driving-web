@@ -22,7 +22,8 @@ function pick(ctx) {
   const city = ctx.map.trafficNT, g = ctx.car.carGroup.position;
   if (!city) return null;
   let T = null;
-  if (g.x >= ctx.cityWestLimit) T = city;
+  if (ctx.missions?.mode === 'timeattack') T = null; // đua tính giờ trên đèo: đường trống
+  else if (g.x >= ctx.cityWestLimit) T = city;
   else for (const M of ctx.map.mountains || []) if (M.contains(g.x, g.z)) { T = rural.get(M); if (!T) { rural.set(M, T = buildRuralTraffic(city, M)); T.setLevel(level); } break; }
   const old = ctx.map.traffic;
   if (T !== old) {
