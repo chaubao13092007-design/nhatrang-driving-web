@@ -7,7 +7,7 @@ const LEVEL = {
 };
 // mù đều (1/m) lúc trời quang; sương thung lũng (chỉ khu đèo): độ đặc và cao độ mặt trên tính từ chân đèo (m)
 const TIME = {
-  dawn: { haze: 0.00050, sea: 0.0120, top: 330 }, noon: { haze: 0.00016, sea: 0, top: 0 },
+  dawn: { haze: 0.00050, sea: 0.0085, top: 330 }, noon: { haze: 0.00016, sea: 0, top: 0 },
   sunset: { haze: 0.00050, sea: 0.0030, top: 210 }, night: { haze: 0.0011, sea: 0.0045, top: 260 },
 };
 const cur = { haze: 0, low: 0, sea: 0, top: 200 };
@@ -37,6 +37,7 @@ registerFeature({
     u.uSunDir.value.copy(map.lightDir);
     u.uSun.value.copy(map.sun.color).multiplyScalar(map._isNight ? 0 : map._baseSunIntensity * weather.sunMul * weather.sunMul);
     u.uAmb.value.copy(ctx.scene.fog.color).multiplyScalar(map._isNight ? 1.0 : 0.8);
+    const fc = ctx.scene.fog.color; u.uHor.value.set(fc.r, fc.g, fc.b, mt ? 0.92 : 0);
     const lit = car.headlightsOn && (map._isNight || rain > 0.4), I = car.headSpotL?.intensity || 0, hi = car.highBeam || car.flashTimer > 0;
     u.uHead.value.set(lit ? (hi ? 1350 : I) : 0, lit && hi ? I : 0);
     if (lit) u.uCarInv.value.copy(car.carGroup.matrixWorld).invert();

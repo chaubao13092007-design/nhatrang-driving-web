@@ -18,6 +18,7 @@ export class Volumetrics {
       uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
       uHaze: { value: new THREE.Vector3(0, 0, 0.2) }, // đều (1/m), sát đất (1/m), độ tắt theo cao (1/m)
       uGround: { value: 0 },
+      uHor: { value: new THREE.Vector4(0, 0, 0, 0) }, // màu mù chân trời, độ mạnh: núi xa tan vào trời chứ không thành khối trắng
       uSea: { value: new THREE.Vector3(0, 0, 60) }, // sương thung lũng: đặc (1/m), cao độ mặt trên, độ mềm mép (m)
       uCarInv: { value: new THREE.Matrix4() }, uHead: { value: new THREE.Vector2() }, // cường độ cốt, pha
       ...lightGridUniforms,
@@ -33,6 +34,7 @@ export class Volumetrics {
         uniform highp sampler2D tDepth, tShadow;
         uniform mat4 uInvVP, uSunM, uCarInv;
         uniform vec3 uCam, uSunDir, uSun, uAmb, uHaze, uSea;
+        uniform vec4 uHor;
         uniform vec2 uHead;
         uniform float uFrame, uTime, uHasShadow, uGround;
         uniform vec4 uCsm[ 3 ]; uniform vec4 uCsmInfo[ 2 ];
@@ -115,6 +117,7 @@ export class Volumetrics {
               L += ( uAmb + sun * 0.8 ) * ( T * ( 1.0 - a ) ); T *= a;
             }
           }
+          if ( d >= 1.0 && uHor.w > 0.0 ) { float h = uHor.w * exp( - max( ray.y, 0.0 ) * 9.0 ); L += uHor.rgb * ( T * h ); T *= 1.0 - h; }
           gl_FragColor = vec4( min( L, vec3( 60.0 ) ), T );
         }`,
       depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
