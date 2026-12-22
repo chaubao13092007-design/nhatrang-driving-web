@@ -42,6 +42,7 @@ function makeRoadMaterial(asphaltMat) {
     uTime: { value: 0.0 },
     uSunDir: { value: new THREE.Vector3(0.85, 0.35, 0.3) },
     uSunCol: { value: new THREE.Color(0xfff6e0) },
+    uSunMul: { value: 1.0 }, // phần nắng lọt qua mây (weather.js)
     uReflMap: { value: null },
     uHasRefl: { value: 0.0 },
     uReflScreen: { value: new THREE.Vector2(1280, 720) },
@@ -78,6 +79,7 @@ function makeRoadMaterial(asphaltMat) {
         uniform float uTime;
         uniform vec3 uSunDir;
         uniform vec3 uSunCol;
+        uniform float uSunMul;
         uniform sampler2D uReflMap;
         uniform float uHasRefl;
         uniform vec2 uReflScreen;
@@ -190,9 +192,10 @@ function makeRoadMaterial(asphaltMat) {
           vec3 _rdSun = normalize(uSunDir);
           vec3 _rdH = normalize(_rdSun + _rdView);
           float _sunSpec = pow(max(dot(_pN, _rdH), 0.0), mix(28.0, 88.0, _rdPuddle));
-          vec3 _sunRefl = uSunCol * _sunSpec * (_rdPuddle * 0.72 + _rdDamp * 0.16) * _rdWetEff * (1.0 - uNight) * (0.20 + 0.95 * uSunset);
+          vec3 _sunRefl = uSunCol * uSunMul * uSunMul * _sunSpec * (_rdPuddle * 0.72 + _rdDamp * 0.16) * _rdWetEff * (1.0 - uNight) * (0.20 + 0.95 * uSunset);
           // Phản chiếu bầu trời hoàng hôn ấm / trời xanh nhạt trên mặt vũng nước (không phụ thuộc hướng nhìn)
           vec3 _skyMirrorCol = mix(vec3(0.46, 0.62, 0.82), vec3(0.96, 0.64, 0.38), uSunset);
+          _skyMirrorCol = mix(vec3(0.50, 0.54, 0.59), _skyMirrorCol, uSunMul); // trời xám thì vũng nước phản chiếu xám
           vec3 _skyMirror = _skyMirrorCol * (0.14 + 0.68 * _rdFres) * _rdPuddle * _rdWetEff * (1.0 - uNight) * mix(0.14, 0.52, uSunset);
           // Phản chiếu dải đèn đường vàng ấm & biển hiệu cửa hàng xanh ngọc/đỏ ven biển ban đêm
           float _lampGrid = 0.5 + 0.5 * sin(vRdWPos.z * 0.21 + sin(vRdWPos.x * 0.12) * 1.1);
@@ -225,7 +228,7 @@ function makeRoadMaterial(asphaltMat) {
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad8';
+  m.customProgramCacheKey = () => 'ntRoad9';
   return m;
 }
 
@@ -2110,12 +2113,13 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
       if (parkTrees !== undefined) cfg.parkTrees = parkTrees;
       for (const t of tileList) applyVis(t);
     },
-    setWetness(w, rain = 0.0, timeSec = 0.0) {
+    setWetness(w, rain = 0.0, timeSec = 0.0, sunMul = 1.0) {
       this._weatherWet = Math.max(0, Math.min(1, w));
       const ru = mats.NT_Road.userData.roadUniforms;
       if (ru) {
         const cap = this._wetCap !== undefined ? this._wetCap : 0.92;
         ru.uWet.value = cap * this._weatherWet;
+        ru.uSunMul.value = sunMul;
         if (ru.uRain) ru.uRain.value = Math.max(0, Math.min(1, rain));
         if (ru.uTime) ru.uTime.value = timeSec;
       }

@@ -1038,12 +1038,14 @@ async function boot() {
       const focusPos = player.active ? player.pos : carPos;
       const groundY = Math.max(0, focusPos.y - 0.55);
       weather.update(frameDt, focusPos, carLv, camera, map._timeMode || 'dawn', !player.active && !cinemaMode && camMode === 'Cockpit', paused, groundY);
-      if (map.city?.setWetness) map.city.setWetness(weather.wetness, weather.rainIntensity, now / 1000);
+      if (map.city?.setWetness) map.city.setWetness(weather.wetness, weather.rainIntensity, now / 1000, weather.sunMul);
       if (map.city?.setWind) map.city.setWind(now / 1000, 0.35 + weather.rainIntensity * 1.45);
       if (map.skyLayers?.setWeather) map.skyLayers.setWeather(weather.cloudBoost, weather.darken, weather.rainIntensity);
       if (scene.fog && map._baseFogDensity) scene.fog.density = map._baseFogDensity * weather.fogMult;
       // [SỬA] Chớp CỘNG THÊM lên độ sáng gốc của giờ hiện tại rồi trả lại (trước đây ghi đè và bỏ mặc → nắng/trăng sai mãi)
-      if (map.sun) map.sun.intensity = map._baseSunIntensity + weather.lightningFlash * 9.5;
+      if (map.sun) map.sun.intensity = map._baseSunIntensity * weather.sunMul + weather.lightningFlash * 9.5;
+      if (map.ambient) map.ambient.intensity = map._baseHemi * (map._isNight ? Math.min(1, weather.ambMul) : weather.ambMul) + weather.lightningFlash * 1.2;
+      weather.applyScene(map, scene, car);
       vfx.update(frameDt, weather.wetness, !!map._isNight, weather.rainIntensity, paused, curSurface);
 
       map.update(now / 1000, focusPos, camera, paused); // [SỬA chân thật] paused dừng cả xe AI, cờ, nước, mây!
@@ -1078,6 +1080,7 @@ async function boot() {
         map.city.setRoadReflection(null, 0, 1, 1);
       }
       postfx.updateSunGlare(map.sunDir, map.sunColor);
+      postfx.grading.uniforms.uSunGlare.value *= weather.sunMul * weather.sunMul; // mây che thì hết quầng nắng
       postfx.setDrivingFX((player.active || cinemaMode) ? 0 : speedKmh, impactPulse, now / 1000);
       postfx.render(frameDt);
       perf.frame(frameDt, physMs, nSteps, performance.now() - tDraw0);
