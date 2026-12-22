@@ -26,13 +26,14 @@ const css = `
 #seat-panel button:hover{background:rgba(3,105,161,.7)}
 body.cinema-mode #seat-panel,body.on-foot #seat-panel{display:none}`;
 
-let panel;
+let panel, spotBox = null;
 const values = {};
 const inputs = new Map();
 
 function defs() {
   const out = SEAT.map(([k, , min, max, , def]) => [k, min, max, def]);
   for (const [m] of MIRRORS) for (const [a] of AXES) out.push([`${m}.${a}`, -8, 8, 0]);
+  out.push(['spot', 0, 1, 1]);
   return out;
 }
 
@@ -52,10 +53,12 @@ function apply(ctx) {
   ctx.seat.y = values.up / 100;
   ctx.seat.z = -values.fwd / 100;
   ctx.seat.fov = values.fov;
+  ctx.mirrors.setSpots?.(values.spot !== 0);
   for (const [m] of MIRRORS) ctx.mirrors.setAim(m, values[`${m}.pitch`], values[`${m}.yaw`]);
 }
 
 function sync() {
+  if (spotBox) spotBox.checked = values.spot !== 0;
   for (const [k, { el, out, unit }] of inputs) {
     el.value = values[k];
     out.textContent = `${k !== 'fov' && values[k] > 0 ? '+' : ''}${values[k]}${unit}`;
@@ -92,6 +95,12 @@ function build(ctx) {
     panel.append(h);
     for (const [a, label] of AXES) panel.append(row(ctx, `${m}.${a}`, label, -8, 8, 0.5, '°'));
   }
+  const sl = document.createElement('label'), sb = document.createElement('input'), st2 = document.createElement('span');
+  sl.style.gridTemplateColumns = '18px 1fr'; sl.style.marginTop = '8px';
+  Object.assign(sb, { type: 'checkbox', tabIndex: -1 });
+  st2.textContent = 'Gương cầu lồi nhỏ ở góc gương cửa';
+  sb.addEventListener('change', () => { values.spot = sb.checked ? 1 : 0; apply(ctx); save(); sb.blur(); });
+  sl.append(sb, st2); panel.append(sl); spotBox = sb;
   const reset = document.createElement('button');
   reset.type = 'button';
   reset.textContent = 'Về mặc định';

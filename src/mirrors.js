@@ -141,6 +141,41 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// Gương cầu lồi nhỏ dán góc dưới phía ngoài gương cửa (xoá điểm mù): góc nhìn ~94°, ảnh thu nhỏ và cong
+const SPOT_R = 0.021, SPOT_HALF = 0.82; // bán kính (m), nửa góc nhìn (rad)
+const SPOT_VERT = 'varying vec2 vQ; void main() { vQ = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const SPOT_FRAG = /* glsl */ `
+uniform sampler2D tMirror; varying vec2 vQ;
+void main() {
+  float r = length(vQ), rim = smoothstep(0.86, 0.92, r);
+  float a = min(r / 0.9, 1.0) * ${SPOT_HALF.toFixed(2)};
+  vec2 q = r > 1e-4 ? vQ / r * tan(a) / tan(${SPOT_HALF.toFixed(2)}) : vec2(0.0);
+  vec3 col = texture2D(tMirror, q * 0.5 + 0.5).rgb * vec3(0.80, 0.82, 0.84) * (1.0 - 0.35 * smoothstep(0.6, 0.9, r));
+  col = mix(col, vec3(0.012), rim);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// Tìm chỗ dán: sát góc dưới phía ngoài nhưng nằm trọn trong mặt kính. Trả về [r, u] trên mặt gương.
+function spotPlace(glassPos, c, vr, vu, out) {
+  const d = new THREE.Vector3(), Q = [];
+  for (let i = 0; i < glassPos.length; i += 3) { d.set(glassPos[i], glassPos[i + 1], glassPos[i + 2]).sub(c); Q.push([d.dot(vr), d.dot(vu)]); }
+  const side = (p, a, b) => (p[0] - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (p[1] - b[1]);
+  const inside = (p) => {
+    for (let i = 0; i < Q.length; i += 3) { const s = [side(p, Q[i], Q[i + 1]), side(p, Q[i + 1], Q[i + 2]), side(p, Q[i + 2], Q[i])]; if (s.every((v) => v >= 0) || s.every((v) => v <= 0)) return true; }
+    return false;
+  };
+  const x1 = out > 0 ? Math.max(...Q.map((q) => q[0])) : Math.min(...Q.map((q) => q[0])), y0 = Math.min(...Q.map((q) => q[1]));
+  for (let k = 0; k < 1; k += 0.02) {
+    const p = [(x1 - out * SPOT_R) * (1 - k), (y0 + SPOT_R) * (1 - k)];
+    let ok = true;
+    for (let a = 0; a < 12 && ok; a++) ok = inside([p[0] + Math.cos(a * Math.PI / 6) * SPOT_R * 1.06, p[1] + Math.sin(a * Math.PI / 6) * SPOT_R * 1.06]);
+    if (ok) return p;
+  }
+  return null;
+}
+
 export class RealMirrorSystem {
   /**
    * @param renderer  WebGLRenderer
@@ -159,6 +194,9 @@ export class RealMirrorSystem {
     this.renderCount = 0;
     this.ready = false;
     this.mirrors = [];
+    this.spots = [];          // gương cầu lồi nhỏ (chỉ Vios)
+    this.spotsOn = true;
+    this._spotTurn = 0;
     this.frame = 0;
     this._lastT = 0;
     this._avgDt = 1 / 60;
@@ -325,6 +363,22 @@ export class RealMirrorSystem {
       if (spec.object) spec.object.visible = false; // mặt gương thật thay cho mặt gương của mô hình
       parent.add(glass);
 
+      let spot = null;
+      if (!spec.object && spec.name !== 'center') {
+        const at = spotPlace(glassPos, c, vr0, vu0, Math.sign(vr0.x * c.x) || 1);
+        if (at) {
+          const srt = new THREE.WebGLRenderTarget(160, 160, { type: this.rtType, samples: 0, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+          const smat = new THREE.ShaderMaterial({ uniforms: { tMirror: { value: srt.texture } }, vertexShader: SPOT_VERT, fragmentShader: SPOT_FRAG, side: THREE.DoubleSide });
+          const sg = new THREE.CircleGeometry(SPOT_R, 40), sp = sg.attributes.position, o = c.clone().addScaledVector(vr0, at[0]).addScaledVector(vu0, at[1]).addScaledVector(nDes, 0.0016);
+          for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), y = sp.getY(i), v = o.clone().addScaledVector(vr0, x).addScaledVector(vu0, y).addScaledVector(nDes, 0.0012 * (1 - (x * x + y * y) / (SPOT_R * SPOT_R))); sp.setXYZ(i, v.x, v.y, v.z); }
+          sg.computeBoundingSphere();
+          const disc = new THREE.Mesh(sg, smat);
+          disc.name = `GuongCauLoi_${spec.name}`; disc.castShadow = disc.receiveShadow = false;
+          glass.add(disc); // xoay theo kính khi chỉnh gương
+          spot = { rt: srt, mat: smat, disc, at: o, age: 0 };
+        }
+      }
+
       let housingMesh = null;
       if (housingTris.length) {
         const hp = [], hn = [], hu = [];
@@ -359,6 +413,7 @@ export class RealMirrorSystem {
         mat,
         glass,
         housing: housingMesh,
+        spot,
         base: { c: c.clone(), n: nDes.clone(), vr: vr0.clone(), vu: vu0.clone() },
         pivot, hasPivot: !!spec.pivot,
         cM: c.clone(), nM: nDes.clone(), vrM: vr0, vuM: vu0,
@@ -369,6 +424,7 @@ export class RealMirrorSystem {
       });
     }
 
+    this.spots = this.mirrors.filter((m) => m.spot);
     this.ready = this.mirrors.length > 0;
     if (this.ready) {
       console.info('[Gương] Đã dựng gương trên xe:', this.mirrors.map((m) => `${m.name} (chỉnh ${m.aimDeg.toFixed(1)}°, ${m.rt.width}x${m.rt.height})`).join(', '));
@@ -392,7 +448,7 @@ export class RealMirrorSystem {
   // độ phân giải và nhịp vẽ lại.
   setQuality({ far, maxBudget, rtScale, samples }) {
     if (far) this.far = far;
-    if (maxBudget) this.maxBudget = maxBudget;
+    if (maxBudget) { this.maxBudget = maxBudget; this._applyMaterials(); }
     const scale = rtScale || this.rtScale, smp = samples ?? this.samples;
     if (scale !== this.rtScale || smp !== this.samples) {
       this.rtScale = scale;
@@ -415,6 +471,7 @@ export class RealMirrorSystem {
     const real = this.enabled && this.live;
     for (const m of this.mirrors) {
       m.glass.material = real ? m.mat : this.fallbackMat;
+      if (m.spot) m.spot.disc.visible = real && this.spotsOn && this.maxBudget > 1;
       m.age = 1000;
     }
   }
@@ -500,6 +557,11 @@ export class RealMirrorSystem {
 
     try {
       for (let i = 0; i < Math.min(budget, cands.length); i++) this._renderMirror(cands[i], T.E);
+      // gương cầu lồi vẽ thưa: mỗi 3 khung một cái, luân phiên (ảnh nhỏ, nhìn lướt)
+      if (this.spots.length && this.spotsOn && this.maxBudget > 1 && this.frame % 3 === 0) {
+        const m = this.spots[this._spotTurn++ % this.spots.length];
+        if (cands.includes(m)) this._renderSpot(m, T.E);
+      }
     } finally {
       if (this.windowMesh) this.windowMesh.material = winMat;
       this.mirrors.forEach((m, i) => { m.glass.visible = glassVis[i]; });
@@ -507,6 +569,31 @@ export class RealMirrorSystem {
       r.shadowMap.autoUpdate = prevShadow;
       r.setRenderTarget(prevTarget);
     }
+  }
+
+  setSpots(on) { this.spotsOn = !!on; this._applyMaterials(); }
+
+  // Gương cầu lồi: camera đặt ngay mặt gương, nhìn theo tia phản xạ từ mắt, góc rất rộng
+  _renderSpot(m, eyeWorld) {
+    const T = this._tmp, s = m.spot, cam = this.vCam, r = this.renderer;
+    T.c.copy(s.at).applyMatrix4(m.glass.matrix).applyMatrix4(this.car.modelWrap.matrixWorld);
+    T.n.copy(m.nM).applyMatrix3(T.m3).normalize();
+    T.va.copy(T.c).sub(eyeWorld).normalize().reflect(T.n);             // hướng nhìn
+    T.vn.copy(T.va).negate();
+    T.vu.copy(m.vuM).applyMatrix3(T.m3).normalize();
+    T.vr.crossVectors(T.vu, T.vn).normalize();
+    T.vu.crossVectors(T.vn, T.vr);
+    const near = 0.06, h = near * Math.tan(SPOT_HALF);
+    cam.near = near; cam.far = Math.min(this.far, 110);
+    cam.projectionMatrix.makePerspective(-h, h, h, -h, near, cam.far);
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    cam.matrixWorld.makeBasis(T.vr, T.vu, T.vn).setPosition(T.c);
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    cam.matrix.copy(cam.matrixWorld);
+    r.setRenderTarget(s.rt);
+    r.clear();
+    r.render(this.scene, cam);
+    this.renderCount++;
   }
 
   _renderMirror(m, eyeWorld) {

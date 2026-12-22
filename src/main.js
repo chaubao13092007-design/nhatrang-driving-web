@@ -1138,6 +1138,8 @@ async function boot() {
       }
       postfx.updateSunGlare(map.sunDir, map.sunColor);
       postfx.grading.uniforms.uSunGlare.value *= weather.sunMul * weather.sunMul; // mây che thì hết quầng nắng
+      postfx.contact.light = map.sun; postfx.contact.sunDir = map.lightDir || map.sunDir;
+      postfx.contact.strength = map._isNight ? 0 : 0.62 * weather.sunMul * weather.sunMul;
       postfx.setDrivingFX(player.active ? 0 : speedKmh, impactPulse, now / 1000);
       postfx.render(frameDt);
       perf.frame(frameDt, physMs, nSteps, performance.now() - tDraw0);
