@@ -56,7 +56,7 @@ registerFeature({
     ctx.rig = rig;
   },
   update(dt, ctx) {
-    if (ctx.paused || ctx.camMode !== 'Cockpit' || ctx.car.specId === 'supercar_gt') return;
+    if (ctx.paused || ctx.camMode !== 'Cockpit' || ctx.car.specId !== 'vios') return;
     const c = ctx.car, k = 1 - Math.exp(-dt / 0.045);
     if (rig.so) {
       const [tx, tz] = GATE[c.gear] || GATE[0], px = sx, pz = sz;

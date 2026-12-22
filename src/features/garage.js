@@ -8,7 +8,7 @@ import { RealMirrorSystem } from '../mirrors.js';
 import { CarCluster } from '../gt_cluster.js';
 import { buildPlaceholderVisual } from '../gt_placeholder.js';
 
-const KEY = 'vios.car', PAINT = 'gt.paint';
+const KEY = 'vios.car', paintKey = (id) => (id === 'supercar_gt' ? 'gt.paint' : `paint.${id}`);
 const entries = new Map(); // id -> { id, spec, car, mirrors, dash, eye, hood, taaBox }
 let ctxRef = null, panel = null, busy = false, currentId = 'vios';
 
@@ -30,14 +30,15 @@ const css = `
 
 async function loadVisual(ctx, spec) {
   try {
-    const [{ buildSupercarVisual, setPaint, SUPERCAR_PAINTS }, gltf] = await Promise.all([
+    const [mats, gltf] = await Promise.all([
       import('../car_materials.js'),
       ctx.map.loadGLB(spec.model),
     ]);
-    const vis = buildSupercarVisual(gltf.scene, { THREE: ctx.THREE });
+    const { buildSupercarVisual, setPaint } = mats, list = mats[spec.paints || 'SUPERCAR_PAINTS'], PAINT = paintKey(spec.id);
+    const vis = buildSupercarVisual(gltf.scene, { THREE: ctx.THREE, paints: list });
     let saved = null;
     try { saved = localStorage.getItem(PAINT); } catch { /* trình duyệt chặn lưu */ }
-    vis.paints = { list: SUPERCAR_PAINTS, current: SUPERCAR_PAINTS.some((p) => p.id === saved) ? saved : SUPERCAR_PAINTS[0].id,
+    vis.paints = { list, current: list.some((p) => p.id === saved) ? saved : list[0].id,
       set(id) { this.current = id; setPaint(vis.root, id); try { localStorage.setItem(PAINT, id); } catch { /* bỏ qua */ } } };
     setPaint(vis.root, vis.paints.current);
     return vis;
@@ -149,7 +150,7 @@ function buildPanel(ctx) {
   panel.append(row);
   const cr = document.createElement('p'); // CC BY 4.0 bắt buộc ghi công ngay trong game
   cr.className = 'credit';
-  cr.innerHTML = 'GT Flat-6 dựng từ <a href="https://sketchfab.com/3d-models/fictional-supercar-v12-goblin-0a20e49ad5774d778567cb5c3f345786" target="_blank" rel="noopener">Fictional supercar – V12 Goblin</a> © ollitei; vô lăng từ <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">CarConcept</a> © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick; cả hai theo <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, đã chỉnh sửa.';
+  cr.innerHTML = 'GT Flat-6 dựng từ <a href="https://sketchfab.com/3d-models/fictional-supercar-v12-goblin-0a20e49ad5774d778567cb5c3f345786" target="_blank" rel="noopener">Fictional supercar – V12 Goblin</a> © ollitei; vô lăng từ <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">CarConcept</a> © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick; GT V8 dựng từ <a href="https://sketchfab.com/3d-models/generic-sport-coupe-car-820a13c4831c41959ce75e6c2014e882" target="_blank" rel="noopener">Generic Sport Coupé Car</a> © MMC Works; tất cả theo <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, đã chỉnh sửa.';
   panel.append(cr);
   for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'wheel']) panel.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
   document.body.append(panel);

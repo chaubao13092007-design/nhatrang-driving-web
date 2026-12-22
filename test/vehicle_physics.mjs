@@ -141,7 +141,7 @@ if (!arg('--set')) console.log('Vios  ', fmt(metrics(VIOS_CONFIG, 'manual').out)
 const db = await imp('src/vehicles_db.js').catch((e) => (console.log('chưa có vehicles_db:', e.message), null));
 if (db) {
   // --set '{"grip":1.5}' : thử nhanh thông số GT khi cân chỉnh
-  const C = { ...db.SUPERCAR_SPEC.config, ...JSON.parse(arg('--set') || '{}') };
+  const C = { ...(arg('--car') ? db.VEHICLES[arg('--car')] : db.SUPERCAR_SPEC).config, ...JSON.parse(arg('--set') || '{}') };
   const m = metrics(C, 'auto').out;
   console.log('GT    ', fmt(m));
   if (process.argv.includes('--brief')) process.exit(0);

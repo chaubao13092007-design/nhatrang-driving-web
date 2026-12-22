@@ -152,7 +152,7 @@ registerFeature({
     }
     angle01 = 0.5 - 0.5 * Math.cos(phase * 2 * Math.PI);
 
-    const visible = ctx.camMode === 'Cockpit' && !ctx.player?.active && ctx.car.specId !== 'supercar_gt'; // kính ướt khớp khung kính Vios
+    const visible = ctx.camMode === 'Cockpit' && !ctx.player?.active && ctx.car.specId === 'vios'; // kính ướt khớp khung kính Vios
     sky.copy(ctx.scene.fog?.color || sky.setRGB(0.7, 0.75, 0.8)).multiplyScalar(ctx.map._isNight ? 0.5 : 1.0);
     glass.update(dt, rain, ctx.car.speedMS, visible, sky);
     if (angle01 !== prev) {

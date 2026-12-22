@@ -80,6 +80,9 @@ registerProcessor('flat6-engine', Flat6);
 `;
 
 export class Flat6Engine {
+  static code = WORKLET;
+  static processor = 'flat6-engine';
+
   // send(node, mứcNgoài, mứcTrong): đường nối sẵn của VehicleAudio
   constructor(ctx, send) {
     this.ctx = ctx;
@@ -92,16 +95,16 @@ export class Flat6Engine {
 
   async _load() {
     if (!this.ctx.audioWorklet) return;
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+    const url = URL.createObjectURL(new Blob([this.constructor.code], { type: 'text/javascript' }));
     try {
       await this.ctx.audioWorklet.addModule(url);
-      const node = new AudioWorkletNode(this.ctx, 'flat6-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+      const node = new AudioWorkletNode(this.ctx, this.constructor.processor, { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
       node.connect(this.out);
       const P = node.parameters;
       this.p = { rpm: P.get('rpm'), load: P.get('load'), throttle: P.get('throttle'), run: P.get('run') };
       this.node = node;
     } catch (e) {
-      console.warn('[âm thanh] không chạy được worklet flat-6:', e?.message || e);
+      console.warn('[âm thanh] không chạy được worklet tiếng máy:', this.constructor.processor, e?.message || e);
     } finally {
       URL.revokeObjectURL(url);
     }

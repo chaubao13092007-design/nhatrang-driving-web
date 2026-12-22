@@ -10,6 +10,9 @@
 // Chỉ bắt đầu sau thao tác đầu tiên của người chơi (chính sách tự phát âm thanh của trình duyệt): main.js gọi init().
 import { assetUrl } from './core/asset_versions.js';
 import { Flat6Engine } from './audio_flat6.js';
+import { V8Engine } from './audio_v8.js';
+
+const WORKLET_ENGINES = { flat6: Flat6Engine, v8: V8Engine }; // tiếng máy tổng hợp cho xe không phải Vios
 const WORKLET_URL = new URL(assetUrl('./src/engine-worklet.js'), document.baseURI);
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -30,8 +33,9 @@ export class VehicleAudio {
     this.windowOpen2 = 0;  // kính bên phụ
     this.volume = 1;
     this._ready = [];
-    this.engineKind = 'vios'; // 'vios' | 'flat6'
-    this.flat6 = null;
+    this.engineKind = 'vios'; // 'vios' | khoá của WORKLET_ENGINES
+    this.synths = {}; // các máy tổng hợp đã dựng
+    this.synth = null; // máy đang dùng (null = Vios)
   }
 
   // đổi xe: chọn tiếng máy và quên trạng thái sự kiện của xe cũ (không phát tiếng va / chết máy giả)
@@ -44,12 +48,15 @@ export class VehicleAudio {
   }
 
   _applyEngine() {
-    const flat = this.engineKind === 'flat6';
-    if (flat && !this.flat6) this.flat6 = new Flat6Engine(this.ctx, this._send);
+    const kind = this.engineKind, Synth = WORKLET_ENGINES[kind];
+    if (Synth) this.synths[kind] ||= new Synth(this.ctx, this._send);
+    this.synth = Synth ? this.synths[kind] : null;
     const t = this.ctx.currentTime;
-    if (this.engEx) for (const [g, v] of [[this.engEx, 1], [this.engIn, 1], [this.engM, 4]]) g.gain.setTargetAtTime(flat ? 0 : v, t, 0.02);
-    if (this.flat6) this.flat6.out.gain.setTargetAtTime(flat ? 1 : 0, t, 0.02);
-    if (!flat && this.flat6?.p) this.flat6.p.run.value = 0;
+    if (this.engEx) for (const [g, v] of [[this.engEx, 1], [this.engIn, 1], [this.engM, 4]]) g.gain.setTargetAtTime(Synth ? 0 : v, t, 0.02);
+    for (const s of Object.values(this.synths)) {
+      s.out.gain.setTargetAtTime(s === this.synth ? 1 : 0, t, 0.02);
+      if (s !== this.synth && s.p) this._set(s.p.run, 0, 0.02); // qua _set để nhớ giá trị cuối, không thì quay lại xe này sẽ câm
+    }
     this._lastApplied = this.engineKind;
   }
 
@@ -300,9 +307,9 @@ export class VehicleAudio {
     this._wasCrank = false;
     this._rundown = null;
     this._lastT = ctx.currentTime;
-    if (this.engineKind === 'flat6') {
+    if (WORKLET_ENGINES[this.engineKind]) {
       this._applyEngine();
-      this._engineReady = Promise.all([this._engineReady, this.flat6.ready]);
+      this._engineReady = Promise.all([this._engineReady, this.synth.ready]);
     }
     for (const fn of this._ready) fn(this);
     this._ready.length = 0;
@@ -405,8 +412,8 @@ export class VehicleAudio {
     this._lastRpm = rpm;
     const load = on && !state.fuelCut ? clamp(state.engLoad !== undefined ? state.engLoad : state.throttle || 0, 0, 1) : 0;
     const thr = on ? clamp(state.throttle || 0, 0, 1) : 0;
-    if (this.engineKind === 'flat6') {
-      const p = this.flat6?.p;
+    if (this.synth) {
+      const p = this.synth.p;
       if (p) {
         this._set(p.rpm, rpm, 0.012);
         this._set(p.load, load, 0.004);
@@ -551,7 +558,7 @@ export class VehicleAudio {
     if (sh !== this._shiftSeq) {
       this._shiftSeq = sh;
       this._playBuf(this.bufClunk, 0.22, 0.05, this.fxIn, 1.5);
-      if (state.shiftDir > 0 && thr > 0.5) this.flat6?.pop();
+      if (state.shiftDir > 0 && thr > 0.5) this.synth?.pop();
     }
 
     // --- còi ---

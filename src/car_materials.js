@@ -23,6 +23,16 @@ export const SUPERCAR_PAINTS = [
   { id: 'vang-nghe', name: 'Vàng nghệ', color: 0xd99000, metalness: 0.6, roughness: 0.34, flop: 0.4 },
 ];
 
+// GT V8: sơn đặc bóng kiểu xe bìa (ít vảy kim loại)
+export const GTV8_PAINTS = [
+  { id: 'do-tuoi', name: 'Đỏ tươi', color: 0x980208, metalness: 0.62, roughness: 0.3, flop: 0.42, flake: 0.12 },
+  { id: 'trang-su', name: 'Trắng sứ', color: 0xe6e6e2, metalness: 0.05, roughness: 0.35, flop: 0.85, flake: 0.05 },
+  { id: 'xam-xi-mang', name: 'Xám xi măng', color: 0x6d7276, metalness: 0.1, roughness: 0.36, flop: 0.8, flake: 0.05 },
+  { id: 'xanh-bien', name: 'Xanh biển', color: 0x0a3fa8, metalness: 0.6, roughness: 0.3, flop: 0.35, flake: 0.25 },
+  { id: 'vang-chanh', name: 'Vàng chanh', color: 0xe0b400, metalness: 0.15, roughness: 0.34, flop: 0.7, flake: 0.08 },
+  { id: 'den-bong', name: 'Đen bóng', color: 0x08080a, metalness: 0.5, roughness: 0.28, flop: 0.6, flake: 0.2 },
+];
+
 // mã bề mặt ở alpha của màu đỉnh (khớp prepare_supercar.py): [độ nhám, độ kim loại]
 const SURF = [
   [0.22, 0.0], // bóng đen
@@ -55,13 +65,24 @@ const vertexPos = (shader) => {
 };
 
 // ---------------------------------------------------------------- sơn 2 lớp có vảy kim loại
-function makePaint(THREE, src) {
+// roof: đường gấp khúc [[z, y] × 4] (z giảm dần): sơn phía trên đường này là nóc đen bóng
+function makePaint(THREE, src, roof) {
   const m = new THREE.MeshPhysicalMaterial({ name: 'SC_Paint', clearcoat: 1.0, clearcoatRoughness: 0.035, aoMap: src?.aoMap || null });
   const U = { uFlop: { value: 0.25 }, uFlake: { value: 0.32 } };
   m.userData.uniforms = U;
+  if (roof) U.uRoof = { value: roof.map((q) => new THREE.Vector2(q[0], q[1])) };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U);
     vertexPos(shader);
+    if (roof) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  float scLine = uRoof[0].y;
+  for (int i = 0; i < 3; i++) scLine = mix(scLine, uRoof[i + 1].y, clamp((uRoof[i].x - vScPos.z) / (uRoof[i].x - uRoof[i + 1].x), 0.0, 1.0));
+  float scRoof = smoothstep(-0.6, 0.6, (vScPos.y - scLine) / max(fwidth(vScPos.y - scLine), 1e-5));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.006, 0.006, 0.007), scRoof);`)
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor *= 1.0 - scRoof;')
+        .replace('#include <common>', '#include <common>\nuniform vec2 uRoof[4];');
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uFlop;\nuniform float uFlake;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -79,7 +100,7 @@ function makePaint(THREE, src) {
     }
   }`);
   };
-  m.customProgramCacheKey = () => 'sc-paint';
+  m.customProgramCacheKey = () => (roof ? 'sc-paint-roof' : 'sc-paint');
   return m;
 }
 
@@ -216,14 +237,15 @@ function lamp(THREE, name, color, emissive, intensity, map = null, gain = 5) {
 export function setPaint(root, paint) {
   const m = root?.userData?.paint;
   if (!m) return;
-  const p = SUPERCAR_PAINTS.find((x) => x.id === paint || x.color === paint);
+  const p = (root.userData.paints || SUPERCAR_PAINTS).find((x) => x.id === paint || x.color === paint);
   m.color.set(p ? p.color : paint);
   m.metalness = p ? p.metalness : 0.75;
   m.roughness = p ? p.roughness : 0.31;
   m.userData.uniforms.uFlop.value = p ? p.flop : 0.35;
+  m.userData.uniforms.uFlake.value = p?.flake ?? 0.32;
 }
 
-export function buildSupercarVisual(gltfScene, { THREE }) {
+export function buildSupercarVisual(gltfScene, { THREE, paints = SUPERCAR_PAINTS }) {
   gltfScene.updateMatrixWorld(true);
   const node = (name) => {
     const o = gltfScene.getObjectByName(name);
@@ -272,7 +294,7 @@ export function buildSupercarVisual(gltfScene, { THREE }) {
     let m = cache.get(key);
     if (m) return m;
     switch (src.name) {
-      case 'GT_M_Paint': m = paint = makePaint(THREE, src); break;
+      case 'GT_M_Paint': m = paint = makePaint(THREE, src, dimsRaw.roof); break;
       case 'GT_M_Atlas': m = makeAtlas(THREE, src, heat); break;
       case 'GT_M_Rim': m = makeAtlas(THREE, src, heat, true); break;
       case 'GT_M_Tyre': m = new THREE.MeshStandardMaterial({ name: 'SC_Tyre', color: 0x18181a, roughness: 0.86, metalness: 0, normalMap: src.normalMap }); break;
@@ -289,11 +311,11 @@ export function buildSupercarVisual(gltfScene, { THREE }) {
           depthWrite: false, envMapIntensity: 2.2, side: THREE.DoubleSide, forceSinglePass: true,
         });
         break;
-      case 'GT_M_Head': m = lamp(THREE, 'SC_Head', 0xffffff, 0xe6f0ff, 0.8, src.map); lights.head.push(m); break;
-      case 'GT_M_Tail': m = lamp(THREE, 'SC_Tail', 0xffffff, 0xff0803, 0.9, src.map, 1.5); lights.brake.push(m); break;
+      case 'GT_M_Head': m = lamp(THREE, 'SC_Head', src.map ? 0xffffff : 0xb8c4d0, 0xe6f0ff, 0.8, src.map); lights.head.push(m); break;
+      case 'GT_M_Tail': m = lamp(THREE, 'SC_Tail', src.map ? 0xffffff : 0x4a0004, 0xff0803, 0.9, src.map, 1.5); lights.brake.push(m); break;
       case 'GT_M_Rev': m = lamp(THREE, 'SC_Reverse', 0x24272b, 0xffffff, 0.0); lights.rev.push(m); break;
-      case 'GT_M_TurnL': m = lamp(THREE, 'SC_TurnL', 0xffffff, 0xffb060, 0.0, src.map); lights.turnL.push(m); break;
-      case 'GT_M_TurnR': m = lamp(THREE, 'SC_TurnR', 0xffffff, 0xffb060, 0.0, src.map); lights.turnR.push(m); break;
+      case 'GT_M_TurnL': m = lamp(THREE, 'SC_TurnL', src.map ? 0xffffff : 0x3a1c02, 0xffb060, 0.0, src.map); lights.turnL.push(m); break;
+      case 'GT_M_TurnR': m = lamp(THREE, 'SC_TurnR', src.map ? 0xffffff : 0x3a1c02, 0xffb060, 0.0, src.map); lights.turnR.push(m); break;
       default: // mặt gương
         m = new THREE.MeshStandardMaterial({ name: src.name.replace('GT_M_', 'SC_'), color: 0xdfe5ea, roughness: 0.03, metalness: 1.0, side: THREE.DoubleSide });
     }
@@ -340,7 +362,8 @@ export function buildSupercarVisual(gltfScene, { THREE }) {
 
   root.userData.paint = paint;
   root.userData.setBrakeHeat = (v) => { heat.value = v; }; // 0 = nguội, ~2 = đỏ rực
-  setPaint(root, SUPERCAR_PAINTS[0].id);
+  root.userData.paints = paints;
+  setPaint(root, paints[0].id);
 
   return { root, wheels, calipers, steering, lights, mirrorGlass, eyeModel: vec(dimsRaw.eye), dims };
 }

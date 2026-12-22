@@ -519,7 +519,7 @@ def build_cabin(car, b, cabin, seat, mid, fn, concept, origins):
 
 
 # ---------------------------------------------------------------- số đo + ghi tệp
-def measure(allp, origins, sc):
+def measure(allp, origins, sc, eye=EYE):
     box = lambda f: (lambda v: (v.min(0), v.max(0)))(np.concatenate([p["v"] for (n, _), p in allp.items() if f(n)]))
     lo, hi = box(lambda n: True)
     body = np.concatenate([p["v"] for (n, _), p in allp.items() if n == "GT_Body"])
@@ -534,14 +534,16 @@ def measure(allp, origins, sc):
     return dict(wheelbase=f(o("FL")[2] - o("RL")[2]), trackFront=f(o("FL")[0] - o("FR")[0]), trackRear=f(o("RL")[0] - o("RR")[0]),
                 wheelRadiusF=f(rad("FL")), wheelRadiusR=f(rad("RL")), length=f(hi[2] - lo[2]), width=f(np.ptp(low[:, 0])),
                 widthMirrors=f(hi[0] - lo[0]), height=f(hi[1]), zMin=f(lo[2]), zMax=f(hi[2]),
-                lightPos=r([head[:, 0].mean(), head[:, 1].mean(), head[:, 2].max()]), eye=r(EYE),
+                lightPos=r([head[:, 0].mean(), head[:, 1].mean(), head[:, 2].max()]), eye=r(eye),
                 screen=face(sc["screen"]), cluster=face(sc["cluster"]), steering=dict(pos=r(sc["sw"]), axis=r(sc["axis"]), tilt=f(sc["tilt"])))
 
 
-def write_glb(path, allp, origins, dims, tex):
+CREDIT = "V12 Goblin (c) ollitei, CC BY 4.0; steering wheel (c) 2024 Darmstadt Graphics Group GmbH, Eric Chadwick, CC BY 4.0; modified"
+
+
+def write_glb(path, allp, origins, dims, tex, credit=CREDIT, generator="prepare_supercar.py"):
     blob = bytearray()
-    J = dict(asset=dict(version="2.0", generator="prepare_supercar.py",
-                        copyright="V12 Goblin (c) ollitei, CC BY 4.0; steering wheel (c) 2024 Darmstadt Graphics Group GmbH, Eric Chadwick, CC BY 4.0; modified"),
+    J = dict(asset=dict(version="2.0", generator=generator, copyright=credit),
              scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], materials=[], accessors=[], bufferViews=[],
              textures=[], images=[], samplers=[dict(wrapS=10497, wrapT=10497)])
 
@@ -573,11 +575,11 @@ def write_glb(path, allp, origins, dims, tex):
     def material(name):
         if name not in ids:
             m = dict(name=name, pbrMetallicRoughness=dict(metallicFactor=0.0, roughnessFactor=0.5))
-            if name in ("GT_M_Paint", "GT_M_Atlas", "GT_M_Rim"):
+            if name in ("GT_M_Paint", "GT_M_Atlas", "GT_M_Rim") and "orm" in T:
                 m["occlusionTexture"] = T["orm"]
             if name in ("GT_M_Atlas", "GT_M_Rim"):
                 m["pbrMetallicRoughness"] = dict(baseColorTexture=T["base"], metallicRoughnessTexture=T["orm"])
-            if name in ("GT_M_Head", "GT_M_Tail", "GT_M_TurnL", "GT_M_TurnR"):
+            if name in ("GT_M_Head", "GT_M_Tail", "GT_M_TurnL", "GT_M_TurnR") and "lights" in T:
                 m["pbrMetallicRoughness"]["baseColorTexture"] = T["lights"]
             if name == "GT_M_Tyre":
                 m["normalTexture"] = T["tyre"]

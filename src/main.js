@@ -771,7 +771,7 @@ async function boot() {
       vfx.setCar(car);
       head.reset?.();
       postfx.setDynamicObject(car.carGroup, e.taaBox);
-      audio.setEngine(e.id === 'vios' ? 'vios' : 'flat6');
+      audio.setEngine(e.spec.engineSound || 'vios');
       Object.assign(ctx, { car, spec: e.spec, mirrors, dash });
       Object.assign(window.__SIM, { car, mirrors, dash });
       syncTransUi();

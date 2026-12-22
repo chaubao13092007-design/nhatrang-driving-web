@@ -40,6 +40,20 @@ Dựng bằng `tools/vehicles/prepare_supercar.py` (chạy lại được, kiể
 
 Dòng ghi công trong game nằm ở bảng chọn xe (`src/features/garage.js`).
 
+## 2c. Coupe `gt_v8.glb`
+
+Dựng bằng `tools/vehicles/prepare_gtv8.py` (kiểm sha256 tệp nguồn; tệp gốc không nằm trong kho mã). Xe hư cấu, không mang tên hay logo hãng nào.
+
+| Phần | Nguồn, tác giả | Giấy phép |
+|---|---|---|
+| Thân, kính, đèn, mâm, lốp, phanh, khoang lái | [Generic Sport Coupé Car](https://sketchfab.com/3d-models/generic-sport-coupe-car-820a13c4831c41959ce75e6c2014e882), © MMC Works / Márcio Meireles (Sketchfab) | **CC BY 4.0** (bắt buộc ghi công và nêu đã sửa) |
+| Khe gió ca-pô, hốc gió cản trước, thanh lưới tản nhiệt, đuôi gió, ống xả, biển số, tay nắm cửa, bệ số, lẫy số, dải sáng, gương trong | Dựng bằng mã trong script | Tự làm trong dự án |
+| Tiếng máy V8 | `src/audio_v8.js` (tổng hợp) | Tự làm trong dự án |
+
+Đã sửa so với bản gốc: hạ thấp và thu hẹp (2,00 × 4,58 × 1,23 m), bỏ khoang máy, thay toàn bộ vật liệu (sơn, carbon, da), nóc và gương đen, tách đèn để bật tắt.
+
+Thông số lái lấy theo số liệu Toyota công bố cho mẫu GR GT (12/2025); mô hình không phải GR GT.
+
 ## 3. Texture / ảnh
 
 | Tài sản | Nguồn / bằng chứng | Giấy phép |
