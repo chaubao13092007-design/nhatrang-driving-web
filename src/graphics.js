@@ -12,19 +12,22 @@ import { gpuAverage } from './gpu_timer.js';
 export const GFX_PRESETS = {
   Thap: {
     label: 'Thấp', drawRadius: 550, propRadius: 260, parkTrees: false,
-    mirrorFar: 130, mirrorBudget: 1, mirrorScale: 0.65, mirrorSamples: 0, shadowSize: 1024, shadowRadius: 1.5, pixelRatioMax: 1, renderScale: 1, realGlass: false,
+    mirrorFar: 130, mirrorBudget: 1, mirrorScale: 0.65, mirrorSamples: 0, shadow: { cascades: [{ half: 58, ahead: 26 }], tile: 1536, samples: 8, temporal: false, softTexels: 1.4 }, pixelRatioMax: 1, renderScale: 1, realGlass: false,
   },
   Vua: {
     label: 'Vừa', drawRadius: 750, propRadius: 380, parkTrees: true,
-    mirrorFar: 190, mirrorBudget: 2, mirrorScale: 0.85, mirrorSamples: 0, shadowSize: 1536, shadowRadius: 1.5, pixelRatioMax: 1.5, renderScale: 0.83, realGlass: false,
+    mirrorFar: 190, mirrorBudget: 2, mirrorScale: 0.85, mirrorSamples: 0, 
+    shadow: { cascades: [{ half: 15, ahead: 6 }, { half: 85, ahead: 48 }], tile: 1536, samples: 8 }, pixelRatioMax: 1.5, renderScale: 0.83, realGlass: false,
   },
   Cao: {
     label: 'Cao', drawRadius: 1300, propRadius: 650, parkTrees: true,
-    mirrorFar: 320, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 2, shadowSize: 2048, shadowRadius: 2.2, pixelRatioMax: 2, renderScale: 0.82, realGlass: false,
+    mirrorFar: 320, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 2, 
+    shadow: { cascades: [{ half: 14, ahead: 5 }, { half: 62, ahead: 40 }, { half: 230, ahead: 170 }], tile: 1536, samples: 10, pcss: true }, pixelRatioMax: 2, renderScale: 0.82, realGlass: false,
   },
   SieuThuc: { // cho card rời (RTX 3060/4060 trở lên)
     label: 'Siêu thực', drawRadius: 1600, propRadius: 800, parkTrees: true,
-    mirrorFar: 420, mirrorBudget: 3, mirrorScale: 1.25, mirrorSamples: 4, shadowSize: 3072, shadowRadius: 2.4, pixelRatioMax: 2, renderScale: 1, realGlass: true,
+    mirrorFar: 420, mirrorBudget: 3, mirrorScale: 1.25, mirrorSamples: 4, 
+    shadow: { cascades: [{ half: 14, ahead: 5 }, { half: 62, ahead: 40 }, { half: 280, ahead: 210 }], tile: 2560, samples: 16, pcss: true }, pixelRatioMax: 2, renderScale: 1, realGlass: true,
   },
 };
 const ORDER = ['Thap', 'Vua', 'Cao', 'SieuThuc'];

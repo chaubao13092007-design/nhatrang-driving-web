@@ -21,6 +21,7 @@ import { buildNhaTrangHeroFacades } from './facades_nt.js';
 import { buildNhaTrangTraffic } from './traffic_nt.js';
 import { SkyLayers } from './sky_clouds.js';
 import { assetUrl } from './core/asset_versions.js';
+import { CascadedSun } from './csm_shadows.js';
 
 const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 
@@ -34,10 +35,6 @@ const H_PLAZA = 0.15; // mặt quảng trường/vỉa hè của khuôn phố OS
 // [MỚI khuôn thành phố] nt_vista.glb là địa hình thật vùng Nha Trang (khớp DEM Copernicus GLO-30: chồng khít 90 % đường bờ,
 // không xoay, tâm trùng gốc) nhưng trước đây bị thu nhỏ 2,28 lần (STUD × 3,5). Tỉ lệ thật = STUD × 3,5 × 2,28 ≈ 2,234 m/đơn vị.
 const VISTA_SCALE = STUD * 3.5 * 2.28;
-
-// [SỬA chân thật] Nửa cạnh vùng đổ bóng mặt trời (m) và độ lệch tâm vùng bóng về phía trước camera (m)
-const SHADOW_HALF = 68;
-const SHADOW_AHEAD = 26;
 
 // [SỬA chân thật] Bầu trời Preetham (Sky.js) cho ra độ sáng rất lớn (mẫu của three dùng phơi sáng 0,5). Thêm hệ số
 // uSkyGain để hạ độ sáng trời nhìn thấy VÀ trời dùng để nướng phản chiếu, giữ hai thứ khớp nhau.
@@ -135,25 +132,13 @@ export class OpenWorldMap {
     this.fillLight = new THREE.AmbientLight(0xffffff, 0.04);
     this.scene.add(this.fillLight);
 
-    // [SỬA chân thật] Bóng đổ: vùng ±42 m (trước ±95 m) với bản đồ 2048² → ~4 cm/điểm ảnh (trước ~19 cm), bóng xe sắc nét.
-    // Vùng bóng bám theo xe, lệch về phía camera nhìn, và nhảy theo đúng bước điểm ảnh để bóng không lấp lánh khi xe chạy.
+    // Bóng nắng nhiều tầng: xem csm_shadows.js; số tầng + cỡ ô theo chế độ đồ hoạ (graphics.js, trường `shadow`)
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.8);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 300;
-    const d = SHADOW_HALF;
-    this.sun.shadow.camera.left = -d;
-    this.sun.shadow.camera.right = d;
-    this.sun.shadow.camera.top = d;
-    this.sun.shadow.camera.bottom = -d;
-    this.sun.shadow.bias = -0.00006; // ≈1,8 cm theo chiều sâu (trước -0,0004 ≈ 14 cm làm bóng "hở" khỏi gầm xe)
-    this.sun.shadow.normalBias = 0.03; // đẩy điểm tra bóng theo pháp tuyến để không vằn sọc trên mặt cong/nghiêng
+    this.csm = new CascadedSun(this.sun, renderer);
+    this.csm.configure({ cascades: [{ half: 60, ahead: 26 }], tile: 1024 });
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
-    this._shadowCenter = new THREE.Vector3();
-    this._shadowAxX = new THREE.Vector3();
-    this._shadowAxY = new THREE.Vector3();
     this._camFwd = new THREE.Vector3();
 
     this.sunDir = new THREE.Vector3(0.85, 0.25, 0.3);
@@ -161,14 +146,6 @@ export class OpenWorldMap {
     // Hướng chiếu thật của DirectionalLight (ban ngày = mặt trời; ban đêm = trăng trên cao, mặt trời dưới chân trời)
     this.lightDir = new THREE.Vector3(0.85, 0.25, 0.3);
     this.setTimePreset('dawn');
-  }
-
-  // Single source of truth for shadow settings (delegates to setQuality)
-  setShadowQuality(q) {
-    this.setQuality({
-      shadowSize: q === 'low' ? 1024 : 2048,
-      shadowRadius: q === 'ultra' ? 2.2 : 1.5,
-    });
   }
 
   setTimePreset(mode) {
@@ -1020,13 +997,7 @@ export class OpenWorldMap {
     if (this.city && q.drawRadius !== undefined) {
       this.city.setQuality({ drawRadius: q.drawRadius, propRadius: q.propRadius, parkTrees: q.parkTrees });
     }
-    if (q.shadowSize && this.sun.shadow.mapSize.x !== q.shadowSize) {
-      this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
-      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
-    }
-    if (q.shadowRadius !== undefined) {
-      this.sun.shadow.radius = q.shadowRadius;
-    }
+    if (q.shadow) this.csm.configure(q.shadow);
     if (this.skyLayers && this.renderer) {
       this.skyLayers.setPixelRatio(this.renderer.getPixelRatio());
     }
@@ -1049,32 +1020,14 @@ export class OpenWorldMap {
       this.sky.position.set(camera.position.x, 0, camera.position.z);
     }
 
-    // Tự mở rộng vùng bóng đổ khi góc nhìn bay cao (flycam) để toàn bộ tháp, cây, quảng trường vẫn có bóng nắng rõ nét!
+    // Vùng bóng bám theo xe, lệch về hướng nhìn; camera bay cao (flycam) thì nới rộng
     const camH = camera ? Math.max(0, camera.position.y - carPos.y) : 0;
-    const dynHalf = camH > 14 ? Math.min(130, SHADOW_HALF + (camH - 14) * 2.2) : SHADOW_HALF;
-    const sc = this.sun.shadow.camera;
-    if (Math.abs(sc.right - dynHalf) > 2.5) {
-      sc.left = -dynHalf; sc.right = dynHalf; sc.top = dynHalf; sc.bottom = -dynHalf;
-      sc.updateProjectionMatrix();
-    }
-    const c = this._shadowCenter.copy(carPos);
     if (camera) {
       camera.getWorldDirection(this._camFwd);
       this._camFwd.y = 0;
-      if (this._camFwd.lengthSq() > 1e-6) c.addScaledVector(this._camFwd.normalize(), camH > 14 ? 0 : SHADOW_AHEAD);
+      if (this._camFwd.lengthSq() > 1e-6) this._camFwd.normalize();
     }
-    const L = this.lightDir;
-    const ax = this._shadowAxX.set(0, 1, 0).cross(L);
-    if (ax.lengthSq() < 1e-8) ax.set(1, 0, 0);
-    ax.normalize();
-    const ay = this._shadowAxY.copy(L).cross(ax).normalize();
-    const texel = (2 * dynHalf) / this.sun.shadow.mapSize.x;
-    const px = c.dot(ax), py = c.dot(ay), pz = c.dot(L);
-    c.copy(ax).multiplyScalar(Math.round(px / texel) * texel)
-      .addScaledVector(ay, Math.round(py / texel) * texel)
-      .addScaledVector(L, pz);
-    this.sun.target.position.copy(c);
-    this.sun.position.copy(c).addScaledVector(L, 180);
+    this.csm.update(carPos, this._camFwd, this.lightDir, camH > 14 ? 1 + Math.min(1.6, Math.ceil((camH - 14) / 8) * 0.25) : 1);
 
     const inNhaTrang = carPos.x > NT_WEST_LIMIT;
     if (this.city) this.city.update(inNhaTrang && camera ? camera.position : null, carPos);
