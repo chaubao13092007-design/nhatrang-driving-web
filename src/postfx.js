@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { ContactShadowPass } from './contact_shadow_pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -293,8 +292,6 @@ export class PostFX {
     this.taa = new TAAPass(camera);
     this.atmos = new AtmospherePass(this);
     this.chain.add('gtao', ORDER.SCREEN_SPACE, this.gtao, 'GTAO');
-    this.contact = new ContactShadowPass(camera);
-    this.chain.add('bong-tiep-xuc', ORDER.SCREEN_SPACE - 10, this.contact, 'bóng tiếp xúc');
     this.chain.add('khong-khi', ORDER.SCREEN_SPACE + 20, this.atmos, 'không khí');
     this.chain.add('taa', ORDER.TAA, this.taa);
 
@@ -368,7 +365,6 @@ export class PostFX {
     this.taa.reset = true;
     this.atmos.enabled = q !== 'low';
     this.gtao.enabled = q === 'ultra' || q === 'max';
-    this.contact.enabled = this.gtao.enabled;
     if (q === 'ultra' || q === 'max') {
       this._gtaoScale = 0.5;
       this.gtao.blendIntensity = 0.65;

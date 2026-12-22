@@ -1377,7 +1377,9 @@ function makeContactShadow(count) {
       const u = Math.abs((x + 0.5) / 32 - 1), v = Math.abs((y + 0.5) / 32 - 1);
       const d = Math.pow(Math.pow(u, 4) + Math.pow(v, 4), 0.25);
       const i = (y * 64 + x) * 4;
-      img.data[i + 3] = Math.round(175 * (1 - smooth(0.42, 1.0, d)));
+      // gầm tối đều ra tới sát lốp rồi mới tan nhanh ở mép; đậm thêm ở bốn góc, chỗ lốp chạm đường
+      const tyre = Math.exp(-(((u - 0.72) / 0.13) ** 2) - ((v - 0.60) / 0.13) ** 2);
+      img.data[i + 3] = Math.round(Math.min(235, 178 * (1 - smooth(0.70, 1.0, d)) + 75 * tyre));
     }
   }
   c.putImageData(img, 0, 0);
