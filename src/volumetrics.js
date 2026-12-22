@@ -13,6 +13,7 @@ export class Volumetrics {
   constructor() {
     this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.u = {
+      uSteps: { value: 12 }, uLights: { value: 3 },
       tDepth: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uFrame: { value: 0 }, uTime: { value: 0 },
       tShadow: { value: null }, uSunM: { value: new THREE.Matrix4() }, uHasShadow: { value: 0 }, ...csmUniforms,
       uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() },
@@ -24,7 +25,6 @@ export class Volumetrics {
       ...lightGridUniforms,
     };
     this.mat = new THREE.ShaderMaterial({
-      defines: { STEPS: 12, LIGHTS: 3 },
       uniforms: this.u,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
       fragmentShader: /* glsl */ `
@@ -34,7 +34,7 @@ export class Volumetrics {
         uniform highp sampler2D tDepth, tShadow;
         uniform mat4 uInvVP, uSunM, uCarInv;
         uniform vec3 uCam, uSunDir, uSun, uAmb, uHaze, uSea;
-        uniform vec4 uHor;
+        uniform vec4 uHor; uniform int uSteps, uLights;
         uniform vec2 uHead;
         uniform float uFrame, uTime, uHasShadow, uGround;
         uniform vec4 uCsm[ 3 ]; uniform vec4 uCsmInfo[ 2 ];
@@ -83,8 +83,8 @@ export class Volumetrics {
           vec3 L = vec3( 0.0 ), sun = uSun * ( hg( cs, 0.76 ) * 0.7 + hg( cs, -0.2 ) * 0.3 );
           bool lamps = uLgInfo[ 0 ].w > 0.5;
           float prev = 0.0;
-          for ( int i = 0; i < STEPS; i ++ ) {
-            float e = ( float( i ) + 1.0 ) / float( STEPS ), t1 = D * e * mix( e, 1.0, 0.3 ), dt = t1 - prev, t = prev + dt * ign; prev = t1;
+          for ( int i = 0; i < uSteps; i ++ ) {
+            float e = ( float( i ) + 1.0 ) / float( uSteps ), t1 = D * e * mix( e, 1.0, 0.3 ), dt = t1 - prev, t = prev + dt * ign; prev = t1;
             vec3 p = uCam + ray * t;
             float s = density( p );
             vec3 S = uAmb;
@@ -94,7 +94,7 @@ export class Volumetrics {
               int c = lgCell( p.xz );
               if ( c >= 0 ) {
                 vec4 id = texelFetch( tLg[ 0 ], ivec2( c, 3 ), 0 ); float fd = lgFade( p.xz );
-                for ( int k = 0; k < LIGHTS; k ++ ) {
+                for ( int k = 0; k < uLights; k ++ ) {
                   if ( id[ k ] < 0.0 ) break;
                   int j = int( id[ k ] );
                   vec4 a = texelFetch( tLg[ 0 ], ivec2( j, 0 ), 0 ), b = texelFetch( tLg[ 0 ], ivec2( j, 1 ), 0 ), dr = texelFetch( tLg[ 0 ], ivec2( j, 2 ), 0 );
@@ -126,7 +126,7 @@ export class Volumetrics {
     this._m = new THREE.Matrix4();
   }
   setSize(w, h) { this.rt.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); }
-  setSteps(n, lights) { const d = this.mat.defines; if (d.STEPS !== n || d.LIGHTS !== lights) { d.STEPS = n; d.LIGHTS = lights; this.mat.needsUpdate = true; } }
+  setSteps(n, lights) { this.u.uSteps.value = n; this.u.uLights.value = lights; }
   // có gì để vẽ không (trời quang giữa trưa thì bỏ hẳn)
   get active() { const h = this.u.uHaze.value; return h.x + h.y + this.u.uSea.value.x > 1e-5; }
   render(renderer, camera, depth, frame, sun) {

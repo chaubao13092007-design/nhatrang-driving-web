@@ -21,11 +21,10 @@ export class SSR {
   constructor() {
     this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.mat = new THREE.ShaderMaterial({
-      defines: { STEPS: 24 },
       uniforms: {
         tColor: { value: null }, tDepth: { value: null },
         uP: { value: new THREE.Matrix4() }, uPi: { value: new THREE.Matrix4() }, uV: { value: new THREE.Matrix4() }, uVi: { value: new THREE.Matrix4() },
-        uTexel: { value: new THREE.Vector2() }, uFrame: { value: 0 }, uTime: { value: 0 }, uRain: { value: 0 },
+        uTexel: { value: new THREE.Vector2() }, uSteps: { value: 24 }, uFrame: { value: 0 }, uTime: { value: 0 }, uRain: { value: 0 },
       },
       vertexShader: VERT,
       fragmentShader: /* glsl */ `
@@ -33,7 +32,7 @@ export class SSR {
         varying vec2 vUv;
         uniform sampler2D tColor; uniform highp sampler2D tDepth;
         uniform mat4 uP, uPi, uV, uVi;
-        uniform vec2 uTexel; uniform float uFrame, uTime, uRain;
+        uniform vec2 uTexel; uniform float uFrame, uTime, uRain; uniform int uSteps; // số bước là uniform: trình biên dịch D3D không bung vòng lặp, vào game nhanh
         vec3 vpos( vec2 uv ) { vec4 q = uPi * vec4( vec3( uv, textureLod( tDepth, uv, 0.0 ).r ) * 2.0 - 1.0, 1.0 ); return q.xyz / q.w; }
         float vz( vec2 uv ) { float d = textureLod( tDepth, uv, 0.0 ).r * 2.0 - 1.0; return uP[ 3 ][ 2 ] / ( - d - uP[ 2 ][ 2 ] ); } // z góc nhìn (âm)
         float h1( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
@@ -66,8 +65,8 @@ export class SSR {
           // cắt đoạn tia theo khung hình để không phí bước ngoài màn hình
           vec2 lim = ( mix( vec2( 0.0 ), vec2( 1.0 ), step( 0.0, du ) ) - u0 ) / ( du + ( step( 0.0, du ) * 2.0 - 1.0 ) * 1e-6 );
           float tm = clamp( min( lim.x, lim.y ), 0.0, 1.0 ), tp = 0.0, hit = -1.0;
-          for ( int i = 0; i < STEPS; i ++ ) {
-            float q = ( float( i ) + 0.35 + 0.65 * ign ) / float( STEPS ), t = tm * q * mix( q, 1.0, 0.35 );
+          for ( int i = 0; i < uSteps; i ++ ) {
+            float q = ( float( i ) + 0.35 + 0.65 * ign ) / float( uSteps ), t = tm * q * mix( q, 1.0, 0.35 );
             float k = mix( k0, k1, t ), z = -1.0 / k, sz = vz( u0 + du * t ), gap = sz - z; // > 0: mặt cảnh nằm trước tia
             float zp = -1.0 / mix( k0, k1, tp );
             if ( gap > 0.0 && gap < 0.35 + abs( z - zp ) * 1.2 - z * 0.012 ) { hit = t; break; }
@@ -89,7 +88,7 @@ export class SSR {
     this.quad = new FullScreenQuad(this.mat);
   }
   setSize(w, h) { this.rt.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); this.mat.uniforms.uTexel.value.set(1 / w, 1 / h); }
-  setSteps(n) { if (this.mat.defines.STEPS !== n) { this.mat.defines.STEPS = n; this.mat.needsUpdate = true; } }
+  setSteps(n) { this.mat.uniforms.uSteps.value = n; }
   render(renderer, camera, color, depth, frame) {
     const u = this.mat.uniforms;
     u.tColor.value = color; u.tDepth.value = depth; u.uFrame.value = frame % 8;

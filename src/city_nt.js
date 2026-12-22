@@ -190,7 +190,7 @@ function makeRoadMaterial(asphaltMat) {
         `#include <metalnessmap_fragment>
         vec3 _rdView = normalize(cameraPosition - vRdWPos);
         float _rdFres = pow(1.0 - max(_rdView.y, 0.0), 2.8);
-        metalnessFactor = mix(metalnessFactor, clamp(0.18 + 0.42 * _rdFres, 0.0, 0.56), _rdPuddle * _rdWetEff * (1.0 - _rdPaint * 0.55));`
+        metalnessFactor = mix(metalnessFactor, clamp(0.18 + 0.42 * _rdFres, 0.0, 0.56), _rdPuddle * _rdWetEff * (1.0 - _rdPaint * 0.55) * (1.0 - 0.8 * uSsrMask[0]));`
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -232,11 +232,12 @@ function makeRoadMaterial(asphaltMat) {
             float _rW = clamp(0.18 + 0.78 * _rdFres, 0.0, 0.92) * (_rdPuddle * 0.85 + _rdDamp * 0.14) * _rdWetEff * (1.0 - _rdPaint) * uHasRefl * mix(0.38, 0.86, uNight);
             _planarAdd = min(_rCol * _rW, vec3(1.05));
           }
-          totalEmissiveRadiance += _planarAdd + min(_dayAdd, vec3(0.15)) + min(_nightAdd, vec3(0.065));
+          // đã có phản chiếu thật (ssr_pass.js) thì bỏ các vệt đèn/bầu trời giả
+          totalEmissiveRadiance += _planarAdd + min(_dayAdd, vec3(0.15)) * (1.0 - 0.6 * uSsrMask[0]) + min(_nightAdd, vec3(0.065)) * (1.0 - uSsrMask[0]);
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad11';
+  m.customProgramCacheKey = () => 'ntRoad12';
   return m;
 }
 
