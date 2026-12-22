@@ -26,13 +26,16 @@ const state = {
   world: null,
 };
 
-/** Dò mặt đất dưới biển i nếu chưa có; đặt lại hình biển theo cao độ dò được. Trả cao độ chân cột dùng được. */
-function resolveGround(ctx, i) {
+/**
+ * Dò mặt đất dưới biển i nếu chưa có; đặt lại hình biển theo cao độ dò được. Trả cao độ chân cột đã dò được, hoặc
+ * null nếu chưa dò được (va chạm ô đường quanh đó chưa nạp). exclude: va chạm của chính cột (khi dò lại).
+ */
+function resolveGround(ctx, i, exclude = undefined) {
   const known = state.groundY[i];
   if (known != null) return known;
   const s = state.signs[i];
-  const y = probeGroundY(ctx.world, ctx.RAPIER, s[0], s[1], SIGN.ground);
-  if (y == null) return SIGN.ground;
+  const y = probeGroundY(ctx.world, ctx.RAPIER, s[0], s[1], SIGN.ground, exclude);
+  if (y == null) return null;
   state.groundY[i] = y;
   state.meshes?.setBaseY(i, y);
   return y;
@@ -43,15 +46,29 @@ function inData(index, x, z) {
   return x > b.x0 - 50 && x < b.x1 + 50 && z > b.z0 - 50 && z < b.z1 + 50;
 }
 
+function makePoleCollider(ctx, i, baseY) {
+  const s = state.signs[i];
+  const h = SIGN.centerHeight + SIGN.diameter * 0.1;
+  const desc = ctx.RAPIER.ColliderDesc.cylinder(h / 2, SIGN.poleRadius + 0.01)
+    .setTranslation(s[0], baseY + h / 2, s[1]).setFriction(0.8);
+  return ctx.world.createCollider(desc);
+}
+
 function streamPoleColliders(ctx, x, z) {
   const { world, RAPIER } = ctx;
   if (!world || !RAPIER?.ColliderDesc) return;
-  const h = SIGN.centerHeight + SIGN.diameter * 0.1;
   for (const [i, col] of state.colliders) {
     const s = state.signs[i];
     if (Math.hypot(s[0] - x, s[1] - z) > PHYS_OUT) {
       world.removeCollider(col, false);
       state.colliders.delete(i);
+    } else if (state.groundY[i] == null) {
+      // cột đang đứng ở cao độ mặc định vì lần dò trước chưa thấy mặt đất: dò lại (bỏ qua chính cột), thấy thì dựng lại
+      const y = resolveGround(ctx, i, col);
+      if (y != null) {
+        world.removeCollider(col, false);
+        state.colliders.set(i, makePoleCollider(ctx, i, y));
+      }
     }
   }
   for (let i = 0; i < state.signs.length; i++) {
@@ -59,10 +76,8 @@ function streamPoleColliders(ctx, x, z) {
     const s = state.signs[i];
     if (Math.abs(s[0] - x) > PHYS_IN || Math.abs(s[1] - z) > PHYS_IN) continue;
     if (Math.hypot(s[0] - x, s[1] - z) > PHYS_IN) continue;
-    const baseY = resolveGround(ctx, i); // dò TRƯỚC khi có va chạm cột (tia không gặp chính cột)
-    const desc = RAPIER.ColliderDesc.cylinder(h / 2, SIGN.poleRadius + 0.01)
-      .setTranslation(s[0], baseY + h / 2, s[1]).setFriction(0.8);
-    state.colliders.set(i, world.createCollider(desc));
+    const baseY = resolveGround(ctx, i) ?? SIGN.ground; // dò TRƯỚC khi có va chạm cột (tia không gặp chính cột)
+    state.colliders.set(i, makePoleCollider(ctx, i, baseY));
   }
 }
 

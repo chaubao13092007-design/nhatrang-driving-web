@@ -116,17 +116,70 @@ Deno.test("chân biển theo mặt đất thật: dốc, mặt cầu; chưa có 
     .setRotation({ x: 0, y: 0, z: -s, w: c }));
   // mặt cầu cao 7,5 m ở z = 100
   world.createCollider(RAPIER.ColliderDesc.cuboid(20, 0.4, 6).setTranslation(0, 7.1, 100));
-  // một xe (vật động) đứng trên dốc: không được tính là mặt đất
+  // một xe (vật động) đứng trên dốc và một xe AI (vật động học) ở chỗ khác: không được tính là mặt đất
   const rb = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(-20, 4, 0));
   world.createCollider(RAPIER.ColliderDesc.cuboid(1, 0.7, 2), rb);
+  const kb = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(10, 2, 0));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(1, 0.7, 2), kb);
   world.step();
   const y20 = probeGroundY(world, RAPIER, 20, 0);
   assert(y20 !== null && Math.abs(y20 - (0.15 + 2.0)) < 0.05, `x=20 dốc lên: ${y20}`);
   const ym20 = probeGroundY(world, RAPIER, -20, 0);
   assert(ym20 !== null && Math.abs(ym20 - (0.15 - 2.0)) < 0.05, `x=-20 dốc xuống, bỏ qua xe: ${ym20}`);
+  const y10 = probeGroundY(world, RAPIER, 10, 0);
+  assert(y10 !== null && Math.abs(y10 - (0.15 + 1.0)) < 0.05, `x=10 dưới xe AI (động học): ${y10}`);
+  // dò lại khi đã có cột: bỏ qua chính cột
+  const pole = world.createCollider(RAPIER.ColliderDesc.cylinder(1.2, 0.05).setTranslation(30, 0.15 + 3 + 1.2, 0));
+  world.step();
+  const yPole = probeGroundY(world, RAPIER, 30, 0);
+  const yNoPole = probeGroundY(world, RAPIER, 30, 0, SIGN.ground, pole as any);
+  assert(yPole !== null && yPole > 5, `không loại trừ thì gặp đỉnh cột: ${yPole}`);
+  assert(yNoPole !== null && Math.abs(yNoPole - 3.15) < 0.05, `loại trừ chính cột: ${yNoPole}`);
   const yb = probeGroundY(world, RAPIER, 0, 100);
   assert(yb !== null && Math.abs(yb - 7.5) < 0.01, `mặt cầu: ${yb}`);
   assertEquals(probeGroundY(world, RAPIER, 0, 400), null);
   assertEquals(probeGroundY(null, RAPIER, 0, 0), null);
   assertEquals(SIGN.ground, 0.15);
+});
+
+Deno.test("tính năng: cột biển đặt tạm ở cao độ mặc định được dò lại và dựng lại khi va chạm mặt đường nạp xong", async () => {
+  await RAPIER.init();
+  const THREE = await import("three");
+  const noop: any = new Proxy(function () {}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : noop), apply: () => noop, set: () => true });
+  const g = globalThis as any;
+  const savedDoc = g.document, savedFetch = g.fetch;
+  g.document = { createElement: () => ({ getContext: () => noop, width: 0, height: 0 }), getElementById: () => null };
+  g.fetch = () => Promise.resolve(new Response(JSON.stringify(data)));
+  try {
+    const F = await import("../../src/core/features.js");
+    F.disposeFeatures();
+    await import("../../src/features/vn_speed_limits.js");
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    const scene = new THREE.Scene();
+    const carGroup: any = new THREE.Group();
+    const [sx, sz] = data.signs[0];
+    carGroup.position.set(sx + 5, 0, sz);
+    carGroup.updateMatrixWorld();
+    const ctx: any = { world, RAPIER, scene, car: { carGroup, speedMS: 0 } };
+    await F.initFeatures(ctx);
+    const poleAt = () => {
+      let y: number | null = null;
+      world.forEachCollider((c: any) => {
+        const t = c.translation();
+        if (Math.abs(t.x - sx) < 0.01 && Math.abs(t.z - sz) < 0.01) y = t.y;
+      });
+      return y;
+    };
+    F.updateFeatures(0.31, ctx);
+    const h = SIGN.centerHeight + SIGN.diameter * 0.1;
+    assert(Math.abs((poleAt() ?? -99) - (SIGN.ground + h / 2)) < 1e-4, "chưa có mặt đất: cột ở cao độ mặc định");
+    // ô đường nạp va chạm: mặt cầu cao 4 m dưới chân biển
+    world.createCollider(RAPIER.ColliderDesc.cuboid(20, 0.5, 20).setTranslation(sx + 3, 3.5, sz + 3));
+    world.step();
+    F.updateFeatures(0.31, ctx);
+    assert(Math.abs((poleAt() ?? -99) - (4 + h / 2)) < 0.01, `dò lại: cột ở ${poleAt()}`);
+    F.disposeFeatures();
+  } finally {
+    g.document = savedDoc; g.fetch = savedFetch;
+  }
 });

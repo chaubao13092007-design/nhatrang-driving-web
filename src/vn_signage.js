@@ -29,16 +29,18 @@ export const SIGN = Object.freeze({
 
 /**
  * Cao độ mặt đất / mặt cầu (y) dưới chân biển, dò bằng tia Rapier thẳng đứng từ trên xuống.
- * Chỉ nhận mặt ngửa lên (pháp tuyến y > 0,7) của vật tĩnh; bỏ qua xe và vật động. Không gặp gì (ô đường chưa nạp
+ * Chỉ nhận mặt ngửa lên (pháp tuyến y > 0,7) của vật CỐ ĐỊNH; bỏ qua xe người chơi (vật động lực), xe AI (vật động
+ * học) và vùng cảm biến. excludeCollider: bỏ qua va chạm của chính cột biển khi dò lại. Không gặp gì (ô đường chưa nạp
  * va chạm) thì trả null để thử lại sau.
  */
-export function probeGroundY(world, RAPIER, x, z, guessY = SIGN.ground) {
+export function probeGroundY(world, RAPIER, x, z, guessY = SIGN.ground, excludeCollider = undefined) {
   if (!world || !RAPIER?.Ray || typeof world.castRayAndGetNormal !== 'function') return null;
   const top = guessY + SIGN.probeUp;
   const maxDist = SIGN.probeUp + SIGN.probeDown;
   const ray = new RAPIER.Ray({ x, y: top, z }, { x: 0, y: -1, z: 0 });
-  const flags = RAPIER.QueryFilterFlags?.EXCLUDE_DYNAMIC;
-  const hit = world.castRayAndGetNormal(ray, maxDist, true, flags);
+  const F = RAPIER.QueryFilterFlags;
+  const flags = F ? (F.EXCLUDE_DYNAMIC | F.EXCLUDE_KINEMATIC | F.EXCLUDE_SENSORS) : undefined;
+  const hit = world.castRayAndGetNormal(ray, maxDist, true, flags, undefined, excludeCollider);
   if (!hit) return null;
   if (!(hit.normal?.y > 0.7)) return null;
   const toi = hit.timeOfImpact ?? hit.toi;
