@@ -650,7 +650,7 @@ function makeLodSet(kit, items, nearGeos, farGeo, { castShadow, layer }) {
     far.setColorAt(i, it.c);
   });
   for (const m of [...near, far]) if (m) { m.computeBoundingSphere(); m.boundingSphere.radius += 1; }
-  for (const m of near) if (m) m.count = 0;
+  for (const m of near) if (m) { m.count = 0; m.visible = false; } // 0 cây mà vẫn hiện thì vẫn tốn một lệnh vẽ
   return { items, near, far, meshes: [...near, far].filter(Boolean), x: Infinity, z: Infinity, allFar: true };
 }
 
@@ -679,10 +679,10 @@ export function updateTreeLOD(set, cx, cz) {
   }
   set.near.forEach((m, v) => {
     if (!m) return;
-    m.count = counts[v];
+    m.count = counts[v]; m.visible = m.count > 0 && !m.userData.off;
     m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
   });
-  set.far.count = nf;
+  set.far.count = nf; set.far.visible = nf > 0 && !set.far.userData.off;
   set.far.instanceMatrix.needsUpdate = set.far.instanceColor.needsUpdate = true;
 }
 

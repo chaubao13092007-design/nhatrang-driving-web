@@ -1455,16 +1455,35 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   };
 
   // Lưới xa của từng ô (dùng NT_Ground thay NT_Building để cầu ở xa >750 m KHÔNG bị sơn thành mái tôn xanh/đỏ!)
+  // Gộp 3 × 3 ô một lưới (~60 lệnh vẽ → ~8); ô nào đang hiện bản gần thì bỏ tam giác của nó ra khỏi danh sách.
+  const farBlocks = new Map();
   for (const t of tiles.values()) {
     const geo = farTileGeometry(t, T, { road: t.road?.geometry, ground: t.ground?.geometry, osm: t.bld?.geometry }, data.heights.ground);
     if (!geo.index.count) { geo.dispose(); continue; }
-    const far = new THREE.Mesh(geo, mats.NT_Ground);
-    far.name = 'NT_Far_' + t.file;
-    far.castShadow = false;
-    far.receiveShadow = false;
-    far.layers.set(LAYER_MAIN_ONLY); // không vẽ trong gương, không đổ bóng
-    farGroup.add(far);
-    t.far = far;
+    const m = /_(\d+)_(\d+)\.glb/.exec(t.file), key = `${Math.floor(m[1] / 3)}_${Math.floor(m[2] / 3)}`;
+    if (!farBlocks.has(key)) farBlocks.set(key, []);
+    farBlocks.get(key).push([t, geo]);
+  }
+  const farDirty = new Set();
+  for (const [key, list] of farBlocks) {
+    const geo = mergeGeometries(list.map((q) => q[1]), false), src = geo.index.array.slice();
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mats.NT_Ground), parts = [];
+    mesh.name = 'NT_Far_' + key;
+    mesh.castShadow = mesh.receiveShadow = false;
+    mesh.layers.set(LAYER_MAIN_ONLY); // không vẽ trong gương, không đổ bóng
+    let at = 0;
+    for (const [t, g] of list) {
+      const part = { at, n: g.index.count, on: true };
+      at += part.n; parts.push(part); g.dispose();
+      t.far = { set visible(v) { if (part.on !== v) { part.on = v; farDirty.add(block); } }, get visible() { return part.on; } };
+    }
+    const block = { rebuild() {
+      let k = 0;
+      for (const p of parts) if (p.on) { geo.index.array.set(src.subarray(p.at, p.at + p.n), k); k += p.n; }
+      geo.index.needsUpdate = true; geo.setDrawRange(0, k); mesh.visible = k > 0;
+    } };
+    farGroup.add(mesh);
   }
 
   // Mặt biển + sông hồ (một lưới, shader nước sẵn có; toạ độ cục bộ x/bắc như PlaneGeometry cũ)
@@ -1570,7 +1589,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     t.root.visible = showNear;
     if (t.far) t.far.visible = !showNear;
     if (t.props) t.props.visible = showNear && t.propsOn;
-    for (const m of t.park) m.visible = cfg.parkTrees;
+    for (const m of t.park) { m.userData.off = !cfg.parkTrees; m.visible = cfg.parkTrees && m.count > 0; }
   };
   // camPos: vị trí camera (xz). Gọi mỗi khung hình: rẻ (93 ô).
   const updateVisibility = (camPos, flush = false) => {
@@ -1602,6 +1621,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
         applyVis(t);
       }
     }
+    if (farDirty.size) { for (const b of farDirty) b.rebuild(); farDirty.clear(); }
   };
 
   // Va chạm theo vị trí xe. budget: số ô trimesh được tạo trong một lần gọi (dàn ra nhiều khung để không giật).

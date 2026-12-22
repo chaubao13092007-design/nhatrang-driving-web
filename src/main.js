@@ -24,6 +24,7 @@ import { GpuTimer } from './gpu_timer.js';
 import { assetUrl } from './core/asset_versions.js';
 import { FeatureHost } from './core/features.js';
 import { Keymap } from './core/keymap.js';
+import './core/render_tweaks.js';
 import { VIOS_SPEC } from './core/vehicle_spec.js';
 import './features/index.js'; // các tính năng tự đăng ký khi nạp
 

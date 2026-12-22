@@ -1104,7 +1104,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   addFixedCyl(pkX, yPlaza + 0.6, pkZ, 0.65, 3.8);
 
   const sprayMat = trackMat(new THREE.MeshBasicMaterial({
-    color: 0xdff2fc, transparent: true, opacity: 0.56, depthWrite: false, side: THREE.DoubleSide,
+    color: 0xdff2fc, transparent: true, opacity: 0.56, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
   }));
   sprayMat.userData.keepBasic = true;
   const sprayGroup = new THREE.Group();
@@ -1120,7 +1120,10 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     arc.rotation.z = 0.42;
     sprayGroup.add(arc);
   }
-  sprayGroup.traverse((o) => { if (o.isMesh) o.layers.set(LAYER_MAIN_ONLY); });
+  { // 9 tia nước là 1 lệnh vẽ
+    const geos = sprayGroup.children.map((o) => { o.updateMatrix(); return o.geometry.applyMatrix4(o.matrix); }), one = new THREE.Mesh(mergeGeometries(geos, false), sprayMat);
+    sprayGroup.clear(); geos.forEach((g) => g.dispose()); one.layers.set(LAYER_MAIN_ONLY); sprayGroup.add(one);
+  }
   group.add(sprayGroup);
 
   // Rặng cây bóng mát tán xoè rộng hoà vào nhau quanh công viên phía Bắc
