@@ -58,7 +58,7 @@ async function buildEntry(ctx, id) {
   if (vis.dims.screen) car.screenFace = { ...vis.dims.screen, zMin: vis.dims.zMin };
   const eye = vis.eyeModel || spec.eyeModel;
   const mirrors = new RealMirrorSystem(ctx.renderer, ctx.scene, car, { eyeModel: eye, glass: {
-    left: vis.mirrorGlass?.L, right: vis.mirrorGlass?.R, center: vis.mirrorGlass?.C } });
+    left: vis.mirrorGlass?.L, right: vis.mirrorGlass?.R, center: vis.mirrorGlass?.C }, clip: spec.mirrorClip });
   const dash = new CarCluster(car, vis.dims.cluster);
   const b = spec.body, H = car.comHeightOffset;
   const taaBox = new ctx.THREE.Box3(new ctx.THREE.Vector3(-b.halfW, 0.04 - H, -b.halfL), new ctx.THREE.Vector3(b.halfW, b.height - H, b.halfL));
@@ -149,7 +149,7 @@ function buildPanel(ctx) {
   panel.append(row);
   const cr = document.createElement('p'); // CC BY 4.0 bắt buộc ghi công ngay trong game
   cr.className = 'credit';
-  cr.innerHTML = 'Thân và khoang lái GT Flat-6 dựng từ <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">CarConcept</a> © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, đã chỉnh sửa.';
+  cr.innerHTML = 'GT Flat-6 dựng từ <a href="https://sketchfab.com/3d-models/fictional-supercar-v12-goblin-0a20e49ad5774d778567cb5c3f345786" target="_blank" rel="noopener">Fictional supercar – V12 Goblin</a> © ollitei; vô lăng từ <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">CarConcept</a> © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick; cả hai theo <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, đã chỉnh sửa.';
   panel.append(cr);
   for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'wheel']) panel.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
   document.body.append(panel);

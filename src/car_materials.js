@@ -55,8 +55,8 @@ const vertexPos = (shader) => {
 };
 
 // ---------------------------------------------------------------- sơn 2 lớp có vảy kim loại
-function makePaint(THREE) {
-  const m = new THREE.MeshPhysicalMaterial({ name: 'SC_Paint', clearcoat: 1.0, clearcoatRoughness: 0.035, side: THREE.DoubleSide });
+function makePaint(THREE, src) {
+  const m = new THREE.MeshPhysicalMaterial({ name: 'SC_Paint', clearcoat: 1.0, clearcoatRoughness: 0.035, aoMap: src?.aoMap || null });
   const U = { uFlop: { value: 0.25 }, uFlake: { value: 0.32 } };
   m.userData.uniforms = U;
   m.onBeforeCompile = (shader) => {
@@ -123,44 +123,26 @@ function makeCarbon(THREE, aoMap) {
 }
 
 // ---------------------------------------------------------------- vật liệu dùng chung theo mã bề mặt
-function makeSurf(THREE, src, { cabin, heat }) {
+function makeSurf(THREE, src, { cabin }) {
   const m = new THREE.MeshStandardMaterial({
-    name: cabin ? 'SC_Cabin' : 'SC_Surf', vertexColors: true, normalMap: src.normalMap, aoMap: src.aoMap,
-    aoMapIntensity: (src.aoMapIntensity ?? 1) * (cabin ? 0.45 : 1), side: THREE.DoubleSide,
+    name: cabin ? 'SC_Cabin' : 'SC_Surf', vertexColors: true, side: THREE.DoubleSide,
   });
-  const U = { uSurf: { value: SURF.map((s) => new THREE.Vector2(s[0], s[1])) }, uBrakeHeat: heat };
+  const U = { uSurf: { value: SURF.map((s) => new THREE.Vector2(s[0], s[1])) } };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U);
     vertexPos(shader);
     let fs = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform vec2 uSurf[${SURF.length}];
-uniform float uBrakeHeat;`)
+uniform vec2 uSurf[${SURF.length}];`)
       // alpha của màu đỉnh là mã bề mặt, không phải độ trong
       .replace('#include <color_fragment>', `
   diffuseColor.rgb *= ${cabin ? 'max( vColor.rgb, vec3( 0.035, 0.036, 0.039 ) )' : 'vColor.rgb'}; // nhựa/da đen thật vẫn hắt lại ~3–4 % ánh sáng
   int scClass = int(vColor.a * 15.0 + 0.5);
-  float scGrain = 1.0 - smoothstep(0.5, 1.6, length(fwidth(vScPos * 420.0)));
-  float scNoise = (scHash(floor(vScPos * 420.0)) - 0.5) * scGrain;
-  if (scClass == 6 || scClass == 12) diffuseColor.rgb = vec3(0.022, 0.022, 0.024); // cao su trung tính, không ngả nâu
-  if (scClass == 3) diffuseColor.rgb *= 0.5; // titan xỉn, không trắng loá
-  if (scClass == 10) diffuseColor.rgb *= 1.0 + scNoise * 0.9;
-  float scHole = 0.0;
-  if (scClass == 7) {
-    // đĩa phanh khoan lỗ + vết mài tròn (trục bánh = X)
-    float r = length(vScPos.yz);
-    float a = atan(vScPos.z, vScPos.y) * 3.8197 + step(0.165, r) * 0.5; // 24 lỗ mỗi vòng
-    float ring = min(abs(r - 0.150), abs(r - 0.180));
-    float d = length(vec2(ring, (fract(a) - 0.5) * r / 3.8197));
-    scHole = (1.0 - smoothstep(0.006, 0.0085, d)) * step(0.12, r);
-    diffuseColor.rgb *= (0.9 + 0.1 * sin(r * 2400.0) * scGrain) * (1.0 - 0.9 * scHole);
-  }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = saturate(uSurf[scClass].x + (scClass == 9 ? scNoise * 0.35 : 0.0) + scHole * 0.5);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = uSurf[scClass].y * (1.0 - scHole);')
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps
-        .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (scClass == 12 ? 1.0 : 0.0);'))
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  if (scClass == 7) totalEmissiveRadiance += vec3(1.0, 0.22, 0.03) * uBrakeHeat * (1.0 - scHole);`);
+  float scGrain = 1.0 - smoothstep(0.5, 1.6, length(fwidth(vScPos * 700.0)));
+  float scNoise = (scHash(floor(vScPos * 700.0)) - 0.5) * scGrain;
+  if (scClass == 10) diffuseColor.rgb *= 1.0 + scNoise * 0.3;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = saturate(uSurf[scClass].x + (scClass == 9 ? scNoise * 0.16 : 0.0));')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = uSurf[scClass].y;');
     if (cabin) {
       // như xe Vios: mui và cửa che bớt ánh sáng trời trong khoang lái, nắng thẳng qua kính vẫn đủ
       fs = fs.replace('#include <aomap_fragment>',
@@ -172,18 +154,48 @@ uniform float uBrakeHeat;`)
   return m;
 }
 
+// ---------------------------------------------------------------- phần thân không sơn, mâm, phanh: dùng ảnh atlas của mô hình
+function makeAtlas(THREE, src, heat, rim = false) {
+  const m = new THREE.MeshStandardMaterial({
+    name: rim ? 'SC_Rim' : 'SC_Atlas', map: src.map, aoMap: src.aoMap, roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap, roughness: 1, metalness: 1, envMapIntensity: 1.1,
+  });
+  if (m.map) m.map.anisotropy = 8;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uBrakeHeat = heat;
+    if (rim) {
+      vertexPos(sh);
+      sh.fragmentShader = sh.fragmentShader
+        // mâm phay đồng xước: chỉ phần đen của mâm, chừa moay-ơ, đĩa phanh và bu-lông
+        .replace('#include <map_fragment>', `#include <map_fragment>
+  float scR = length(vScPos.yz);
+  float scRim = smoothstep(0.05, 0.056, scR) * step(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.02) * smoothstep(0.064, 0.070, length((fract(vMapUv) - vec2(0.8875, 0.6525)) * vec2(2.0, 1.0)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.172, 0.088), scRim);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.30, scRim);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 1.0, scRim);');
+    }
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBrakeHeat;')
+      // ô đĩa phanh trong ảnh: đỏ rực khi nóng
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  float scDisc = length((fract(vMapUv) - vec2(0.8875, 0.6525)) * vec2(2.0, 1.0));
+  totalEmissiveRadiance += vec3(1.0, 0.22, 0.03) * uBrakeHeat * smoothstep(0.066, 0.058, scDisc) * smoothstep(0.02, 0.045, scDisc);`);
+  };
+  m.customProgramCacheKey = () => (rim ? 'sc-rim' : 'sc-atlas');
+  return m;
+}
+
 // ---------------------------------------------------------------- biển số (cùng kiểu biển xe Vios, số hư cấu)
 function makePlate(THREE) {
   const m = new THREE.MeshStandardMaterial({ name: 'SC_Plate', color: 0xf2f3f1, roughness: 0.38, side: THREE.DoubleSide });
   if (typeof document === 'undefined') return m;
   const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 146;
+  cv.width = 512; cv.height = 256; // biển sau 2 hàng, tỉ lệ 2:1 đúng khung biển của mô hình
   const c = cv.getContext('2d');
-  c.fillStyle = '#f3f4f2'; c.fillRect(0, 0, 512, 146);
-  c.strokeStyle = '#111'; c.lineWidth = 6; c.strokeRect(8, 8, 496, 130);
+  c.fillStyle = '#f3f4f2'; c.fillRect(0, 0, 512, 256);
+  c.strokeStyle = '#111'; c.lineWidth = 7; c.strokeRect(9, 9, 494, 238);
   c.fillStyle = '#111'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = 'bold 96px "Arial Narrow", "Roboto Condensed", Arial, sans-serif';
-  c.fillText('79A-000.00', 256, 80, 470);
+  c.font = 'bold 112px "Arial Narrow", "Roboto Condensed", Arial, sans-serif';
+  c.fillText('79A', 256, 74, 300);
+  c.fillText('000.00', 256, 184, 440);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.flipY = false;
@@ -193,9 +205,11 @@ function makePlate(THREE) {
   return m;
 }
 
-function lamp(THREE, name, color, emissive, intensity) {
+function lamp(THREE, name, color, emissive, intensity, map = null, gain = 5) {
+  // có ảnh LED thì từng hạt sáng riêng: ảnh vừa là màu lúc tắt vừa là mặt nạ lúc sáng
+  // (nhân gain vì các hạt chỉ chiếm một phần mặt đèn; đỏ quá mạnh thì phép nén sáng ngả sang cam)
   return new THREE.MeshStandardMaterial({
-    name, color, emissive, emissiveIntensity: intensity, roughness: 0.12, metalness: 0.2, side: THREE.DoubleSide,
+    name, color, emissive: new THREE.Color(emissive).multiplyScalar(map ? gain : 1), emissiveIntensity: intensity, map, emissiveMap: map, roughness: 0.12, metalness: 0.2, side: THREE.DoubleSide,
   });
 }
 
@@ -252,33 +266,34 @@ export function buildSupercarVisual(gltfScene, { THREE }) {
   const heat = { value: 0 };
   const cache = new Map();
   const lights = { head: [], brake: [], rev: [], turnL: [], turnR: [] };
-  const paint = makePaint(THREE);
+  let paint = null;
   const material = (src, cabin) => {
     const key = src.name + (cabin ? '|cabin' : '');
     let m = cache.get(key);
     if (m) return m;
     switch (src.name) {
-      case 'GT_M_Paint': m = paint; break;
+      case 'GT_M_Paint': m = paint = makePaint(THREE, src); break;
+      case 'GT_M_Atlas': m = makeAtlas(THREE, src, heat); break;
+      case 'GT_M_Rim': m = makeAtlas(THREE, src, heat, true); break;
+      case 'GT_M_Tyre': m = new THREE.MeshStandardMaterial({ name: 'SC_Tyre', color: 0x18181a, roughness: 0.86, metalness: 0, normalMap: src.normalMap }); break;
+      case 'GT_M_LampGlass':
+        m = new THREE.MeshPhysicalMaterial({ name: 'SC_LampGlass', color: 0x0a0c0e, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.08, depthWrite: false, envMapIntensity: 1.8 });
+        break;
+      case 'GT_M_Ambient': m = new THREE.MeshStandardMaterial({ name: 'SC_Ambient', color: 0x1a0204, emissive: 0xff2a1c, emissiveIntensity: 0.9, roughness: 0.4 }); break;
       case 'GT_M_Carbon': m = makeCarbon(THREE, src.aoMap); break;
-      case 'GT_M_Surf': m = makeSurf(THREE, src, { cabin, heat }); break;
+      case 'GT_M_Surf': m = makeSurf(THREE, src, { cabin }); break;
       case 'GT_M_Plate': m = makePlate(THREE); break;
       case 'GT_M_Glass':
         m = new THREE.MeshPhysicalMaterial({
-          name: 'SC_Glass', color: 0x1c2a30, roughness: 0.03, metalness: 0.1, transparent: true, opacity: 0.2,
+          name: 'SC_Glass', color: 0x101a1e, roughness: 0.03, metalness: 0.1, transparent: true, opacity: 0.2,
           depthWrite: false, envMapIntensity: 2.2, side: THREE.DoubleSide, forceSinglePass: true,
         });
         break;
-      case 'GT_M_Head': m = lamp(THREE, 'SC_Head', 0xb8c4d0, 0xdfeaff, 0.8); lights.head.push(m); break;
-      case 'GT_M_Tail': m = lamp(THREE, 'SC_Tail', 0x4a0004, 0xff0d0d, 0.9); lights.brake.push(m); break;
-      case 'GT_M_Rev': m = lamp(THREE, 'SC_Reverse', 0x8c9298, 0xffffff, 0.0); lights.rev.push(m); break;
-      case 'GT_M_TurnL': m = lamp(THREE, 'SC_TurnL', 0x3a1c02, 0xff8a00, 0.0); lights.turnL.push(m); break;
-      case 'GT_M_TurnR': m = lamp(THREE, 'SC_TurnR', 0x3a1c02, 0xff8a00, 0.0); lights.turnR.push(m); break;
-      case 'GT_M_Cluster':
-        m = new THREE.MeshStandardMaterial({
-          name: 'SC_Cluster', color: 0x07080a, emissive: 0x8fd8ff, emissiveMap: src.emissiveMap, emissiveIntensity: 1.1,
-          roughness: 0.25, side: THREE.DoubleSide,
-        });
-        break;
+      case 'GT_M_Head': m = lamp(THREE, 'SC_Head', 0xffffff, 0xe6f0ff, 0.8, src.map); lights.head.push(m); break;
+      case 'GT_M_Tail': m = lamp(THREE, 'SC_Tail', 0xffffff, 0xff0803, 0.9, src.map, 1.5); lights.brake.push(m); break;
+      case 'GT_M_Rev': m = lamp(THREE, 'SC_Reverse', 0x24272b, 0xffffff, 0.0); lights.rev.push(m); break;
+      case 'GT_M_TurnL': m = lamp(THREE, 'SC_TurnL', 0xffffff, 0xffb060, 0.0, src.map); lights.turnL.push(m); break;
+      case 'GT_M_TurnR': m = lamp(THREE, 'SC_TurnR', 0xffffff, 0xffb060, 0.0, src.map); lights.turnR.push(m); break;
       default: // mặt gương
         m = new THREE.MeshStandardMaterial({ name: src.name.replace('GT_M_', 'SC_'), color: 0xdfe5ea, roughness: 0.03, metalness: 1.0, side: THREE.DoubleSide });
     }
@@ -300,7 +315,7 @@ export function buildSupercarVisual(gltfScene, { THREE }) {
     return g;
   };
 
-  for (const n of ['GT_Body', 'GT_Glass', 'GT_Interior', 'GT_Interior_Cluster', 'GT_Interior_Trim', 'GT_Lights_Head', 'GT_Lights_TailBrake',
+  for (const n of ['GT_Body', 'GT_Glass', 'GT_Interior', 'GT_Lights_Head', 'GT_Lights_TailBrake',
     'GT_Lights_Reverse', 'GT_Lights_TurnL', 'GT_Lights_TurnR']) add(n);
   const mirrorGlass = { L: add('GT_MirrorGlass_L'), R: add('GT_MirrorGlass_R'), C: add('GT_MirrorGlass_C') };
   const wheels = {}, calipers = {};

@@ -147,6 +147,7 @@ export class RealMirrorSystem {
    * @param car       ViosVehicle (cần car.modelWrap, car.interiorGroup sau attachGLB)
    * @param opts      { eyeModel: Vector3 } vị trí mắt người lái trong toạ độ mô hình
    *                  { glass: {left,right,center}, window } xe khác Vios: đưa thẳng lưới mặt gương / kính cửa
+   *                  { clip: {center: m} } gương kiểu camera: bỏ qua mọi thứ gần hơn m mét sau mặt gương (xe không có kính hậu)
    */
   constructor(renderer, scene, car, opts = {}) {
     this.renderer = renderer;
@@ -197,13 +198,13 @@ export class RealMirrorSystem {
     this._bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
     try {
-      this._build();
+      this._build(opts);
     } catch (err) {
       console.warn('[Gương] Không dựng được gương trên xe:', err);
     }
   }
 
-  _build() {
+  _build(opts) {
     const wrap = this.car.modelWrap;
     if (!wrap) throw new Error('Thiếu car.modelWrap (chưa gọi attachGLB?)');
     wrap.updateWorldMatrix(true, true);
@@ -349,6 +350,7 @@ export class RealMirrorSystem {
       this.mirrors.push({
         name: spec.name,
         widen: spec.widen,
+        clip: opts.clip?.[spec.name] ?? 0,
         baseW: spec.rtWidth,
         aspect: hM / wM,
         rt,
@@ -529,9 +531,10 @@ export class RealMirrorSystem {
     T.vc.subVectors(T.pc, T.Ep);
     const dist = -T.va.dot(T.vn);
     if (dist < 0.01) return;
-    const near = dist; // cắt đúng tại mặt kính: không thấy vỏ gương, cửa xe sau kính
+    const near = dist + m.clip; // cắt đúng tại mặt kính: không thấy vỏ gương, cửa xe sau kính
     const far = Math.max(near + 1, this.far); // [HIỆU NĂNG] tầm nhìn trong gương theo chế độ đồ họa (trước 1500 m)
-    const l = T.vr.dot(T.va), rr = T.vr.dot(T.vb), b = T.vu.dot(T.va), t = T.vu.dot(T.vc);
+    const k = near / dist; // khung nhìn ở mặt cắt gần (đẩy xa hơn mặt kính khi có clip)
+    const l = T.vr.dot(T.va) * k, rr = T.vr.dot(T.vb) * k, b = T.vu.dot(T.va) * k, t = T.vu.dot(T.vc) * k;
 
     // ma trận chiếu để dán ảnh lên kính (gương phẳng khớp đúng 4 góc)
     T.pFlat.makePerspective(l, rr, t, b, near, far);

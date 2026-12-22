@@ -31,13 +31,14 @@ Dựng bằng `tools/vehicles/prepare_supercar.py` (chạy lại được, kiể
 
 | Phần | Nguồn, tác giả | Giấy phép |
 |---|---|---|
-| Thân, kính, đèn pha/hậu/xi-nhan gốc, khoang lái, ghế, vô lăng, gương, ảnh AO, ảnh đồng hồ, pháp tuyến nhỏ | [CarConcept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept), © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick (model và texture) | **CC BY 4.0** (bắt buộc ghi công và nêu đã sửa). Bản gốc Sketchfab mà nó phái sinh được mô tả là CC0, nhưng tệp tải về ở đây là CC BY 4.0 |
-| Mâm, lốp, đĩa và kẹp phanh, cánh gió, khuếch tán, hốc gió, cụm thấu kính, ống xả, màn hình giữa, cửa gió, lẫy số, gương trong, dải đèn | Dựng bằng mã trong script | Tự làm trong dự án |
-| Vật liệu sơn/carbon, biển số `79A-000.00` | `src/car_materials.js` (sinh bằng mã) | Tự làm trong dự án |
+| Thân, kính, đèn, mâm, lốp, phanh, gương ngoài, vỏ khoang lái, lưng ghế và các ảnh của chúng | [Fictional supercar - V12 Goblin](https://sketchfab.com/3d-models/fictional-supercar-v12-goblin-0a20e49ad5774d778567cb5c3f345786), © ollitei (Sketchfab) | **CC BY 4.0** (bắt buộc ghi công và nêu đã sửa) |
+| Vành vô lăng | [CarConcept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept), © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick | **CC BY 4.0** (bắt buộc ghi công và nêu đã sửa) |
+| Mặt ngồi, cụm đồng hồ, màn hình giữa, cửa gió, bệ số, núm và phím, ốp giữa vô lăng, lẫy số, gương trong, dải sáng | Dựng bằng mã trong script | Tự làm trong dự án |
+| Vật liệu sơn/carbon/mâm đồng, biển số `79A 000.00` | `src/car_materials.js` (sinh bằng mã) | Tự làm trong dự án |
 
-Đã sửa so với CarConcept: đổi tỉ lệ (chiều dài cơ sở 2,60 m, bóp ngang 0,968), lái giữa thành lái trái, bỏ ghế giữa, dời gương, bỏ bánh gốc, gỡ mọi logo/chữ (logo Khronos và 3D Commerce là thương hiệu, không được phân phối trên xe).
+Đã sửa so với V12 Goblin: đổi tỉ lệ (2,04 × 4,45 m), phóng bánh trước cho bằng bánh sau, bỏ lớp bóng và bóng đổ giả, bỏ huy hiệu "V12", đổi ảnh specular/gloss sang kim loại/độ nhám, tách đèn để bật tắt được, thay biển số, gầm mép dưới bằng carbon, dựng thêm nội thất. Tệp gốc không nằm trong kho mã; tải ở trang Sketchfab trên.
 
-Dòng ghi công cần đưa vào màn hình thông tin của game: "Siêu xe dựa trên CarConcept © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick, CC BY 4.0, đã chỉnh sửa".
+Dòng ghi công trong game nằm ở bảng chọn xe (`src/features/garage.js`).
 
 ## 3. Texture / ảnh
 
