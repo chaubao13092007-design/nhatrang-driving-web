@@ -162,7 +162,7 @@ export const ASSET_VERSIONS = {
   "assets/models/nt_shop_kit.glb": 'bd0035b7',
   "assets/models/nt_vista.glb": '6953d53b',
   "assets/models/player_char.glb": '8c8af1c7',
-  "assets/models/supercar_gt.glb": 'ee29a673',
+  "assets/models/supercar_gt.glb": 'e7e0104f',
   "assets/models/tram_huong.glb": 'e1903fe5',
   "assets/models/vios_15emt.glb": 'e45540ac',
   "assets/textures/Flag_VN.png": '0a811f7a',

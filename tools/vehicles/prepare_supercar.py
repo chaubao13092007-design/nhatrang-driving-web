@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Dựng assets/models/supercar_gt.glb bằng cách ghép nhiều nguồn (giấy phép: docs/ASSETS_LICENSES.md mục 2b):
-  * thân, kính, đèn, khoang lái, vô lăng, lốp, đĩa + cùm phanh: CarConcept (Khronos glTF-Sample-Assets, CC BY 4.0)
-  * mâm 5 chấu carbon: CarbonFiberWheel (BabylonJS/Assets, CC BY 4.0)
-  * cánh gió, khuếch tán, mép chia gió, hốc gió hông, nan thoát nhiệt, ống xả: dựng bằng mã ở đây
+"""Dựng assets/models/supercar_gt.glb (giấy phép: docs/ASSETS_LICENSES.md mục 2b):
+  * thân, kính, đèn, khoang lái, vô lăng: CarConcept (Khronos glTF-Sample-Assets, CC BY 4.0), đã sửa
+  * dựng bằng mã ở đây: mâm, lốp, đĩa + kẹp phanh, cánh gió, khuếch tán, hốc gió + lưới, cụm thấu kính,
+    ống xả, màn hình giữa, cửa gió, nút bấm, lẫy số, gương trong, cuống gương, dải đèn
 
-  python3 tools/vehicles/prepare_supercar.py [--src CarConcept.glb] [--wheel CarbonFiberWheel.glb] [--gltfpack đường/dẫn]
+  python3 tools/vehicles/prepare_supercar.py [--src CarConcept.glb] [--gltfpack đường/dẫn]
 
 Cần: numpy, pillow, pygltflib, meshoptimizer (pip); gltfpack 1.3 để nén (tools/bin/, PATH, $GLTFPACK
-hoặc --gltfpack). Không có --src/--wheel thì tải từ GitHub vào một thư mục tạm mới; tệp nguồn được kiểm
+hoặc --gltfpack). Không có --src thì tải từ GitHub vào một thư mục tạm mới; tệp nguồn được kiểm
 sha256 và chỉ được đọc như dữ liệu.
 
 Hệ trục đầu ra (giống vios_15emt.glb): mét, +Z đầu xe, +X bên trái, +Y lên, gốc ở giữa hai cầu trên mặt đất.
 Việc làm: co về chiều dài cơ sở 2,60 m; nắn hai bánh trước về thẳng; đổi khoang 4 ghế kim cương (lái giữa)
-thành lái bên trái; gỡ mọi logo/chữ (ảnh logo, chữ nổi trên hông lốp, huy hiệu vô lăng); thêm dải đèn,
-gương trong xe, bệ tỳ tay; gộp lưới theo vật liệu; ghi số đo vào extras của nút GT_Body.
+thành lái bên trái; gỡ mọi logo/chữ (ảnh logo, huy hiệu vô lăng); thêm chi tiết mặt trước, đuôi, khoang lái; gộp lưới theo vật liệu; ghi số đo vào extras của nút GT_Body.
 
 Mã loại bề mặt của vật liệu dùng chung (GT_M_Surf) nằm ở kênh alpha của COLOR_0: a = mã / 15.
 Bảng độ nhám/kim loại tương ứng ở src/car_materials.js (SURF).
@@ -41,9 +40,6 @@ OUT = ROOT / "assets/models/supercar_gt.glb"
 SRC_URL = "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CarConcept/glTF-Binary/CarConcept.glb"
 SRC_SHA256 = "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b"
 TARGET_WHEELBASE = 2.60
-WHEEL_URL = "https://raw.githubusercontent.com/BabylonJS/Assets/45ed004fdd76b7291b6ce89c511554ecd1ca1eb5/meshes/CarbonFiberWheel.glb"
-WHEEL_SHA256 = "3a504b34621a3cf87c4b2b7753a0af827fc42f9625a5a6afa1f94d3353838aac"
-RIM_RADIUS = 0.292               # bán kính mâm trong lốp, đơn vị gốc
 
 # mã bề mặt (khớp SURF trong src/car_materials.js)
 GLOSS_BLACK, MATTE_BLACK, DARK_METAL, POLISHED, ALLOY, RIM_DARK, RUBBER, DISC, CALIPER, LEATHER, ALCANTARA, PLASTIC, TREAD = range(13)
@@ -53,7 +49,7 @@ SIDE_SEAT_DZ = 0.65              # hai ghế bên lùi sau -> dời lên đúng 
 SIDE_SEAT_DX = -0.06
 # gương ngoài đưa ra vè trước (dựng thêm cuống); vị trí chọn bằng cách bắn tia từ mắt người lái
 # để trụ A và gương trong không che. Đơn vị gốc, 1 = trái.
-MIRROR_MOVE = {1: np.array([-0.124, 0.056, 0.795]), -1: np.array([0.120, -0.020, 0.905])}
+MIRROR_MOVE = {1: np.array([-0.124, -0.022, 0.860]), -1: np.array([0.120, -0.030, 0.905])}
 MIRROR_YAW = {1: -0.56, -1: 0.34}            # xoay theo vị trí mới (rad)
 EYE_SRC = np.array([DRIVER_DX, 0.955, 0.36])  # mắt người lái, toạ độ gốc
 
@@ -301,29 +297,283 @@ def ring_tube(center, axis_z, r_out, r_in, depth, seg=24):
     return flat_mesh(out + lip), flat_mesh(inner + cap)
 
 
-def add_rims(car, wheel_path, tyre_centers):
-    """Mâm CarbonFiberWheel (trục gốc +Z, mặt ngoài phía +Z) thay mâm cũ; bỏ ảnh (có huy hiệu glTF)."""
-    src, _ = load_source(wheel_path)
-    rim = crease_normals(simplify(weld(src[0]), 0.24, 0.006))
-    k = RIM_RADIUS / np.hypot(src[0]["v"][:, 0], src[0]["v"][:, 1]).max()
-    r = np.hypot(rim["v"][:, 0], rim["v"][:, 1]) * k
-    col = np.tile([0.22, 0.22, 0.235, RIM_DARK / 15.0], (len(r), 1))
-    col[r > RIM_RADIUS - 0.045] = [0.66, 0.67, 0.69, ALLOY / 15.0]   # vành ngoài phay bóng
-    col[r < 0.062] = [0.20, 0.20, 0.21, POLISHED / 15.0]             # nắp trục
-    for tag, c in tyre_centers.items():
+# ---------------------------------------------------------------- phần dựng thêm (toạ độ cho sẵn theo mét đích)
+TYRE_R, RIM_R = 0.357, 0.278
+TRACK_HALF = 0.855               # tâm lốp cách mặt phẳng giữa (m)
+SX = 0.968                       # bóp ngang thân xe cho bề ngang ~2,0 m
+
+
+def oriented(quads, ref):
+    """flat_mesh với mỗi tứ giác quay ra xa điểm ref."""
+    out = []
+    for q in quads:
+        q = np.asarray(q, float)
+        nn = np.cross(q[2] - q[0], q[3] - q[1])
+        out.append(q if np.dot(nn, q.mean(0) - ref) > 0 else q[::-1])
+    return flat_mesh(out)
+
+
+def hexa(p):
+    """Khối 6 mặt từ 4 điểm đáy + 4 điểm nắp."""
+    p = np.asarray(p, float)
+    f = [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    return oriented([p[list(k)] for k in f], p.mean(0))
+
+
+def box(c, ax, ay, az):
+    c, ax, ay, az = (np.asarray(v, float) for v in (c, ax, ay, az))
+    base = [c - ax - ay, c + ax - ay, c + ax + ay, c - ax + ay]
+    return hexa([b - az for b in base] + [b + az for b in base])
+
+
+def lathe(profile, seg=56):
+    """Mặt tròn xoay quanh trục X từ biên dạng [(u, r)]; pháp tuyến trơn, gãy khi góc > 40 độ."""
+    pr = np.asarray(profile, float)
+    d = np.diff(pr, axis=0)
+    sn = np.stack([-d[:, 1], d[:, 0]], 1)
+    sn /= np.linalg.norm(sn, axis=1, keepdims=True) + 1e-12
+    a = np.linspace(0, 2 * np.pi, seg + 1)
+    v, n, i = [], [], []
+    for j in range(len(d)):
+        ends = []
+        for k, nb in ((j, j - 1), (j + 1, j + 1)):
+            nn = sn[j]
+            if 0 <= nb < len(d) and sn[j] @ sn[nb] > 0.766:
+                nn = sn[j] + sn[nb]
+                nn = nn / np.linalg.norm(nn)
+            ends.append((pr[k], nn))
+        base = len(v)
+        for t in a:
+            for (u, r), (nu, nr) in ends:
+                v.append([u, r * np.sin(t), r * np.cos(t)])
+                n.append([nu, nr * np.sin(t), nr * np.cos(t)])
+        for k in range(seg):
+            q = base + 2 * k
+            for tri in ([q, q + 1, q + 3], [q, q + 3, q + 2]):
+                p0, p1, p2 = (np.array(v[x]) for x in tri)
+                cr = np.cross(p1 - p0, p2 - p0)
+                i.append(tri if cr @ (np.array(n[tri[0]]) + n[tri[1]] + n[tri[2]]) >= 0 else tri[::-1])
+    return part(np.array(v), np.array(n), np.array(i))
+
+
+def add_wheels(car, tyre_c):
+    """Mâm 7 cặp chấu mảnh, lốp thành thấp gai đường trường, đĩa phanh khoan lỗ và kẹp phanh."""
+    k = 1.0 / TARGET_SCALE_HINT
+    for tag, c in tyre_c.items():
         side = 1 if c[0] > 0 else -1
-        R = rot_y(side * np.pi / 2)
-        x_face = abs(c[0]) + 0.122
-        off = np.array([side * (x_face - 0.039 * k), c[1], c[2]])
-        q = dict(rim, v=(rim["v"] * k) @ R.T + off, n=rim["n"] @ R.T)
-        car.add(f"GT_Wheel_{tag}", "GT_M_Surf", q)
-        car.groups[(f"GT_Wheel_{tag}", "GT_M_Surf")][-1]["col"] = col
-        # lòng mâm tối phía sau chấu
-        a = np.linspace(0, 2 * np.pi, 33)
-        x0, x1 = side * (abs(c[0]) - 0.11), side * (x_face - 0.07)
-        pt = lambda x, t: np.array([x, c[1] + 0.287 * np.sin(t), c[2] + 0.287 * np.cos(t)])
-        barrel = [[pt(x0, a[j]), pt(x1, a[j]), pt(x1, a[j + 1]), pt(x0, a[j + 1])] for j in range(32)]
-        car.add(f"GT_Wheel_{tag}", "GT_M_Surf", flat_mesh(barrel), (0.02, 0.02, 0.022), DARK_METAL)
+        W = 0.136 if tag[0] == "F" else 0.150
+
+        def put(node, p, color, surf):
+            v, n, i = p["v"] * [side, 1, 1] * k + c, p["n"] * [side, 1, 1], p["i"]
+            car.add(f"{node}_{tag}", "GT_M_Surf", part(v, n, i[:, ::-1] if side < 0 else i), color, surf)
+
+        wheel = lambda p, col, surf: put("GT_Wheel", p, col, surf)
+        # lốp: hông phình nhẹ, ba rãnh thoát nước chạy vòng
+        half = [(-W + 0.022, RIM_R - 0.004), (-W + 0.004, 0.296), (-W, 0.316), (-W + 0.005, 0.338), (-W + 0.018, 0.351), (-W + 0.036, TYRE_R)]
+        prof = list(half)
+        for g in (-0.052, 0.0, 0.052):
+            prof += [(g - 0.008, TYRE_R), (g - 0.005, TYRE_R - 0.007), (g + 0.005, TYRE_R - 0.007), (g + 0.008, TYRE_R)]
+        prof += [(-u, r) for u, r in half[::-1]]
+        wheel(lathe(prof), (0.012, 0.012, 0.013), RUBBER)
+        # vành ngoài phay bóng + gờ
+        wheel(lathe([(W - 0.052, RIM_R - 0.030), (W - 0.014, RIM_R - 0.022), (W - 0.006, RIM_R - 0.014), (W - 0.004, RIM_R - 0.002),
+                     (W - 0.014, RIM_R + 0.004), (W - 0.026, RIM_R - 0.002)]), (0.72, 0.73, 0.75), ALLOY)
+        # lòng mâm (nhìn từ ngoài vào)
+        wheel(lathe([(W - 0.052, RIM_R - 0.030), (-W + 0.03, RIM_R - 0.022), (-W + 0.022, RIM_R - 0.004)]), (0.03, 0.03, 0.034), DARK_METAL)
+        # moay-ơ lõm, nắp trục, 5 ốc
+        wheel(lathe([(W - 0.075, 0.098), (W - 0.052, 0.082), (W - 0.048, 0.040), (W - 0.048, 0.036)]), (0.10, 0.10, 0.11), RIM_DARK)
+        wheel(lathe([(W - 0.048, 0.036), (W - 0.032, 0.030), (W - 0.028, 0.014), (W - 0.028, 0.001)], 24), (0.80, 0.55, 0.12), POLISHED)
+        for j in range(5):
+            t = 2 * np.pi * j / 5 + 0.3
+            o = np.array([W - 0.043, 0.060 * np.sin(t), 0.060 * np.cos(t)])
+            wheel(box(o, [0.012, 0, 0], [0, 0.009, 0], [0, 0, 0.009]), (0.55, 0.56, 0.58), POLISHED)
+        # 7 cặp chấu: mặt trước phay sáng, sườn sơn than
+        for j in range(7):
+            t0 = 2 * np.pi * j / 7
+            for e in (-1, 1):
+                def pt(u, r, dt, w):
+                    t = t0 + e * dt
+                    radial = np.array([0, np.sin(t), np.cos(t)])
+                    tang = np.array([0, np.cos(t), -np.sin(t)])
+                    return np.array([u, 0, 0]) + radial * r + tang * w
+                stations = [(W - 0.056, 0.078, 0.075, 0.011), (W - 0.036, 0.165, 0.105, 0.0085), (W - 0.014, RIM_R - 0.020, 0.150, 0.0095)]
+                for (u0, r0, a0, w0), (u1, r1, a1, w1) in zip(stations, stations[1:]):
+                    back = [pt(u0 - 0.030, r0, a0, -w0), pt(u0 - 0.030, r0, a0, w0), pt(u1 - 0.030, r1, a1, w1), pt(u1 - 0.030, r1, a1, -w1)]
+                    front = [pt(u0, r0, a0, -w0), pt(u0, r0, a0, w0), pt(u1, r1, a1, w1), pt(u1, r1, a1, -w1)]
+                    wheel(hexa(back + front), (0.55, 0.56, 0.60), ALLOY)
+                    face = [pt(u0 + 0.0012, r0, a0, -w0 * 0.55), pt(u0 + 0.0012, r0, a0, w0 * 0.55),
+                            pt(u1 + 0.0012, r1, a1, w1 * 0.55), pt(u1 + 0.0012, r1, a1, -w1 * 0.55)]
+                    wheel(oriented([face], np.array([u0 - 1, 0, 0])), (0.68, 0.69, 0.72), ALLOY)
+        # đĩa phanh 400 mm (quay cùng bánh) + mũ đĩa
+        u = W - 0.130
+        r = 0.200 if tag[0] == "F" else 0.192
+        wheel(lathe([(u - 0.016, 0.105), (u - 0.016, r), (u + 0.016, r), (u + 0.016, 0.105)], 48), (0.30, 0.29, 0.28), DISC)
+        wheel(lathe([(u + 0.016, 0.110), (u + 0.042, 0.090), (u + 0.046, 0.001)], 32), (0.05, 0.05, 0.055), DARK_METAL)
+        # kẹp phanh (đứng yên): cung ôm mép đĩa, bánh trước đặt phía sau trục, bánh sau phía trước trục
+        mid = np.pi - 0.35 if tag[0] == "F" else 0.35
+        ts = np.linspace(mid - 0.62, mid + 0.62, 9)
+        for a0, a1 in zip(ts, ts[1:]):
+            q = lambda uu, rr, a: np.array([uu, rr * np.sin(a), rr * np.cos(a)])
+            put("GT_Caliper", hexa([q(u - 0.038, 0.128, a0), q(u - 0.038, r + 0.026, a0), q(u - 0.038, r + 0.026, a1), q(u - 0.038, 0.128, a1),
+                                    q(u + 0.044, 0.128, a0), q(u + 0.044, r + 0.026, a0), q(u + 0.044, r + 0.026, a1), q(u + 0.044, 0.128, a1)]),
+                (0.82, 0.47, 0.015), CALIPER)
+
+
+def body_patch(tris, F, x0, x1, ylo, yhi, end=1, lift=0.006, nx=20, ny=4):
+    """Mảng ôm theo vỏ xe ở mũi (end=1) hoặc đuôi (end=-1); x, y theo mét đích."""
+    d = np.array([0, 0, -end], float)
+    rows = []
+    for x in np.linspace(x0, x1, nx + 1):
+        row = []
+        for y in np.linspace(ylo(x), yhi(x), ny + 1):
+            o = F([x / SX, y, 3.5 * end])
+            for nudge in (0, 0.004, -0.004, 0.012, -0.012):
+                h = raycast(tris, o + [0, nudge, 0], d)
+                if h is not None:
+                    break
+            if h is None:
+                raise SystemExit(f"mảng ốp trượt khỏi thân xe tại x={x:.2f} y={y:.2f}")
+            row.append(o + d * (h[0] - lift))
+        rows.append(row)
+    quads = []
+    for k in range(nx):
+        for j in range(ny):
+            q = [rows[k][j], rows[k + 1][j], rows[k + 1][j + 1], rows[k][j + 1]]
+            nn = np.cross(q[1] - q[0], q[2] - q[0])
+            quads.append(q if nn[2] * end > 0 else q[::-1])
+    return flat_mesh(quads)
+
+
+def add_front_rear(car, tris, F):
+    surf = lambda p, col, s: car.add("GT_Body", "GT_M_Surf", p, col, s)
+    black = (0.003, 0.003, 0.004)
+    carbon = lambda p: car.add("GT_Body", "GT_M_Carbon", planar_uv(p))
+
+    def intake(x0, x1, ylo, yhi, step, end=1):
+        surf(body_patch(tris, F, x0, x1, ylo, yhi, end, 0.008), black, MATTE_BLACK)
+        # lưới tổ ong giản lược: thanh ngang + thanh đứng
+        for f in (0.2, 0.5, 0.8):
+            mid = lambda x, f=f: ylo(x) + (yhi(x) - ylo(x)) * f
+            surf(body_patch(tris, F, x0 + 0.01, x1 - 0.01, lambda x: mid(x) - 0.0035, lambda x: mid(x) + 0.0035, end, 0.013, 14, 1),
+                 (0.10, 0.10, 0.11), DARK_METAL)
+        for x in np.arange(x0 + step / 2, x1, step):
+            surf(body_patch(tris, F, x - 0.0035, x + 0.0035, ylo, yhi, end, 0.012, 1, 3), (0.07, 0.07, 0.08), DARK_METAL)
+        # viền carbon trên và dưới
+        for edge in (ylo, yhi):
+            carbon(body_patch(tris, F, x0 - 0.012, x1 + 0.012, lambda x, e=edge: e(np.clip(x, x0, x1)) - 0.011,
+                              lambda x, e=edge: e(np.clip(x, x0, x1)) + 0.011, end, 0.018, 18, 1))
+
+    for side in (-1, 1):   # hốc đèn tối sau cụm thấu kính
+        surf(body_patch(tris, F, *sorted((side * 0.515, side * 0.805)), lambda x: 0.468 + 0.11 * (abs(x) - 0.55),
+                        lambda x: 0.535 + 0.11 * (abs(x) - 0.55), 1, 0.004, 14, 4), black, GLOSS_BLACK)
+    surf(body_patch(tris, F, -0.27, 0.27, lambda x: 0.475, lambda x: 0.615, -1, 0.006, 18, 3), black, MATTE_BLACK)
+    carbon(body_patch(tris, F, -0.29, 0.29, lambda x: 0.615, lambda x: 0.632, -1, 0.012, 18, 1))
+
+    intake(-0.34, 0.34, lambda x: 0.205 + 0.02 * abs(x), lambda x: 0.375 - 0.09 * x * x, 0.075)
+    for side in (-1, 1):
+        lo = lambda x: 0.215 + 0.05 * (abs(x) - 0.47)
+        hi = lambda x: 0.335 + 0.24 * (abs(x) - 0.47)
+        intake(*sorted((side * 0.47, side * 0.80)), lo, hi, 0.065)
+        # cánh chia dòng ở góc mũi
+        for y in (0.245, 0.335):
+            a = body_patch(tris, F, *sorted((side * 0.74, side * 0.86)), lambda x, y=y: y - 0.006, lambda x, y=y: y + 0.006, 1, 0.004, 6, 1)
+            b = dict(a, v=a["v"] + [0, -0.012, 0.075])
+            carbon(b)
+            carbon(dict(a, v=a["v"] + np.where(np.arange(len(a["v"]))[:, None] % 4 < 2, [0, -0.012, 0.075], [0, 0, 0])))
+        # khe thoát nhiệt sau, hai bên biển số
+        for j, y in enumerate((0.60, 0.645, 0.69)):
+            surf(body_patch(tris, F, *sorted((side * 0.34, side * (0.60 + 0.03 * j))), lambda x, y=y: y - 0.012,
+                            lambda x, y=y: y + 0.012, -1, 0.009, 10, 1), black, MATTE_BLACK)
+
+        # cụm thấu kính LED dưới dải đèn ngày
+        for x, y in ((0.57, 0.50), (0.665, 0.515), (0.755, 0.532)):
+            o = F([side * x / SX, y, 3.5])
+            h = raycast(tris, o, np.array([0, 0, -1.0]))
+            if h is None:
+                continue
+            p0, nn = o + [0, 0, -h[0]], h[1]
+            u = np.cross([0, 1, 0], nn)
+            u /= np.linalg.norm(u)
+            w = np.cross(nn, u)
+            ang = np.linspace(0, 2 * np.pi, 17)
+            ring = lambda r, z: [p0 + nn * z + (u * np.cos(a) + w * np.sin(a)) * r / TARGET_SCALE_HINT for a in ang]
+            for r0, r1, z0, z1, col, sf in ((0.036, 0.031, 0.006, 0.018, black, GLOSS_BLACK), (0.031, 0.025, 0.018, 0.012, (0.7, 0.72, 0.75), POLISHED),
+                                            (0.025, 0.020, 0.012, 0.011, black, MATTE_BLACK)):
+                a, b = ring(r0, z0), ring(r1, z1)
+                surf(oriented([[a[k], a[k + 1], b[k + 1], b[k]] for k in range(16)], p0 - nn), col, sf)
+            a, b = ring(0.020, 0.012), ring(0.001, 0.022)
+            car.add("GT_Lights_Head", "GT_M_Head", oriented([[a[k], a[k + 1], b[k + 1], b[k]] for k in range(16)], p0 - nn))
+
+
+def add_cockpit(car, inner_tris, F, steer_rim):
+    """Màn hình giữa, cửa gió, bảng nút, ốp carbon, chỉ khâu và lẫy số."""
+    node = lambda p, col, s: car.add("GT_Interior", "GT_M_Surf", p, col, s)
+    carbon = lambda p: car.add("GT_Interior_Trim", "GT_M_Carbon", planar_uv(p))
+    eye = EYE_SRC
+
+    def place(x, y, off):
+        """Điểm trước mặt táp-lô theo hướng nhìn từ mắt tới (x, y, 1.02 m); trả tâm và ba trục."""
+        t = F([x / SX, y, 1.02])
+        d = (t - eye) / np.linalg.norm(t - eye)
+        h = raycast(inner_tris, eye, d)
+        c = eye + d * (min(h[0], np.linalg.norm(t - eye)) - off)
+        n = eye - c
+        n[0] *= 0.5
+        n /= np.linalg.norm(n)
+        r = np.cross([0, 1, 0], n)
+        r /= np.linalg.norm(r)
+        return c, r, np.cross(n, r), n
+
+    # màn hình giữa: khung bóng + mặt phẳng (dùng chung vật liệu đồng hồ, UV ở góc tối) + vài nét sáng kiểu bản đồ
+    c, r, u, n = place(0.045, 0.665, 0.09)
+    W, H = 0.115, 0.068
+    node(box(c - n * 0.012, r * (W + 0.008), u * (H + 0.008), n * 0.010), (0.01, 0.01, 0.011), GLOSS_BLACK)
+
+    def quad(cx, cy, w, h, lift, uv):
+        o = c + r * cx + u * cy + n * lift
+        v = np.array([o - r * w - u * h, o + r * w - u * h, o + r * w + u * h, o - r * w + u * h])
+        tri = np.array([[0, 1, 2], [0, 2, 3]])
+        if np.cross(v[1] - v[0], v[2] - v[0]) @ n < 0:
+            tri = tri[:, ::-1]
+        car.add("GT_Interior_Cluster", "GT_M_Cluster", part(v, np.tile(n, (4, 1)), tri, np.tile(uv, (4, 1))))
+    quad(0, 0, W, H, 0.001, (0.004, 0.004))
+    lit = (0.458, 0.074)          # điểm trắng trong ảnh đồng hồ
+    quad(0, H - 0.010, W - 0.008, 0.0012, 0.002, lit)                     # thanh trạng thái
+    for cx, cy, w, h in ((-0.045, -0.030, 0.0022, 0.022), (-0.020, -0.008, 0.027, 0.0022), (0.007, 0.012, 0.0022, 0.022),
+                         (0.030, 0.032, 0.025, 0.0022), (-0.045, -0.052, 0.007, 0.004)):
+        quad(cx, cy, w, h, 0.002, lit)                                    # đường chỉ dẫn
+    for k in range(5):
+        quad(0.075, -0.045 + 0.017 * k, 0.022 - 0.003 * (k % 3), 0.0018, 0.002, lit)
+    screen = dict(c=c, n=n, u=u, w=W * 2, h=H * 2)
+
+    # hai cửa gió giữa dưới màn hình + hai cửa gió đầu táp-lô
+    for x, y in ((0.10, 0.555), (-0.04, 0.555), (0.74, 0.66), (-0.55, 0.66)):
+        c2, r2, u2, n2 = place(x, y, 0.05)
+        node(box(c2 - n2 * 0.01, r2 * 0.058, u2 * 0.030, n2 * 0.008), (0.45, 0.46, 0.48), POLISHED)
+        node(box(c2 - n2 * 0.006, r2 * 0.051, u2 * 0.023, n2 * 0.006), (0.004, 0.004, 0.004), MATTE_BLACK)
+        for k in (-1, 0, 1):
+            node(box(c2 + u2 * 0.013 * k + n2 * 0.002, r2 * 0.050, u2 * 0.0025, n2 * 0.004), (0.12, 0.12, 0.13), DARK_METAL)
+    # ốp carbon ngang táp-lô phía hành khách
+    pts = [place(x, 0.615, 0.035) for x in np.linspace(-0.50, -0.09, 6)]
+    for (a, _, ua, na), (b, _, ub, nb) in zip(pts, pts[1:]):
+        carbon(oriented([[a - ua * 0.022, b - ub * 0.022, b + ub * 0.022, a + ua * 0.022]], a - na))
+    # bệ giữa: tấm carbon, nút bấm, núm xoay
+    carbon(prism([(0.20, 0.368), (0.44, 0.366), (0.44, 0.386), (0.20, 0.388)], -0.085, 0.085))
+    for x in (-0.05, -0.017, 0.017, 0.05):
+        node(box([x, 0.41, 0.90], [0.012, 0, 0], [0, 0.006, 0], [0, 0, 0.018]), (0.5, 0.51, 0.53), POLISHED)
+    node(box([0, 0.40, 0.55], [0.022, 0, 0], [0, 0.020, 0], [0, 0, 0.022]), (0.35, 0.36, 0.38), POLISHED)
+    # đường chỉ khâu đỏ tươi dọc mép bệ giữa
+    for x in (-0.103, 0.103):
+        for z in np.arange(-0.25, 0.72, 0.022):
+            y = 0.411 if z < 0.30 else (0.41 + (z - 0.30) * 0.0417 if z < 0.78 else 0.41)
+            y = np.interp(z, [-0.30, 0.30, 0.78, 1.14], [0.361, 0.361, 0.381, 0.411])
+            node(box([x, y, z], [0.0018, 0, 0], [0, 0.0018, 0], [0, 0, 0.007]), (0.55, 0.05, 0.04), LEATHER)
+    # lẫy sang số sau vô lăng (quay cùng vô lăng)
+    mid = (steer_rim.min(0) + steer_rim.max(0)) / 2
+    for sd in (-1, 1):
+        o = mid + [sd * 0.125, 0.03, 0.055]
+        car.add("GT_SteeringWheel", "GT_M_Surf", box(o, [0.028, 0, 0], [0, 0.062, 0.022], [0, -0.0025, 0.007]), (0.55, 0.56, 0.58), POLISHED)
+    return screen
 
 
 def add_aero(car, body_tris, rear_glass):
@@ -397,10 +647,10 @@ def add_aero(car, body_tris, rear_glass):
         black(flat_mesh([q if np.cross(q[1] - q[0], q[2] - q[0])[1] > 0 else q[::-1] for q in quads]))
 
     # ống xả đôi giữa đuôi
-    for x in (-0.115, 0.115):
+    for x in (-0.13, 0.13):
         z = hit([x, 0.575, -4], [0, 0, 1])[2]
-        metal, dark = ring_tube(np.array([x, 0.575, z - 0.035]), -1, 0.072, 0.056, 0.09)
-        car.add("GT_Body", "GT_M_Surf", metal, (0.75, 0.74, 0.72), POLISHED)
+        metal, dark = ring_tube(np.array([x, 0.575, z - 0.075]), -1, 0.092, 0.072, 0.13)
+        car.add("GT_Body", "GT_M_Surf", metal, (0.80, 0.79, 0.77), ALLOY)
         car.add("GT_Body", "GT_M_Surf", dark, (0.004, 0.004, 0.004), MATTE_BLACK)
 
 
@@ -456,7 +706,7 @@ class Car:
         self.groups.setdefault((node, mat), []).append(p)
 
 
-def build(src_path, wheel_path):
+def build(src_path):
     prims, image = load_source(src_path)
     by_node = {}
     for p in prims:
@@ -504,7 +754,7 @@ def build(src_path, wheel_path):
         c = center_of(group)
         R = rot_y(MIRROR_YAW[side])
         for p in group:
-            p["v"] = (p["v"] - c) @ R.T + c + MIRROR_MOVE[side]
+            p["v"] = (p["v"] - c) * 0.85 @ R.T + c + MIRROR_MOVE[side]
             p["n"] = p["n"] @ R.T
 
     car = Car()
@@ -514,35 +764,22 @@ def build(src_path, wheel_path):
 
     # màu tuyến tính của từng vật liệu dùng chung
     interior = {
-        "Interior 1": ((0.022, 0.022, 0.024), PLASTIC),
-        "Interior 2": ((0.028, 0.027, 0.028), ALCANTARA),
-        "Interior 3 Carmine": ((0.16, 0.006, 0.012), LEATHER),
-        "Floormat": ((0.016, 0.016, 0.017), ALCANTARA),
-        "Hardware": ((0.30, 0.30, 0.31), POLISHED),
-        "Dashboard": ((0.018, 0.018, 0.02), PLASTIC),
-        "Panel Sides": ((0.020, 0.019, 0.019), LEATHER),
-        "Mechanical": ((0.045, 0.045, 0.048), DARK_METAL),
-        "mat2": ((0.014, 0.014, 0.015), GLOSS_BLACK),
+        "Interior 1": ((0.0506, 0.0506, 0.0552), PLASTIC),
+        "Interior 2": ((0.0644, 0.0621, 0.0644), ALCANTARA),
+        "Interior 3 Carmine": ((0.24, 0.009, 0.018), LEATHER),
+        "Floormat": ((0.0368, 0.0368, 0.0391), ALCANTARA),
+        "Hardware": ((0.3, 0.3, 0.31), POLISHED),
+        "Dashboard": ((0.0414, 0.0414, 0.046), PLASTIC),
+        "Panel Sides": ((0.046, 0.0437, 0.0437), LEATHER),
+        "Mechanical": ((0.1035, 0.1035, 0.1104), DARK_METAL),
+        "mat2": ((0.0322, 0.0322, 0.0345), GLOSS_BLACK),
     }
 
     for p in prims:
         node, mat, chain = p["node"], p["mat"], p["chain"]
         wheel = next((c for c in chain if c.startswith("Wheel") and len(c) <= 11), None)
         if wheel:
-            tag = ("F" if "Front" in wheel else "R") + wheel[-1]
-            if mat == "Brake":
-                car.add(f"GT_Caliper_{tag}", "GT_M_Surf", simplify(p, 0.4), (0.78, 0.45, 0.02), CALIPER)
-                continue
-            if mat.startswith("Rim"):
-                continue   # thay bằng mâm CarbonFiberWheel (add_rims)
-            color, surf = {"Disc": ((0.28, 0.27, 0.26), DISC), "Tireside": ((0.014, 0.014, 0.015), RUBBER),
-                           "Tiretread": ((0.012, 0.012, 0.013), TREAD)}[mat]
-            if mat == "Tiretread":
-                p = dict(p, uv=p["uv"] * [1, 4] + [0, 1.5])
-            elif mat == "Tireside":
-                p = dict(p, uv=np.zeros_like(p["uv"]))   # bỏ ảnh logo và chữ nổi hông lốp
-            car.add(f"GT_Wheel_{tag}", "GT_M_Surf", p, color, surf)
-            continue
+            continue   # bánh, đĩa và kẹp phanh dựng mới (add_wheels)
 
         if node == "InteriorSteeringEmblem":
             continue
@@ -617,7 +854,14 @@ def build(src_path, wheel_path):
     tyre_c = {}
     for tag, root in (("FL", "WheelFrontL"), ("FR", "WheelFrontR"), ("RL", "WheelRearL"), ("RR", "WheelRearR")):
         tyre_c[tag] = center_of([p for p in prims if root in p["chain"] and p["mat"].startswith("Tire")])
-    add_rims(car, wheel_path, tyre_c)
+    add_wheels(car, tyre_c)
+    k = 1.0 / TARGET_SCALE_HINT
+    ground = np.mean([c[1] for c in tyre_c.values()]) - TYRE_R * k
+    origin = np.array([0, ground, np.mean([c[2] for c in tyre_c.values()])])
+    F = lambda q: np.asarray(q, float) * k + origin
+    inner = np.concatenate([p["v"][p["i"]] for p in prims if p["node"].startswith("Interior") and not p["node"].startswith("InteriorSteering")])
+    add_front_rear(car, body_tris, F)
+    screen = add_cockpit(car, inner, F, steer_rim)
     for side, tag in ((1, "L"), (-1, "R")):
         add_mirror_stalk(car, body_tris, center_of([p for p in prims if p["node"].startswith(f"BodyDoor{tag}Mirror")]), side)
     add_aero(car, body_tris, np.concatenate([p["v"][p["i"]] for p in by_node["BodyRearwindow"]]))
@@ -680,14 +924,14 @@ def build(src_path, wheel_path):
     stem = prism([(z_m + 0.012, mc[1] + 0.02), (z_m + 0.032, mc[1] + 0.02), (z_m + 0.045, roof_y), (z_m + 0.025, roof_y)], -0.009, 0.009)
     car.add("GT_Interior", "GT_M_Surf", stem, (0.012, 0.012, 0.013), GLOSS_BLACK)
 
-    return car, dash_screen, steer_rim, image
+    return car, dash_screen, steer_rim, image, screen
 
 
 TARGET_SCALE_HINT = TARGET_WHEELBASE / 2.799
 
 
 # ---------------------------------------------------------------- chuyển hệ trục, đo, ghi
-def finalize(car, dash_screen, steer_rim):
+def finalize(car, dash_screen, steer_rim, screen):
     allp = {k: merge(v) for k, v in car.groups.items()}
     wheel_c = {t: center_of([p for (n, _), p in allp.items() if n == f"GT_Wheel_{t}"]) for t in ("FL", "FR", "RL", "RR")}
     zf = (wheel_c["FL"][2] + wheel_c["FR"][2]) / 2
@@ -696,16 +940,25 @@ def finalize(car, dash_screen, steer_rim):
     ground = min(p["v"][:, 1].min() for (n, _), p in allp.items() if n.startswith("GT_Wheel"))
     shift = np.array([0, ground, (zf + zr) / 2])
     X = lambda v: (np.asarray(v) - shift) * s
-    for p in allp.values():
+    for (node, _), p in allp.items():
         p["v"] = X(p["v"])
+        if node.startswith(("GT_Wheel", "GT_Caliper")):   # bánh giữ tròn, chỉ đặt lại vệt bánh
+            cx = X(wheel_c[node[-2:]])[0]
+            p["v"][:, 0] += np.sign(cx) * TRACK_HALF - cx
+        else:
+            p["v"][:, 0] *= SX
+            p["n"] = p["n"] * [1 / SX, 1, 1]
 
     origins = {}
     for t in ("FL", "FR", "RL", "RR"):
-        origins[f"GT_Wheel_{t}"] = origins[f"GT_Caliper_{t}"] = X(wheel_c[t])
+        o = X(wheel_c[t])
+        o[0] = np.sign(o[0]) * TRACK_HALF
+        origins[f"GT_Wheel_{t}"] = origins[f"GT_Caliper_{t}"] = o
     # vô lăng: tâm vành + trục (pháp tuyến mặt vành)
     c = X((steer_rim.min(0) + steer_rim.max(0)) / 2)
     w, e = np.linalg.eigh(np.cov((steer_rim - steer_rim.mean(0)).T))
     axis = e[:, 0] * np.sign(e[2, 0])          # hướng về đầu xe
+    c[0] *= SX
     origins["GT_SteeringWheel"] = c
 
     def bbox(filt):
@@ -730,6 +983,9 @@ def finalize(car, dash_screen, steer_rim):
     v = X(dash_screen["v"])
     a, b, d = v @ right, v @ up, v @ n
     pos = right * (a.max() + a.min()) / 2 + up * (b.max() + b.min()) / 2 + n * d.mean()
+    sq = np.array([SX, 1, 1])
+    pos = pos * sq
+    spos = X(screen["c"] + screen["n"] * 0.001) * sq
 
     r = lambda x: [round(float(k), 4) for k in x]
     dims = dict(
@@ -745,7 +1001,8 @@ def finalize(car, dash_screen, steer_rim):
         zMin=round(float(lo[2]), 3),
         zMax=round(float(hi[2]), 3),
         lightPos=r([head[:, 0].mean(), head[:, 1].mean(), head[:, 2].max()]),
-        eye=r(X(EYE_SRC)),
+        eye=r(X(EYE_SRC) * sq),
+        screen=dict(pos=r(spos), normal=r(screen["n"]), up=r(screen["u"]), w=round(screen["w"] * s, 4), h=round(screen["h"] * s, 4)),
         steering=dict(pos=r(origins["GT_SteeringWheel"]), axis=r(axis), tilt=round(float(np.arctan2(-axis[1], axis[2])), 4)),
         cluster=dict(pos=r(pos), normal=r(n), up=r(up), w=round(float(a.max() - a.min()), 4), h=round(float(b.max() - b.min()), 4)),
     )
@@ -774,7 +1031,7 @@ def merge(parts):
 def write_glb(path, allp, origins, dims, image):
     blob = bytearray()
     J = dict(asset=dict(version="2.0", generator="prepare_supercar.py",
-                        copyright="Body/interior (c) 2024 Darmstadt Graphics Group GmbH, Eric Chadwick; wheel rim from BabylonJS Assets; CC BY 4.0; modified"),
+                        copyright="Body/interior (c) 2024 Darmstadt Graphics Group GmbH, Eric Chadwick, CC BY 4.0; modified"),
              scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], materials=[], accessors=[], bufferViews=[],
              textures=[], images=[], samplers=[dict(wrapS=10497, wrapT=10497)])
 
@@ -875,7 +1132,6 @@ def find_gltfpack(arg):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src")
-    ap.add_argument("--wheel")
     ap.add_argument("--gltfpack")
     args = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="supercar_") as tmp:
@@ -889,9 +1145,8 @@ def main():
             return path
 
         src = fetch(args.src, "CarConcept.glb", SRC_URL, SRC_SHA256)
-        wheel = fetch(args.wheel, "CarbonFiberWheel.glb", WHEEL_URL, WHEEL_SHA256)
-        car, screen, rim, image = build(src, wheel)
-        allp, origins, dims = finalize(car, screen, rim)
+        car, dash, rim, image, screen = build(src)
+        allp, origins, dims = finalize(car, dash, rim, screen)
         raw = Path(tmp) / "raw.glb"
         write_glb(raw, allp, origins, dims, image)
         pack = find_gltfpack(args.gltfpack)

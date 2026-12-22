@@ -25,6 +25,20 @@ Kiểm kê ngày 22/12/2026. Chỉ ghi những gì có bằng chứng trong repo
 | `nt_plants.glb` | Có từ commit `44f89ef`; repo không có script dựng | **CHƯA RÕ** — cần chủ dự án bổ sung |
 | `nt_vista.glb` (địa hình xa) | Có từ commit `44f89ef`; không có script dựng (ghi chú `world.js`: khớp DEM GLO-30) | **CHƯA RÕ** — cần chủ dự án bổ sung |
 
+## 2b. Siêu xe `supercar_gt.glb`
+
+Dựng bằng `tools/vehicles/prepare_supercar.py` (chạy lại được, kiểm sha256 tệp nguồn). Xe hư cấu, không dùng logo hay tên hãng.
+
+| Phần | Nguồn, tác giả | Giấy phép |
+|---|---|---|
+| Thân, kính, đèn pha/hậu/xi-nhan gốc, khoang lái, ghế, vô lăng, gương, ảnh AO, ảnh đồng hồ, pháp tuyến nhỏ | [CarConcept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept), © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick (model và texture) | **CC BY 4.0** (bắt buộc ghi công và nêu đã sửa). Bản gốc Sketchfab mà nó phái sinh được mô tả là CC0, nhưng tệp tải về ở đây là CC BY 4.0 |
+| Mâm, lốp, đĩa và kẹp phanh, cánh gió, khuếch tán, hốc gió, cụm thấu kính, ống xả, màn hình giữa, cửa gió, lẫy số, gương trong, dải đèn | Dựng bằng mã trong script | Tự làm trong dự án |
+| Vật liệu sơn/carbon, biển số `79A-000.00` | `src/car_materials.js` (sinh bằng mã) | Tự làm trong dự án |
+
+Đã sửa so với CarConcept: đổi tỉ lệ (chiều dài cơ sở 2,60 m, bóp ngang 0,968), lái giữa thành lái trái, bỏ ghế giữa, dời gương, bỏ bánh gốc, gỡ mọi logo/chữ (logo Khronos và 3D Commerce là thương hiệu, không được phân phối trên xe).
+
+Dòng ghi công cần đưa vào màn hình thông tin của game: "Siêu xe dựa trên CarConcept © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick, CC BY 4.0, đã chỉnh sửa".
+
 ## 3. Texture / ảnh
 
 | Tài sản | Nguồn / bằng chứng | Giấy phép |
