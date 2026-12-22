@@ -1,0 +1,66 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Xem thử xe giao thông</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script>
+</head><body>
+<script type="module">
+// Trang thử: window.shot(cfg) dựng đội xe và vẽ một khung.
+import * as THREE from 'three';
+import { VehicleFleet, makeParkedBikeGeometries, makeVehicleMesh, setParkedInstance } from '../src/vehicles_ai.js';
+const W = innerWidth, H = innerHeight;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const skyMat = (night) => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { n: { value: night } },
+  vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `uniform float n; varying vec3 d; void main(){ float h = normalize(d).y;
+    vec3 c = h > 0.0 ? mix(vec3(0.75,0.82,0.9), vec3(0.18,0.36,0.75), pow(h,0.5)) : mix(vec3(0.3,0.28,0.26), vec3(0.12,0.11,0.1), -h*3.0);
+    float b = smoothstep(0.02,0.0,abs(h-0.1)-0.07) * step(0.4, fract(atan(d.z,d.x)*4.0));
+    c = mix(c, vec3(0.35,0.3,0.27), b*0.8);
+    gl_FragColor = vec4(c * mix(1.0, 0.03, n), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment> }` });
+const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMat(0));
+scene.add(sky);
+const pm = new THREE.PMREMGenerator(renderer);
+const envFor = (night) => { const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMat(night))); return pm.fromScene(s, 0, 0.1, 500).texture; };
+const envs = [envFor(0), envFor(1)];
+const sun = new THREE.DirectionalLight(0xfff0dc, 3.0);
+sun.position.set(8, 14, 6); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22 });
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.06;
+const hemi = new THREE.HemisphereLight(0xbcd4ff, 0x4a4036, 0.35);
+scene.add(sun, hemi);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({ color: 0x55585c, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 1000);
+const types = ['sedan', 'hatch', 'suv', 'van', 'truck', 'bus', 'scooter'];
+const fleet = new VehicleFleet({ parent: scene, layer: 0, max: Object.fromEntries(types.map((t) => [t, 16])) });
+const parked = new THREE.Group(); scene.add(parked);
+makeParkedBikeGeometries().forEach((g, v) => {
+  const m = makeVehicleMesh(g.near, 3);
+  const d = new THREE.Object3D();
+  for (let i = 0; i < 3; i++) {
+    d.position.set((i * 2 + v) * 0.9 - 2.5, 0, 30); d.rotation.set(0, 0.25, -0.14); d.updateMatrix();
+    setParkedInstance(m, i, d.matrix, new THREE.Color([0xc62828, 0xf1f5f9, 0x1d4ed8, 0x20242c, 0x64748b, 0x0f766e][i * 2 + v]), i * 7 + v, true);
+  }
+  m.frustumCulled = false; m.castShadow = true; parked.add(m);
+});
+window.tris = () => ({ fleet: fleet.triangles, parked: makeParkedBikeGeometries().map((g) => [g.near.userData.triangles, g.far.userData.triangles]) });
+window.shot = ({ cars, cam, look, fov = 40, night = false, time = 0.1 }) => {
+  sky.material.uniforms.n.value = night ? 1 : 0;
+  scene.environment = envs[night ? 1 : 0];
+  sun.intensity = night ? 0.06 : 3.0; hemi.intensity = night ? 0.05 : 0.35;
+  camera.position.set(...cam); camera.fov = fov; camera.updateProjectionMatrix(); camera.lookAt(...look);
+  fleet.begin(camera.position);
+  for (const c of cars) fleet.add(c.type, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, spin: 0, steer: 0, brake: 0, color: 0xc8ccd2, seed: 1, ...c });
+  fleet.end({ night, time });
+  renderer.render(scene, camera);
+  return renderer.info.render;
+};
+window.ready = true;
+</script>
+</body></html>
