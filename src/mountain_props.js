@@ -22,7 +22,7 @@ function paint(c, code, L) {
 export function buildMountainProps(M, addHeadlightRetro) {
   const f = M.f, R = f.S, group = new THREE.Group(); group.name = 'Do_doc_deo';
   const km = (R.len / 1000).toFixed(1).replace('.', ',');
-  const L = { NAME: [['ĐÈO KHÁNH LÊ', 60], [`dài ${km} km`, 46], ['dốc tới 9 %', 46]], NAME2: [['ĐỈNH ĐÈO', 60], [`cao ${Math.round(R.y[R.n - 1] + f.meta.y0)} m`, 54], ['về Nha Trang', 44]], TOP: [['ĐÀ LẠT', 74], ['đi thẳng', 50]] };
+  const L = { NAME: [['ĐÈO KHÁNH LÊ', 60], [`dài ${km} km`, 46], ['dốc tới 10 %', 46]], NAME2: [['ĐỈNH ĐÈO', 60], [`cao ${Math.round(R.y[R.n - 1] + f.meta.y0)} m`, 54], ['về Nha Trang', 44]], TOP: [['ĐÀ LẠT', 74], ['đi thẳng', 50]] };
   const cv = document.createElement('canvas'); cv.width = COLS * S; cv.height = ROWS * S; const c = cv.getContext('2d');
   CODES.forEach((k, i) => { c.save(); c.translate((i % COLS) * S + S / 2, Math.floor(i / COLS) * S + S / 2); c.beginPath(); c.rect(-S / 2, -S / 2, S, S); c.clip(); paint(c, k, L); c.restore(); });
   const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;

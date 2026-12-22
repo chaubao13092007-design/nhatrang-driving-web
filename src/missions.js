@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Hệ thống nhiệm vụ & vòng lặp Gameplay AAA cho Nha Trang Driving Web:
 // 1. Taxi / Du lịch Nha Trang (6 tuyến thật bám mạng đường OSM, chấm điểm độ êm G-force, thưởng tiền VNĐ & sao).
 // 2. Sát hạch Bằng B2 số sàn 5MT (4 bài thi tuần tự, chấm điểm thật từ côn/số/xi-nhan/chết máy/va chạm).
-// 3. Time Attack Đèo Khánh Lê QL.27C (6 cổng checkpoint 3D phát sáng dọc 9,6 km đèo theo địa hình thật, lưu kỷ lục).
+// 3. Time Attack Đèo Khánh Lê QL.27C (6 cổng checkpoint 3D phát sáng dọc 16,8 km QL.27C thật, lưu kỷ lục).
 
 const STORAGE_KEY = 'nt_career_v1';
 const OFS_X = -12000;
@@ -226,9 +226,9 @@ export class MissionManager {
   _loadCareer() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return { earnings: 0, trips: 0, bestTimeSec: null, b2Passed: false, ...JSON.parse(raw) };
+      if (raw) return { earnings: 0, trips: 0, bestTimeSec: null, b2Passed: false, ...JSON.parse(raw), ...(JSON.parse(raw).passRoute === 'ql27c' ? null : { bestTimeSec: null, passRoute: 'ql27c' }) }; // kỷ lục trên đường đèo cũ (ngắn hơn) không so được
     } catch (_) { /* ignore storage errors */ }
-    return { earnings: 0, trips: 0, bestTimeSec: null, b2Passed: false };
+    return { earnings: 0, trips: 0, bestTimeSec: null, b2Passed: false, passRoute: 'ql27c' };
   }
 
   _saveCareer() {

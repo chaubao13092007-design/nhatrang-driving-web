@@ -1,7 +1,7 @@
 // TỰ SINH bởi tools/stamp_versions.py — KHÔNG sửa tay.
 export const ASSET_VERSIONS = {
-  "assets/data/mt_khanhle.bin": '5b0e9bd1',
-  "assets/data/mt_khanhle.json": 'fde23ad7',
+  "assets/data/mt_khanhle.bin": '11c283c7',
+  "assets/data/mt_khanhle.json": 'b4c7e85d',
   "assets/data/nt_city.json": '1029b9ad',
   "assets/data/nt_gen_houses.bin": '62385703',
   "assets/data/nt_hero_facades.json": 'e37a96e2',

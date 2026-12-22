@@ -71,4 +71,5 @@ Công cụ chỉ dùng lúc dựng (không phát hành): gltfpack 1.3, KTX-Softw
 Tên khách sạn, cửa hàng, địa điểm thật ở Nha Trang và tên xe "Toyota Vios" **được giữ** theo quyết định chủ dự án
 (22/12/2026). Đây là nhãn hiệu của chủ sở hữu tương ứng; dự án không được họ bảo trợ.
 
+| `tools/biome/data/road_khanhle.json`, `road_honba.json` (và tim đường trong `assets/data/mt_khanhle.*`) | OpenStreetMap: QL.27C, ĐT.657K (tải 22/12/2026 qua Overpass API) | ODbL 1.0, ghi công "© OpenStreetMap contributors" (hiện ở góc màn hình khi ở khu đèo) |
 | `assets/data/mt_khanhle.*` | Copernicus DEM GLO-30 (`tools/biome/build_mountain.py`) | © DLR e.V. 2010–2014 và © Airbus Defence and Space GmbH 2014–2018, cung cấp trong chương trình Copernicus bởi EU và ESA; được dùng và phân phối lại có ghi nguồn |

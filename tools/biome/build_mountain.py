@@ -20,7 +20,7 @@ URL = 'https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N{a:02d
 
 SITES = {
     # tâm khu (kinh, vĩ), nửa cạnh lưới gần, đầu đường (thấp), đích (cao)
-    'khanhle': dict(lon=108.7650, lat=12.2130, half=3600, start=(108.7815, 12.2215), goal=(108.7425, 12.2075), name='Đèo Khánh Lê'),
+    'khanhle': dict(lon=108.7690, lat=12.2225, half=3600, start=(108.7815, 12.2215), goal=(108.7425, 12.2075), name='Đèo Khánh Lê'),
 }
 CELL, FAR_CELL, FAR_HALF = 15.0, 150.0, 24000.0
 
@@ -121,6 +121,9 @@ def smooth_line(P, rmin):
     return resample(P, 4.0)
 
 
+GMAX = 0.10  # dốc lớn nhất cho đường đèo
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('site'); ap.add_argument('--preview'); a = ap.parse_args()
     S = SITES[a.site]; dem = Dem(S['lat'], S['lon'])
@@ -140,17 +143,16 @@ def main():
         pts, m = [], G.shape[0]
         while k >= 0: c = k // len(mv); pts.append((c % m * step - S['half'], c // m * step - S['half'])); k = prev[k]
         P = smooth_line(np.array(pts[::-1], float), 15.0); source = 'tự vạch theo địa hình thật'
-    # trắc dọc: bám mặt đất đã làm mượt, dốc tối đa 9,5 %
-    g = at(P); y = gaussian_filter1d(g, 12, mode='nearest')
-    for _ in range(400):
-        d = np.diff(y); lim = 0.095 * 4.0; ex = d - np.clip(d, -lim, lim)
-        if np.abs(ex).max() < 1e-3: break
-        y[:-1] += ex * 0.5; y[1:] -= ex * 0.5
-    y = gaussian_filter1d(y, 9, mode='nearest')
+    # trắc dọc: nền đường thật cắt qua mũi núi và đắp qua khe, nên làm mượt dài ~100 m rồi khóa dốc.
+    # Trung bình của hai bao Lipschitz (trên/dưới) cho dốc ĐÚNG không quá GMAX trên cả tuyến, không cần lặp.
+    g = at(P); y = gaussian_filter1d(g, 24, mode='nearest'); lim = GMAX * 4.0; k = np.arange(len(y)) * lim
+    up = np.minimum(np.minimum.accumulate(y - k) + k, np.minimum.accumulate((y + k)[::-1])[::-1] - k)
+    dn = np.maximum(np.maximum.accumulate(y + k) - k, np.maximum.accumulate((y - k)[::-1])[::-1] + k)
+    y = gaussian_filter1d((up + dn) / 2, 7, mode='nearest')
     y0 = math.floor(y.min() - 12)
     R = radius(P); grade = np.gradient(y, 4.0)
     ln = (len(P) - 1) * 4.0
-    print(f'{S["name"]}: {source}; dài {ln/1000:.2f} km, cao {y[0]:.0f}→{y[-1]:.0f} m, dốc TB {abs(y[-1]-y[0])/ln*100:.1f} %, lớn nhất {np.abs(grade).max()*100:.1f} %, R nhỏ nhất {R.min():.0f} m, đào/đắp lớn nhất {np.abs(y-g).max():.0f} m; y0 {y0}')
+    print(f'{S["name"]}: {source}; dài {ln/1000:.2f} km, cao {y[0]:.0f}→{y[-1]:.0f} m, dốc TB {abs(y[-1]-y[0])/ln*100:.1f} %, lớn nhất {np.abs(grade).max()*100:.1f} %, R nhỏ nhất {R.min():.0f} m, đào/đắp lớn nhất {np.abs(y-g).max():.0f} m; y0 {y0}; lệch >8 m: {(np.abs(y - g) > 8).mean()*100:.1f} % tuyến')
 
     q16 = lambda A, lo, hi: np.clip(np.round((A - lo) / (hi - lo) * 65535), 0, 65535).astype('<u2')
     delta = lambda A: np.diff(A.astype(np.int32), axis=1, prepend=0).astype('<i4')

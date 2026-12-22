@@ -1012,7 +1012,7 @@ export class OpenWorldMap {
     if (this._osmAttrib && this._attribAt !== (inMountain ? 2 : +inNhaTrang)) {
       this._attribAt = inMountain ? 2 : +inNhaTrang; this._attribHtml ??= this._osmAttrib.innerHTML;
       this._osmAttrib.style.display = inNhaTrang || inMountain ? '' : 'none';
-      if (inMountain) this._osmAttrib.textContent = 'Địa hình: Copernicus DEM © DLR/Airbus, EU, ESA'; else this._osmAttrib.innerHTML = this._attribHtml;
+      if (inMountain) this._osmAttrib.innerHTML = 'Đường: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · Địa hình: Copernicus DEM © DLR/Airbus, EU, ESA'; else this._osmAttrib.innerHTML = this._attribHtml;
     }
   }
 }
