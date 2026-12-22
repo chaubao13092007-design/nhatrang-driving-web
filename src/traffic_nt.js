@@ -112,20 +112,7 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
       fleet.end({ night, time });
     },
 
-    // xe vụt qua gần nhất, cho tiếng gió/động cơ của xe khác (audio.js)
-    getNearestPassby(pos, vel, yawRad = 0) {
-      const pvx = vel?.x || 0, pvz = vel?.z || 0, rx = Math.cos(yawRad), rz = Math.sin(yawRad);
-      let best = null, bd = 28 * 28;
-      for (const v of near) {
-        const dx = v.x - pos.x, dz = v.z - pos.z, d2 = dx * dx + dz * dz;
-        if (d2 >= bd || d2 < 0.5) continue;
-        const rvx = v.hx * v.v - pvx, rvz = v.hz * v.v - pvz, rel = Math.hypot(rvx, rvz);
-        if (rel < 3) continue;
-        bd = d2; const dist = Math.sqrt(d2);
-        best = { dist, speed: v.v, relVel: rel, closingRate: -((dx * rvx + dz * rvz) / dist), pan: Math.max(-0.95, Math.min(0.95, (dx * rx + dz * rz) / Math.max(dist, 2.5))), isBus: v.k === 'bus' || v.k === 'truck', isMoto: v.k === 'scooter' };
-      }
-      return best;
-    },
+    get near() { return near; }, // xe trong 60 m quanh người chơi (dùng cho tiếng xe, src/audio_traffic.js)
   };
   api._want();
   return api;

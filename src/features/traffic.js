@@ -51,8 +51,7 @@ registerFeature({
       const h = T.horns.pop(), d = Math.hypot(h.x - cam.x, h.z - cam.z);
       if (ctx.paused || !a?.started || !a.ctx || d > 70) continue;
       hornCar ||= makeHorn(a.ctx, 415, 520, 0.42); hornMoto ||= makeHorn(a.ctx, 470, 474, 0.20);
-      const k = ctx.camMode === 'Cockpit' ? 0.45 : 1;
-      a._playBuf(h.kind === 'scooter' ? hornMoto : hornCar, (0.30 * k) / (1 + d * 0.12), 0.04, null, h.kind === 'bus' || h.kind === 'truck' ? 0.72 : 1);
+      ctx.sound?.playAt(h.kind === 'scooter' ? hornMoto : hornCar, h.x, h.z, 0.5, { ref: 5, rate: (h.kind === 'bus' || h.kind === 'truck' ? 0.72 : 1) * (0.96 + Math.random() * 0.08) });
     }
   },
 });

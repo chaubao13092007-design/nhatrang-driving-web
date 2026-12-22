@@ -1094,11 +1094,9 @@ async function boot() {
       gfx.update(frameDt, paused);
       if (gfx.name !== 'Thap') dynRes.update(frameDt, paused);
 
-      const passby = map.trafficNT?.getNearestPassby ? map.trafficNT.getNearestPassby(focusPos, carLv, yawRad) : null;
       audio.update(car, !player.active && camMode === 'Cockpit', {
         pos: focusPos,
         yawRad,
-        passby,
         wetness: weather.wetness,
         rain: weather.rainIntensity,
         onFoot: player.active,

@@ -25,7 +25,15 @@ export class VehicleAudio {
     this.cabin = false;
     this.engine = null;
     this.fb = null;
+    this.windowOpen = 0;   // kính bên lái: 0 đóng … 1 hạ hết (src/features/windows.js)
+    this.windowOpen2 = 0;  // kính bên phụ
+    this.volume = 1;
+    this._ready = [];
   }
+
+  // fn(audio) chạy ngay khi đồ thị âm thanh đã dựng (trình duyệt chỉ cho phát tiếng sau thao tác đầu tiên)
+  whenBuilt(fn) { if (this.started) fn(this); else this._ready.push(fn); }
+  setVolume(v) { this.volume = v; if (this.started) this.master.gain.setTargetAtTime(0.5 * v, this.ctx.currentTime, 0.03); }
 
   // Gọi trong sự kiện bấm phím/chuột/tay cầm (trình duyệt chỉ cho phát tiếng sau tương tác)
   init() {
@@ -53,7 +61,7 @@ export class VehicleAudio {
 
     // --- đầu ra: bus ngoài xe, bus trong xe (qua vách/kính), bus tiếng trong khoang -> giới hạn đỉnh -> loa ---
     this.master = ctx.createGain();
-    this.master.gain.value = 0.5;
+    this.master.gain.value = 0.5 * this.volume;
     this.limiter = ctx.createDynamicsCompressor();
     this.limiter.threshold.value = -3;
     this.limiter.knee.value = 2;
@@ -76,6 +84,20 @@ export class VehicleAudio {
     // tiếng phát ra NGAY trong khoang (rơ-le xi-nhan, cần số): không qua lọc, ngoài xe nghe nhỏ
     this.dryBus = ctx.createGain(); this.dryBus.gain.value = 0.25;
     this.dryBus.connect(this.master);
+
+    // tiếng của thế giới quanh xe (tiếng dội từ nhà cửa, xe khác, chim chóc): ngoài xe nghe thẳng, trong xe qua vách kính
+    this.worldBus = ctx.createGain();
+    const wCab = ctx.createGain(); wCab.gain.value = 0.55;
+    this.worldBus.connect(this.extView); this.worldBus.connect(wCab); wCab.connect(this.cabBus);
+    // cửa kính bên lái: hạ kính thì tiếng ngoài lọt thẳng vào tai trái, càng hạ càng trong
+    this.winIn = ctx.createGain();
+    this.winLP = ctx.createBiquadFilter(); this.winLP.type = 'lowpass'; this.winLP.frequency.value = 1800; this.winLP.Q.value = 0.4;
+    this.winG = ctx.createGain(); this.winG.gain.value = 0;
+    const wPan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    if (wPan.pan) wPan.pan.value = -0.38;
+    this.extBus.connect(this.winIn); this.worldBus.connect(this.winIn);
+    this.winIn.connect(this.winLP); this.winLP.connect(this.winG); this.winG.connect(wPan); wPan.connect(this.cabView);
+    this.cabLP = cabLP; this.cabLP2 = cabLP2; this.cabShelf = cabShelf;
 
     // một bộ đệm ồn trắng dùng chung (mỗi nguồn đọc ở vị trí ngẫu nhiên khác nhau nên không trùng nhau)
     const nLen = Math.floor(sr * 2.0);
@@ -112,6 +134,12 @@ export class VehicleAudio {
     noise().connect(this.buffLP); this.buffLP.connect(this.buffG);
     send(this.buffG, 0.5, 0.6);
     this._gust = 1;
+    // gió lùa qua cửa kính đang hạ: ồn dải giữa, đập phành phạch ~17 lần/giây khi chỉ mở một bên (cộng hưởng khoang xe)
+    this.lufBP = filt('bandpass', 420, 0.6);
+    this.lufG = gain(); this.lufAM = gain(1);
+    this.lufOsc = ctx.createOscillator(); this.lufOsc.frequency.value = 17; this.lufDepth = gain(0);
+    this.lufOsc.connect(this.lufDepth); this.lufDepth.connect(this.lufAM.gain); this.lufOsc.start();
+    noise().connect(this.lufBP); this.lufBP.connect(this.lufG); this.lufG.connect(this.lufAM); this.lufAM.connect(wPan);
 
     // --- lốp lăn trên đường: ù trầm (truyền qua thân) + tiếng hoa lốp ---
     this.roadLP = filt('lowpass', 200, 0.7);
@@ -137,6 +165,15 @@ export class VehicleAudio {
     send(this.thumpNG, 0.8, 0.9);
     this._thumpT = 0;
     this._rough = 0;
+    // cát: sột soạt đục, nuốt tiếng hoa lốp; gạch vỉa hè: lộc cộc theo khe gạch 40 cm; vũng nước: ào từng bánh
+    this.sandBP = filt('bandpass', 1500, 0.5); this.sandG = gain();
+    noise().connect(this.sandBP); this.sandBP.connect(this.sandG); send(this.sandG, 0.8, 0.6);
+    this.paveOsc = ctx.createOscillator(); this.paveOsc.type = 'sawtooth'; this.paveOsc.frequency.value = 10;
+    this.paveLP = filt('lowpass', 260, 0.8); this.paveG = gain();
+    this.paveOsc.connect(this.paveLP); this.paveLP.connect(this.paveG); this.paveOsc.start(); send(this.paveG, 0.7, 0.9);
+    this.puddleBP = filt('bandpass', 950, 0.5); this.puddleG = gain();
+    noise().connect(this.puddleBP); this.puddleBP.connect(this.puddleG); send(this.puddleG, 1.0, 0.8);
+    this._sand = 0; this._pave = 0; this._pud = 0;
 
     // --- lốp rít: hai giọng (trục trước, trục sau), âm sắc gần như một nốt (600–1200 Hz) có rung ---
     this.sq = [0, 1].map((k) => {
@@ -201,7 +238,7 @@ export class VehicleAudio {
     this.scrapeGain = gain();
     noise().connect(this.scrapeFilter); this.scrapeFilter.connect(this.scrapeGain); this.scrapeGain.connect(this.fxIn);
 
-    // --- [MỚI AAA] Sóng biển Nha Trang định hướng Stereo (bờ Đông), Doppler xe AI lướt qua, lốp rít nước ướt & mưa ---
+    // --- [MỚI AAA] Sóng biển Nha Trang định hướng Stereo (bờ Đông), lốp rít nước ướt & mưa ---
     this.surfLP = filt('lowpass', 380, 0.7);
     this.surfG = gain();
     this.surfPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
@@ -211,16 +248,6 @@ export class VehicleAudio {
     noise().connect(this.surfLP); this.surfLP.connect(this.surfG);
     if (this.surfPan) { this.surfG.connect(this.surfPan); send(this.surfPan, 0.44, 0.12); }
     else { send(this.surfG, 0.42, 0.10); }
-
-    // Pool 1 kênh Doppler stereo cho xe AI lướt ngang (0 cấp phát mỗi frame)
-    this.passBP = filt('bandpass', 420, 1.2);
-    this.passHum = ctx.createOscillator(); this.passHum.type = 'triangle'; this.passHum.frequency.value = 85;
-    this.passHumG = gain(0.24); this.passHum.connect(this.passHumG); this.passHum.start();
-    this.passGain = gain(0);
-    this.passPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    noise().connect(this.passBP); this.passBP.connect(this.passGain); this.passHumG.connect(this.passGain);
-    if (this.passPan) { this.passGain.connect(this.passPan); send(this.passPan, 0.85, 0.35); }
-    else { send(this.passGain, 0.85, 0.35); }
 
     this.wetBP = filt('bandpass', 2600, 0.85);
     this.wetG = gain();
@@ -251,6 +278,8 @@ export class VehicleAudio {
     this._wasCrank = false;
     this._rundown = null;
     this._lastT = ctx.currentTime;
+    for (const fn of this._ready) fn(this);
+    this._ready.length = 0;
   }
 
   async _loadEngine(send, filt, gain) {
@@ -374,6 +403,17 @@ export class VehicleAudio {
     this._set(this.windBP.frequency, 300 + 22 * v, 0.1);
     this._set(this.buffG.gain, Math.min(3, 1.1 * vw * vw * (2 - this._gust)), 0.1);
 
+    // --- cửa kính ---
+    const w0 = clamp(this.windowOpen, 0, 1), w1 = clamp(this.windowOpen2, 0, 1), wo = Math.max(w0, w1 * 0.7);
+    this._set(this.winG.gain, 0.62 * Math.pow(wo, 0.6), 0.05);
+    this._set(this.winLP.frequency, 1800 * Math.pow(14000 / 1800, wo), 0.05);
+    this._set(this.cabLP.frequency, 1100 * Math.pow(2.6, wo), 0.05);
+    this._set(this.cabShelf.gain, 4 - 3 * wo, 0.1);
+    const vwin = Math.min(v, 45);
+    this._set(this.lufG.gain, cabin ? 1.0 * wo * (vwin / 27.8) ** 2 * this._gust : 0, 0.08);
+    this._set(this.lufDepth.gain, 0.75 * clamp(w0 - w1, 0, 1) * Math.exp(-(((vwin - 19) / 7) ** 2)), 0.1);
+    this._set(this.lufOsc.frequency, 14 + vwin * 0.18, 0.2);
+
     // --- lốp lăn + mặt đường ---
     const wheels = state.wheels || [];
     let grounded = 0, cg = 0;
@@ -394,7 +434,19 @@ export class VehicleAudio {
     const vr = v / 27.8;
     this._set(this.roadG.gain, Math.min(4, 1.75 * Math.pow(vr, 1.5)) * gnd, 0.08);
     this._set(this.roadLP.frequency, 130 + 5 * v, 0.1);
-    this._set(this.treadG.gain, Math.min(1.5, 0.5 * vr * vr) * gnd, 0.08);
+    let pave = 0, pud = 0;
+    for (const w of wheels) if (w.grounded) { if (w.hitPoint && w.hitPoint.y > 0.1 && w.hitPoint.y < 0.3 && state.inCity) pave += 0.25; pud += w.waterDrag || 0; }
+    const ks = Math.min(1, dt * 10);
+    this._sand += ((state.surfaceName === 'sand' ? gnd : 0) - this._sand) * ks;
+    this._pave += ((this._sand > 0.3 ? 0 : pave) - this._pave) * ks;
+    this._pud += (clamp(pud / 900, 0, 1) - this._pud) * Math.min(1, dt * 14);
+    this._set(this.sandG.gain, 1.1 * this._sand * Math.min(1, v / 9), 0.05);
+    this._set(this.sandBP.frequency, 900 + 60 * Math.min(v, 25), 0.1);
+    this._set(this.paveG.gain, 0.30 * this._pave * Math.min(1, v / 5), 0.04);
+    if (this._pave > 0.01) this._set(this.paveOsc.frequency, Math.max(1.5, v / 0.4), 0.05);
+    this._set(this.puddleG.gain, 0.75 * this._pud, 0.03);
+    this._set(this.puddleBP.frequency, 700 + 500 * this._pud, 0.05);
+    this._set(this.treadG.gain, Math.min(1.5, 0.5 * vr * vr) * gnd * (1 - 0.85 * this._sand), 0.08);
     this._set(this.treadBP.frequency, 650 + 9 * v, 0.1);
     this._rough += (clamp(cg / 1.5, 0, 1) - this._rough) * Math.min(1, dt * 12);
     this._set(this.roughG.gain, 2.0 * this._rough * Math.min(1, v / 3), 0.04);
@@ -481,22 +533,6 @@ export class VehicleAudio {
       if (this.surfPan && env.yawRad !== undefined) {
         const eastDotRight = Math.cos(env.yawRad);
         this._set(this.surfPan.pan, clamp(eastDotRight * 0.85, -0.85, 0.85), 0.18);
-      }
-
-      if (this.passGain) {
-        const pb = env.passby;
-        if (pb && pb.dist < 28) {
-          const att = Math.pow(clamp(1 - pb.dist / 28, 0, 1), 2);
-          const spdK = clamp(pb.relVel / 16, 0.25, 1.35);
-          const mult = pb.isBus ? 0.55 : (pb.isMoto ? 0.24 : 0.36);
-          const doppler = clamp(1 + pb.closingRate * 0.018, 0.72, 1.38);
-          this._set(this.passGain.gain, att * spdK * mult, 0.05);
-          this._set(this.passBP.frequency, 380 * doppler, 0.05);
-          this._set(this.passHum.frequency, (pb.isBus ? 62 : (pb.isMoto ? 135 : 85)) * doppler, 0.05);
-          if (this.passPan) this._set(this.passPan.pan, clamp(pb.pan, -0.95, 0.95), 0.05);
-        } else {
-          this._set(this.passGain.gain, 0, 0.12);
-        }
       }
 
       const wet = clamp(env.wetness || 0, 0, 1);
