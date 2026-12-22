@@ -1517,7 +1517,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   group.add(bridgeNightGroup);
   // Hàng cổng đèn vòm công viên biển Trần Phú (đặt ở dải công viên phía Bắc & Nam quảng trường để KHÔNG chắn tầm nhìn Tháp Trầm Hương!)
   const archMats = [matGlowEmerald, matGlowCyan, matGlowViolet, matGlowWarm];
-  const parkArchZs = [-360, -325, -290, -255, -220, -185, -150, -115, 290, 328, 366, 404];
+  const parkArchZs = [-185, -150, -115, 290, 328, 366, 404]; // đã bỏ 5 vòm phía bắc (z −360…−220): đứng giữa làn xe Trần Phú
   for (let i = 0; i < parkArchZs.length; i++) {
     const z = parkArchZs[i];
     const x = -21.5 + (z / 200) * 18;

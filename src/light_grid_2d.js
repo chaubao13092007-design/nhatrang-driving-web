@@ -2,14 +2,14 @@ import * as THREE from 'three';
 
 // LƯỚI ĐÈN 2.5D: hàng trăm đèn nhỏ (đèn đường, đèn tín hiệu, đèn xe, cửa hàng) chiếu sáng THẬT lên mọi vật liệu mà không phải
 // thêm PointLight nào (three.js tính mọi đèn cho mọi điểm ảnh). Mặt bằng 240 × 240 m quanh xe chia 16 × 16 ô, mỗi ô nhớ tối đa
-// 8 đèn mạnh nhất; mỗi điểm ảnh chỉ xét đèn của ô mình. Dữ liệu nằm trong 1 ảnh số thực 256 × 5 nên chỉ tốn 1 ô ảnh/vật liệu.
+// 8 đèn mạnh nhất; mỗi điểm ảnh chỉ xét đèn của ô mình. Dữ liệu nằm trong 1 ảnh số thực 512 × 5 nên chỉ tốn 1 ô ảnh/vật liệu.
 //   hàng 0: xyz vị trí, w tầm sáng (m)      hàng 1: rgb cường độ (cd theo thang đêm của game), w phần toả trong sương (0–1)
 //   hàng 2: xyz hướng chiếu, w cos góc mép nón (−1 = toả tròn)
-//   hàng 3–4: ô c = 16·hàng + cột: 8 số thứ tự đèn (−1 = trống), mạnh trước yếu sau
+//   hàng 3–4 (256 cột đầu): ô c = 16·hàng + cột: 8 số thứ tự đèn (−1 = trống), mạnh trước yếu sau
 // Dùng: grid.setStatic(danh sách) một lần; mỗi khung grid.begin(); grid.add(...); grid.commit(x, z).
 
-export const GRID = 16, CELL = 15, PER_CELL = 8, MAX_LIGHTS = 256;
-const HALF = (GRID * CELL) / 2, W = 256, H = 5, BUCKET = 60;
+export const GRID = 16, CELL = 15, PER_CELL = 8, MAX_LIGHTS = 512;
+const HALF = (GRID * CELL) / 2, W = MAX_LIGHTS, H = 5, BUCKET = 60;
 
 const uInfo = new Float32Array(8); // [gốc x, gốc z, 1/CELL, bật (0/1), tâm mờ x, tâm mờ z, số đèn xét mỗi điểm, mức ướt (dự phòng)]
 const data = new Float32Array(W * H * 4);
@@ -54,8 +54,7 @@ const APPLY = /* glsl */ `
     if ( lgC >= 0 && lgF > 0.0 ) {
       vec4 lgA = texelFetch( tLg[ 0 ], ivec2( lgC, 3 ), 0 ), lgB = texelFetch( tLg[ 0 ], ivec2( lgC, 4 ), 0 );
       int lgN = int( uLgInfo[ 1 ].z );
-      for ( int k = 0; k < ${PER_CELL}; k ++ ) {
-        if ( k >= lgN ) break;
+      for ( int k = 0; k < lgN; k ++ ) { // số vòng lấy từ uniform: D3D không bung vòng lặp, biên dịch nhanh
         float id = k < 4 ? lgA[ k ] : lgB[ k - 4 ];
         if ( id < 0.0 ) break;
         vec3 lgL; float lgS;

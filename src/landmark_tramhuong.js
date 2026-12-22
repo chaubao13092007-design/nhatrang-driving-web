@@ -1,3 +1,4 @@
+import { fadeOutsideGrid } from './light_grid_2d.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAYER_MAIN_ONLY } from './city_nt.js';
@@ -1152,6 +1153,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     map: poolTex, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
   }));
   poolMat.userData.keepBasic = true;
+  fadeOutsideGrid(poolMat); // gần xe đã có đèn thật trong lưới
   const plazaNightGroup = new THREE.Group();
   plazaNightGroup.name = 'NT_Square24_NightPools';
 
@@ -1212,6 +1214,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   let lastFlagTick = -1;
   return {
     treeSpots, palmSpots,
+    mastPts: mastWorldPts, // cột đèn pha, cho lưới đèn
     group,
     draws: built.draws + 8,
     setNight(isNight) {

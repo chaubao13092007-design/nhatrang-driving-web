@@ -700,6 +700,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
   const civicBannerTex = makeCivicBannerTex();
   const civicBannerMat = new THREE.MeshStandardMaterial({ map: civicBannerTex, roughness: 0.50, emissive: 0xfde047, emissiveMap: civicBannerTex, emissiveIntensity: 0, side: THREE.DoubleSide });
 
+  const medianHeads = []; // vị trí chao đèn, cho lưới đèn (features/lights.js)
   if (medianLamps.length) {
     const { poleGeo, headGeo } = makeMedianDualLampGeos();
     const poleMat = new THREE.MeshStandardMaterial({ color: 0xe6ebf0, roughness: 0.36, metalness: 0.38 });
@@ -708,11 +709,12 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
     for (let i = 0; i < medianLamps.length; i++) {
       const ml = medianLamps[i];
       dummy.position.set(ml.x, yPlaza, ml.z);
-      dummy.rotation.set(0, ml.yaw + Math.PI * 0.5, 0); // tay vươn sang hai làn Đông–Tây!
+      dummy.rotation.set(0, ml.yaw, 0); // tay vươn sang hai làn Đông–Tây
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       mPoles.setMatrixAt(i, dummy.matrix);
       mHeads.setMatrixAt(i, dummy.matrix);
+      for (const s of [-2.28, 2.28]) medianHeads.push(new THREE.Vector3(s, 9.3, 0).applyMatrix4(dummy.matrix));
     }
     mPoles.castShadow = false;
     mHeads.castShadow = false;
@@ -732,7 +734,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
     for (let i = 0; i < medianFlags.length; i++) {
       const mf = medianFlags[i];
       dummy.position.set(mf.x, yPlaza, mf.z);
-      dummy.rotation.set(0, mf.yaw + Math.PI * 0.5, 0);
+      dummy.rotation.set(0, mf.yaw, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       mFlags.setMatrixAt(i, dummy.matrix);
@@ -1240,6 +1242,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
   return {
     group,
     update(camPos) { parked?.update(camPos); },
+    night: { medianHeads, cafes: cafePlacements },
     stats: {
       motos: motoPlacements.length,
       cafeSets: cafePlacements.length,
