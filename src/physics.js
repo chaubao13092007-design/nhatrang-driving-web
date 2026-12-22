@@ -454,7 +454,7 @@ function makePlateTexture(text = '79A-000.00') {
 // ánh sáng trời, nên xe thật luôn có một vệt tối mềm ôm sát thân, kể cả khi trời râm, lúc bình minh hay ban đêm.
 // Bản đồ bóng của mặt trời không tạo được vệt này. Ảnh: vệt mềm theo hình chữ nhật bo tròn của thân + 4 đốm dưới lốp.
 const CSHADOW_W = 2.3, CSHADOW_L = 5.0; // m, mặt phẳng bóng (thân 1,69 x 4,38 m + viền mờ)
-function makeContactShadowTexture(trackHalf, wbHalf) {
+function makeContactShadowTexture(trackHalf, wbHalf, CW = CSHADOW_W, CL = CSHADOW_L) {
   const W = 128, H = 280;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -463,10 +463,10 @@ function makeContactShadowTexture(trackHalf, wbHalf) {
   const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let j = 0; j < H; j++) {
     for (let i = 0; i < W; i++) {
-      const x = ((i + 0.5) / W - 0.5) * CSHADOW_W;
-      const z = ((j + 0.5) / H - 0.5) * CSHADOW_L;
+      const x = ((i + 0.5) / W - 0.5) * CW;
+      const z = ((j + 0.5) / H - 0.5) * CL;
       // khoảng cách tới hình chữ nhật bo tròn 1,45 x 4,0 m (gầm xe), viền mờ ~0,38 m
-      const dx = Math.max(Math.abs(x) - 0.62, 0), dz = Math.max(Math.abs(z) - 1.9, 0);
+      const dx = Math.max(Math.abs(x) - 0.62 * (CW / CSHADOW_W), 0), dz = Math.max(Math.abs(z) - 1.9 * (CL / CSHADOW_L), 0);
       const d = Math.hypot(dx, dz) - 0.12;
       let a = 0.78 * (1 - sstep(-0.12, 0.38, d));
       // tối hơn ở giữa gầm (xa mép, càng ít trời lọt vào)
@@ -496,7 +496,7 @@ export class ViosVehicle {
 
     // Visual Root tracking Rapier chassis RigidBody
     this.carGroup = new THREE.Group();
-    this.carGroup.name = 'Vios_Root';
+    this.carGroup.name = config.rootName || 'Vios_Root';
     this.scene.add(this.carGroup);
 
     this.interiorGroup = new THREE.Group();
@@ -506,7 +506,8 @@ export class ViosVehicle {
     this.headSpotR = null;
 
     // Rapier Chassis RigidBody (center of mass ~0.52 m above ground)
-    this.comHeightOffset = 0.52;
+    this.comHeightOffset = this.C.rideHeight ?? 0.52; // gốc carGroup cao bao nhiêu so với mặt đường lúc đứng yên
+    this.headPos = this.C.headlightPos || [0.62, 0.22, -2.08];
     const rbDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(-45.5, 1.2, 11.2)
       // [SỬA] Bỏ "giảm chấn ảo" của Rapier: trước đây nó như một lực cản vô hình ~1400 N ở 90 km/h
@@ -520,7 +521,7 @@ export class ViosVehicle {
     // [SỬA] Trọng tâm đặt đúng chỗ của xe thật: cao 0,54 m, lệch về trước để cầu trước gánh 61%.
     // Trước đây khối lượng nằm giữa hộp va chạm (cao ~0,74 m, chia 50/50) nên xe chúi và tự trôi.
     const restAtCom = this.C.restLengthFront * this.C.frontWeight + this.C.restLength * (1 - this.C.frontWeight); // [vòng 5] chân trước dài hơn
-    const groundLocalY = 0.04 - restAtCom + 0.14 - this.C.wheelRadius; // ≈ -0.52
+    const groundLocalY = 0.04 - restAtCom + (this.C.staticSag ?? 0.14) - this.C.wheelRadius; // ≈ -0.52
     const comLocal = {
       x: 0,
       // [SỬA vòng kiểm tra 1] Rapier tính trọng tâm theo khung của khối va chạm (đặt cao hơn thân 0,22 m),
@@ -549,6 +550,17 @@ export class ViosVehicle {
     const corePts = [];
     for (let i = 0; i < skinPts.length; i += 3) {
       corePts.push(skinPts[i] * CR.coreHalfW / SKIN_HALF_W, CR.coreBottom + (skinPts[i + 1] - SKIN_BOTTOM) * (CR.coreTop - CR.coreBottom) / (SKIN_TOP - SKIN_BOTTOM) - 0.22, coreMapZ(skinPts[i + 2]));
+    }
+    // xe khác Vios: co giãn khối va chạm theo [ngang, cao (quanh đáy), dài]
+    if (this.C.hullScale) {
+      const [kx, ky, kz] = this.C.hullScale;
+      for (const [pts, off] of [[skinPts, 0], [corePts, 0.22]]) {
+        for (let i = 0; i < pts.length; i += 3) {
+          pts[i] *= kx;
+          pts[i + 1] = SKIN_BOTTOM + (pts[i + 1] + off - SKIN_BOTTOM) * ky - off;
+          pts[i + 2] *= kz;
+        }
+      }
     }
     const colDesc = RAPIER.ColliderDesc.convexHull(new Float32Array(corePts))
       .setTranslation(0, 0.22, 0) // điểm lõi đã trừ 0,22 ở trên
@@ -634,6 +646,15 @@ export class ViosVehicle {
     this.autoClutch = false;
     this.gear = 0; // -1=R, 0=N, 1..5
     this.selector = 'D';
+    // ly hợp kép: không có bàn đạp côn; 'Auto' = D tự sang số, 'Manual' = sang số bằng phím/nút lên-xuống
+    if (this.C.dct) { this.autoClutch = true; this.transmission = 'Auto'; this.gear = 1; }
+    this.dctGear = this.gear;
+    this.dct = null; // đang sang số: { from, to, t }
+    this.dctLocked = false;
+    this.shiftSeq = 0; // [âm thanh] đếm lần hộp ly hợp kép sang số
+    this.shiftDir = 0;
+    this.blipping = false;
+    this.drivenSlipLong = 0;
     this.engineOn = true;
     this.cranking = false;
     this.crankTimer = 0;
@@ -681,6 +702,7 @@ export class ViosVehicle {
     this.ctl = 'kb';
     this.lastDriveGear = 0; // [MỚI tay cầm vòng 2] số tiến vừa rời trước khi về N // [MỚI tay cầm vòng 2] 'pad' khi có tay cầm: lời nhắc ghi nút tay cầm thay vì phím
     this.message = 'Máy đã nổ sẵn (số N) — Giữ Left Shift (côn) + nhấn E vào số 1 để lăn bánh!';
+    if (this.C.dct) this.message = 'Máy đã nổ sẵn (số D) — nhả phanh tay rồi đạp ga để đi';
     this._msgSeq = 0;
     this.frontSlipLong = 0;
     this.stallSeq = 0; // [MỚI tay cầm vòng 4] đếm số lần chết máy (cho tay cầm rung)
@@ -941,10 +963,51 @@ export class ViosVehicle {
 
     // [MỚI chân thật] Bóng tiếp xúc dưới gầm: mặt phẳng mờ nằm trên mặt đường (không theo thân xe chúi/nghiêng/nảy),
     // đặt theo điểm chạm của 4 bánh trong syncVisuals(); mờ dần khi bánh rời mặt đất.
-    const csGeo = new THREE.PlaneGeometry(CSHADOW_W, CSHADOW_L);
+    this.makeContactShadow(CSHADOW_W, CSHADOW_L, 'Vios_ContactShadow');
+  }
+
+  // Gắn mô hình của xe khác Vios (hợp đồng buildSupercarVisual): root ở toạ độ mô hình (+Z đầu xe, +X trái,
+  // gốc giữa hai cầu trên mặt đất) và các phần động. Không có đèn mới: 2 đèn pha dùng chung (takeHeadlights).
+  attachVisual(vis, { shadow = [2.45, 4.6] } = {}) {
+    const H = this.comHeightOffset;
+    const modelWrap = new THREE.Group();
+    modelWrap.rotation.y = Math.PI;
+    modelWrap.position.y = -H;
+    modelWrap.add(vis.root);
+    this.carGroup.add(modelWrap);
+    this.modelWrap = modelWrap;
+    this.interiorGroup = modelWrap;
+    for (const w of this.wheels) {
+      const m = vis.wheels[w.name];
+      if (!m) continue;
+      // bánh vẽ đúng tâm hốc bánh của mô hình (chỉ dời hình, điểm đặt lực vẫn theo thông số vật lý)
+      const dx = -m.position.x - w.mount.x, dz = -m.position.z - w.mount.z;
+      w.spinNode.position.set(dx, 0, dz);
+      m.removeFromParent();
+      m.position.set(0, 0, 0);
+      m.rotation.set(0, Math.PI, 0);
+      w.spinNode.add(m);
+      const cal = vis.calipers?.[w.name];
+      if (cal) {
+        cal.removeFromParent();
+        cal.position.set(dx, 0, dz);
+        cal.rotation.set(0, Math.PI, 0);
+        w.steerNode.add(cal);
+      }
+    }
+    this.steeringSpinner = vis.steering || null;
+    for (const k of Object.keys(this.lightMats)) this.lightMats[k] = vis.lights[k] || [];
+    this.setBrakeHeat = vis.root.userData.setBrakeHeat || null;
+    const lp = vis.dims?.lightPos;
+    if (lp) this.headPos = [Math.abs(lp.x), lp.y - H, -lp.z];
+    this.makeContactShadow(shadow[0], shadow[1], 'Car_ContactShadow');
+  }
+
+  makeContactShadow(cw, cl, name) {
+    const csGeo = new THREE.PlaneGeometry(cw, cl);
     csGeo.rotateX(-Math.PI / 2);
     const csMat = new THREE.MeshBasicMaterial({
-      map: makeContactShadowTexture(this.C.trackFront * 0.5, this.C.wheelbase * 0.5),
+      map: makeContactShadowTexture(this.C.trackFront * 0.5, this.C.wheelbase * 0.5, cw, cl),
       color: 0x000000,
       transparent: true,
       depthWrite: false,
@@ -955,7 +1018,7 @@ export class ViosVehicle {
       fog: true,
     });
     this.contactShadow = new THREE.Mesh(csGeo, csMat);
-    this.contactShadow.name = 'Vios_ContactShadow';
+    this.contactShadow.name = name;
     this.contactShadow.renderOrder = 3;
     this.contactShadow.userData.ignoreGTAO = true;
     this.contactShadow.castShadow = false;
@@ -964,6 +1027,27 @@ export class ViosVehicle {
     this.contactShadow.matrixAutoUpdate = false;
     this.contactShadowAlpha = 0;
     this.scene.add(this.contactShadow);
+  }
+
+  // 2 đèn pha là của chung cho mọi xe: chuyển cha sang xe đang dùng (đổi SỐ đèn trong cảnh là mọi shader biên dịch lại)
+  takeHeadlights(from) {
+    if (!from.headSpotL || from === this) return;
+    this.headSpotL = from.headSpotL;
+    this.headSpotR = from.headSpotR;
+    this.beamTex = from.beamTex;
+    const [x, y, z] = this.headPos;
+    for (const [s, sx] of [[this.headSpotL, -x], [this.headSpotR, x]]) {
+      s.position.set(sx, y, z);
+      s.target.position.set(sx, y, -40);
+      this.carGroup.add(s, s.target);
+    }
+  }
+
+  // Đưa xe vào / rút xe khỏi thế giới (xe không dùng: tắt thân vật lý, ẩn hình)
+  setActive(on) {
+    this.body.setEnabled(on);
+    this.carGroup.visible = on;
+    if (this.contactShadow) this.contactShadow.visible = on;
   }
 
   // [MỚI chân thật vật liệu] Tách vật liệu theo vùng cho viền/ốp ngoài, bánh xe và đèn pha (xem splitByAtlasCell).
@@ -1220,7 +1304,7 @@ export class ViosVehicle {
         // không cho vào số đó. Cần số chỉ dừng ở N (như cần số thật: rút khỏi số đang chạy nhưng không đẩy vào được số thấp).
         if (this.gear >= 2) {
           const newRpm = (Math.abs(this.speedMS) / this.C.wheelRadius) * this.C.gears[this.gear - 2] * this.C.finalDrive * 60 / (Math.PI * 2);
-          if (newRpm > this.C.redlineRPM + 800) {
+          if (newRpm > this.C.redlineRPM + (this.C.downshiftOverRPM ?? 800)) {
             // [SỬA tay cầm vòng 2] không vào được số thấp thì cần số ở lại số đang chạy (kêu rột rột), không rơi về N
             const target = this.gear - 1;
             this.say(`⚠️ Số thấp quá! Về số ${target} lúc này máy sẽ vọt lên ${Math.round(newRpm / 100) * 100} v/p — vẫn giữ số ${this.gear}`);
@@ -1397,7 +1481,8 @@ export class ViosVehicle {
     // [SỬA vòng kiểm tra 2] TRC kiểu Toyota: bánh trước quay trơn quá điểm bám → giảm mô-men máy thật nhanh,
     // bánh bám lại → trả ga từ từ. (Bản cũ chỉ nhân ga 0,4 khi trượt gấp 2,2 lần, lại tắt sẵn.)
     this.tcsActive = false;
-    const driveSlip = Math.max(Math.abs(this.wheels[0].kappa || 0), Math.abs(this.wheels[1].kappa || 0));
+    const di = C.drive === 'rear' ? 2 : 0; // cầu dẫn động
+    const driveSlip = Math.max(Math.abs(this.wheels[di].kappa || 0), Math.abs(this.wheels[di + 1].kappa || 0));
     const trcOn = C.peakSlipRatio * C.trcSlipOn;
     if (this.tcs && this.engineOn && driveSlip > trcOn && this.throttle > 0.05 && this.brakePedal < 0.1) {
       this.trcCut = Math.max(0.1, this.trcCut - dt * 6 * (Math.min(1, (driveSlip - trcOn) / C.peakSlipRatio) + 0.3));
@@ -1439,19 +1524,38 @@ export class ViosVehicle {
     const rightV = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
 
     this.speedMS = linVel.dot(forward);
+    const rearDrive = C.drive === 'rear';
 
     // Automatic transmission: shift points follow the throttle like a real AT
     this.shiftCooldown = Math.max(0, (this.shiftCooldown || 0) - dt);
     if (this.transmission === 'Auto' && this.selector === 'D' && this.engineOn && this.shiftCooldown <= 0) {
       const g = Math.max(1, this.gear);
       const wheelRpmPerRatio = (Math.abs(this.speedMS) / C.wheelRadius) * C.finalDrive * 60 / (Math.PI * 2);
-      const upAt = 1900 + this.throttle * 3900;
-      const downAt = 1150 + this.throttle * 1900;
-      if (g < C.gears.length && wheelRpmPerRatio * C.gears[g - 1] > upAt) {
-        this.gear = g + 1; this.shiftCooldown = 0.7;
-      } else if (g > 1 && wheelRpmPerRatio * C.gears[g - 1] < downAt && wheelRpmPerRatio * C.gears[g - 2] < 5600) {
-        this.gear = g - 1; this.shiftCooldown = 0.7;
+      // ly hợp kép thể thao: đạp sâu giữ tới sát vạch đỏ, đang phanh thì về số sớm
+      const upAt = C.dct ? 2600 + this.throttle * this.throttle * (C.redlineRPM - 2750) : 1900 + this.throttle * 3900;
+      const downAt = C.dct ? 1700 + this.throttle * 2800 + this.brakePedal * 2600 : 1150 + this.throttle * 1900;
+      const downMax = C.dct ? C.redlineRPM - 1200 : 5600;
+      const cooldown = C.dct ? 0.25 : 0.7;
+      if (g < C.gears.length && wheelRpmPerRatio * C.gears[g - 1] > upAt && !(C.dct && this.brakePedal > 0.1)) {
+        this.gear = g + 1; this.shiftCooldown = cooldown;
+      } else if (g > 1 && wheelRpmPerRatio * C.gears[g - 1] < downAt && wheelRpmPerRatio * C.gears[g - 2] < downMax) {
+        this.gear = g - 1; this.shiftCooldown = cooldown;
       }
+    }
+    // [ly hợp kép] sang số tay: chạy chậm quá so với số đang cài (vd. phanh tới đứng) thì hộp số tự về số
+    if (C.dct && this.transmission === 'Manual' && this.gear > 1 && this.rpmInGear(this.gear) < C.idleRPM + 250) this.gear--;
+    // [ly hợp kép] theo dõi đổi số: trong dctShiftTime tỉ số chuyển dần (lên số không ngắt mô-men), về số thì tự vù ga
+    if (C.dct) {
+      if (this.gear !== this.dctGear) {
+        if (this.gear >= 1 && this.dctGear >= 1) {
+          this.dct = { from: this.dctGear, to: this.gear, t: 0 };
+          this.shiftDir = Math.sign(this.gear - this.dctGear);
+          this.shiftSeq++;
+        } else this.dct = null;
+        this.dctGear = this.gear;
+      }
+      if (this.dct && (this.dct.t += dt) >= C.dctShiftTime) this.dct = null;
+      this.blipping = !!this.dct && this.shiftDir < 0;
     }
 
     // 1. Raycast Suspension for 4 Wheels
@@ -1752,13 +1856,13 @@ export class ViosVehicle {
       const w = this.wheels[i];
       const ch = this.absCh[i < 2 ? i : 2];
       w.absP = pm > 0.02 ? ch.p / pm : 1; // phần áp ABS cho qua (1 = không can thiệp)
-      stepBrakeHeat(w, dt, Math.abs(this.speedMS || 0));
-      let brakeF = ch.p * C.brakeForce * (w.front ? C.brakeBias : 1 - C.brakeBias) * 0.5 * brakeFade(w.discT);
+      stepBrakeHeat(w, dt, Math.abs(this.speedMS || 0), C.brakeHeatCap);
+      let brakeF = ch.p * C.brakeForce * (w.front ? C.brakeBias : 1 - C.brakeBias) * 0.5 * brakeFade(w.discT === undefined ? w.discT : w.discT - (C.brakeFadeShift || 0));
       // [MỚI] EBD: bánh sau càng nhẹ tải (phanh chúi đầu, bánh trong khi cua) càng bớt phanh - như Roblox
       if (C.ebd && !w.front && brakeF > 0) brakeF *= clamp((w.grounded ? w.fz : w.staticLoad) / w.staticLoad, 0.25, 1);
       if (this.hacHoldF > 0) brakeF = Math.max(brakeF, this.hacHoldF); // [MỚI vòng kiểm tra 2] HAC giữ xe
       // [MỚI vòng kiểm tra 2] TRC bóp phanh bánh trước đang quay trơn (vi sai thường: một bánh quay tít thì bánh kia mất lực)
-      if (w.front && this.tcs && this.throttle > 0.05 && this.brakePedal < 0.1) {
+      if (w.front !== rearDrive && this.tcs && this.throttle > 0.05 && this.brakePedal < 0.1) {
         const sl = Math.abs(w.kappa || 0);
         brakeF += C.trcBrakeForce * clamp((sl - C.peakSlipRatio * C.trcSlipOn) / C.peakSlipRatio, 0, 1);
       }
@@ -1769,13 +1873,17 @@ export class ViosVehicle {
         brakeF += this.vscBrake[i] * clamp(1.5 - bs / C.peakSlipRatio, 0, 1);
       }
       if (!w.front && this.parkingBrake) brakeF += C.handbrakeForce * 0.5;
-      if (this.transmission === 'Auto' && this.selector === 'P' && w.front) brakeF += 6000;
+      if (this.transmission === 'Auto' && this.selector === 'P' && w.front !== rearDrive) brakeF += 6000;
       w.brakeT = brakeF * Rw;
       w.iEff = C.wheelInertia + dt * w.kSlope * Rw;
     }
 
     // 4. Engine torque (net at the crank) and its stiffness for the implicit update
-    const ratio = this.getRatio();
+    let ratio = this.getRatio();
+    if (this.dct && ratio > 0) {
+      const k = this.dct.t / C.dctShiftTime;
+      ratio = C.gears[this.dct.from - 1] + (C.gears[this.dct.to - 1] - C.gears[this.dct.from - 1]) * k;
+    }
     const G = ratio * C.finalDrive;
     const eta = C.drivetrainEff;
     let rpmNow = (this.engineOmega * 60) / (Math.PI * 2);
@@ -1815,6 +1923,7 @@ export class ViosVehicle {
         this.fuelCutT = 0;
       }
       if (this.fuelCut) comb = 0;
+      if (this.dct && this.shiftDir > 0) comb *= 0.5; // hộp số cắt bớt đánh lửa khi lên số để đà bánh đà không xô xe
       this.engLoad = clamp(comb / (maxT + fricT), 0, 1); // [MỚI âm thanh] tải đốt cháy cho tiếng máy
       engT = comb - fricT;
       // [MỚI vòng kiểm tra 4] nhả hết ga ở vòng tua cao: bướm ga đóng, máy phải 'hút' qua khe hẹp (tổn thất bơm) nên vòng tua tụt
@@ -1840,8 +1949,8 @@ export class ViosVehicle {
     let iE = C.engineInertia + dt * engK;
 
     // 5. Drivetrain: clutch (manual) or torque converter (auto) → torque at each front wheel
-    const fl = this.wheels[0];
-    const fr = this.wheels[1];
+    const fl = this.wheels[di]; // hai bánh dẫn động
+    const fr = this.wheels[di + 1];
     let wheelDriveEach = 0;
     let clutchT = 0;
     let coupledManual = false;
@@ -1852,10 +1961,14 @@ export class ViosVehicle {
 
     if (crankingNow) {
       this.engineOmega = (340 * Math.PI * 2) / 60;
-    } else if (this.transmission === 'Manual' && Math.abs(G) > 0.01) {
-      const e = clamp((C.clutchBiteEnd - this.clutchPedal) / (C.clutchBiteEnd - C.clutchBiteStart), 0, 1);
+    } else if ((this.transmission === 'Manual' || C.dct) && Math.abs(G) > 0.01) {
+      let e = clamp((C.clutchBiteEnd - this.clutchPedal) / (C.clutchBiteEnd - C.clutchBiteStart), 0, 1);
+      let cap = C.clutchMaxTorque * Math.pow(e, C.clutchExp);
+      if (C.dct) {
+        cap = this.blipping ? 0 : this.dctClutch(G * (fl.omega + fr.omega) * 0.5, rpmNow);
+        e = cap / C.clutchMaxTorque;
+      }
       this.clutchEngage = e;
-      const cap = C.clutchMaxTorque * Math.pow(e, C.clutchExp);
       if (cap > 0.5) {
         coupledManual = true;
         const A = freeTerm(fl) + freeTerm(fr);
@@ -1891,19 +2004,28 @@ export class ViosVehicle {
       this.clutchSlip = 0;
       this.clutchEngage = 1;
     }
-    if (!coupledManual && this.transmission === 'Manual') this.clutchEngage = Math.abs(G) > 0.01 ? clamp((C.clutchBiteEnd - this.clutchPedal) / (C.clutchBiteEnd - C.clutchBiteStart), 0, 1) : 0;
+    if (!coupledManual && this.transmission === 'Manual' && !C.dct) this.clutchEngage = Math.abs(G) > 0.01 ? clamp((C.clutchBiteEnd - this.clutchPedal) / (C.clutchBiteEnd - C.clutchBiteStart), 0, 1) : 0;
 
     this.lastDriveForce = (wheelDriveEach * 2) / Rw; // cho HAC biết lực kéo của máy ở bước sau
 
     // 6. Wheel spin update (implicit tyre, Coulomb brakes)
     for (const w of this.wheels) {
-      const drive = w.front ? wheelDriveEach : 0;
+      const drive = w.front !== rearDrive ? wheelDriveEach : 0;
       const tyreT = w.grounded ? -w.fx0 * Rw : 0;
       const free = w.omega + (dt * (drive + tyreT)) / w.iEff;
       const brakeImp = (dt * w.brakeT) / w.iEff;
       if (Math.abs(free) <= brakeImp) w.omega = 0;
       else w.omega = free - Math.sign(free) * brakeImp;
       if (!w.grounded) w.omega *= 1 - dt * 0.15; // bearing drag in the air
+    }
+
+    // vi sai chống trượt (LSD) cầu sau: khoá một phần theo mô-men đang truyền (đạp ga khoá nhiều, nhả ga ít hơn)
+    if (C.lsdPreload !== undefined) {
+      const inv = dt / fl.iEff + dt / fr.iEff;
+      const cap = C.lsdPreload + (wheelDriveEach > 0 ? C.lsdPowerLock : C.lsdCoastLock) * Math.abs(wheelDriveEach * 2);
+      const T = clamp((fl.omega - fr.omega) / inv, -cap, cap);
+      fl.omega -= (T * dt) / fl.iEff;
+      fr.omega += (T * dt) / fr.iEff;
     }
 
     // 7. Engine speed
@@ -1923,6 +2045,10 @@ export class ViosVehicle {
       if (!this.engineOn && !coupledManual) {
         // free-spinning stopped engine winds down
         if (Math.abs(this.engineOmega) < 0.5) this.engineOmega = 0;
+      }
+      if (this.blipping && this.engineOn) { // vù ga khớp vòng tua số thấp trước khi ly hợp đóng lại
+        const target = Math.min(Math.abs(C.gears[this.dct.to - 1] * C.finalDrive * (fl.omega + fr.omega) * 0.5), (C.revCutRPM * Math.PI * 2) / 60);
+        this.engineOmega += (target - this.engineOmega) * Math.min(1, dt / Math.max(dt, C.dctShiftTime - this.dct.t));
       }
       this.rpm = Math.max(0, (this.engineOmega * 60) / (Math.PI * 2));
     }
@@ -1956,7 +2082,7 @@ export class ViosVehicle {
       let fxUse = f.fx;
       // [MỚI vòng kiểm tra 6] tắt máy mà vẫn cài số, nhả côn: nén xi-lanh khoá bánh trước qua hộp số. Lốp ở tốc độ gần 0
       // không đủ bám để giữ (mô hình lốp cho trượt chậm ~2,5 cm/s), nên dùng cùng cách giữ tĩnh như khi phanh.
-      const engHold = w.front && !this.engineOn && engOffHoldT > 0 && Math.abs(w.omega) < 0.05;
+      const engHold = w.front !== rearDrive && !this.engineOn && engOffHoldT > 0 && Math.abs(w.omega) < 0.05;
       if (((w.brakeT > 0 && w.omega === 0) || engHold) && Math.abs(w.vx) < 0.12) {
         if (!w.anchor) w.anchor = w.hitPoint.clone();
         const disp = w.hitPoint.clone().sub(w.anchor).dot(w.wF);
@@ -2024,6 +2150,9 @@ export class ViosVehicle {
     // [MỚI tay cầm vòng 3] độ trượt dọc của bánh trước (bánh kéo) so với điểm bám tốt nhất, cho rung cò ga khi quay trượt
     this.frontSlipLong = Math.max(Math.abs(this.wheels[0].kappa || 0), Math.abs(this.wheels[1].kappa || 0)) / this.C.peakSlipRatio;
     this.rearSlipLat = Math.abs(this.speedMS) > 3 ? latR : 0;
+    this.drivenSlipLong = rearDrive
+      ? Math.max(Math.abs(this.wheels[2].kappa || 0), Math.abs(this.wheels[3].kappa || 0)) / this.C.peakSlipRatio
+      : this.frontSlipLong;
     this.stepSteerTorque(mzSum, mzPkSum, mzKSum);
 
     // Aerodynamic drag
@@ -2032,9 +2161,34 @@ export class ViosVehicle {
       const dragVec = linVel.clone().normalize().multiplyScalar(-C.dragCoef * speedSq);
       this.body.addForce({ x: dragVec.x, y: dragVec.y, z: dragVec.z }, true);
     }
+    // lực ép khí động ∝ v², đặt tại hai cầu theo tỉ lệ downforceFront
+    if (C.downforceK) {
+      const F = C.downforceK * this.speedMS * this.speedMS;
+      const a = C.wheelbase * (1 - C.frontWeight), b = C.wheelbase * C.frontWeight;
+      for (const [d, share] of [[a, C.downforceFront], [-b, 1 - C.downforceFront]]) {
+        const k = F * share;
+        this.body.addForceAtPoint({ x: -up.x * k, y: -up.y * k, z: -up.z * k }, { x: com.x + forward.x * d, y: com.y + forward.y * d, z: com.z + forward.z * d }, true);
+      }
+    }
 
     this.stepCrush(dt); // [MỚI chân thật va chạm]
     this.syncVisuals(dt);
+  }
+
+  // [ly hợp kép] mô-men ly hợp tự điều khiển. omegaIn = vòng quay phía hộp số quy về trục máy.
+  dctClutch(omegaIn, rpm) {
+    const C = this.C;
+    const thr = this.throttle;
+    const rpmIn = (omegaIn * 60) / (Math.PI * 2);
+    const launch = C.idleRPM + thr * (C.dctLaunchRPM - C.idleRPM);
+    if (rpmIn >= launch * 0.92 || (this.dctLocked && rpmIn > C.idleRPM * 1.15)) this.dctLocked = true;
+    else this.dctLocked = false;
+    if (this.dctLocked) return C.clutchMaxTorque;
+    if ((this.brakePedal > 0.1 || this.parkingBrake) && thr < 0.1) return 0; // đang phanh chờ: mở ly hợp
+    if (thr < 0.04) return rpm > C.idleRPM - 100 ? 60 : 0; // bò như xe số tự động
+    // trượt ly hợp giữ máy quanh vòng tua khởi hành
+    const maxT = sampleCurve(C.torqueCurve, Math.max(rpm, 1000));
+    return clamp(maxT * thr + (rpm - launch) * 0.6, 0, C.clutchMaxTorque);
   }
 
   // [MỚI chân thật va chạm] Lực vùng hấp thụ xung lực + sự kiện va chạm (xem CRUSH ở đầu file).
@@ -2235,6 +2389,12 @@ export class ViosVehicle {
       this.steeringSpinner.rotation.z = this.steerAngle * this.C.steeringRatio;
     }
     this.updateContactShadow(); // [MỚI chân thật] bóng tiếp xúc dưới gầm bám mặt đường
+    if (this.setBrakeHeat) {
+      // đĩa gốm ửng đỏ khi nóng: 0 = nguội, ~2 = đỏ rực
+      let T = 0;
+      for (const w of this.wheels) T = Math.max(T, w.discT || 0);
+      this.setBrakeHeat(clamp((T - 500) / 250, 0, 2));
+    }
 
     // Emissive Vehicle Lights
     const isBrake = this.brakePedal > 0.05;

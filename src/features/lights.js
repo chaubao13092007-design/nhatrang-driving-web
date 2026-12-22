@@ -171,14 +171,17 @@ registerFeature({
   order: 70,
   init(ctx) {
     ctx.lightGrid = grid;
+    this.onVehicleChange(ctx.car);
+    this.onPresetChange(ctx.gfx.name);
+  },
+  onVehicleChange(car) {
     // vật liệu trong khoang lái: nóc xe che đèn trên cao
-    ctx.car.modelWrap?.traverse((o) => {
+    car.modelWrap?.traverse((o) => {
       if (!o.isMesh) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-        if (m?.isMeshStandardMaterial && (/Interior|Steering|DashCluster/.test(o.name) || /Interior|Cabin|Fabric/i.test(m.name || ''))) { m.defines = { ...m.defines, LG_CABIN: '' }; m.needsUpdate = true; }
+        if (m?.isMeshStandardMaterial && m.defines?.LG_CABIN === undefined && (/Interior|Steering|DashCluster/.test(o.name) || /Interior|Cabin|Fabric/i.test(m.name || ''))) { m.defines = { ...m.defines, LG_CABIN: '' }; m.needsUpdate = true; }
       }
     });
-    this.onPresetChange(ctx.gfx.name);
   },
   onPresetChange(name) { per = LEVEL[name] ?? 5; },
   update(dt, ctx) {

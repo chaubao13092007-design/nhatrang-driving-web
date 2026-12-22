@@ -99,6 +99,21 @@ function takeTriangles(mesh, toModel, test) {
   return taken;
 }
 
+// Mọi tam giác của một nhóm lưới, trong toạ độ modelWrap (mô hình đã tách sẵn mặt kính gương thành nút riêng)
+function allTriangles(object, wrapInv) {
+  const out = [];
+  object.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    const M = new THREE.Matrix4().multiplyMatrices(wrapInv, mesh.matrixWorld);
+    const g = mesh.geometry, pos = g.attributes.position, idx = g.index;
+    const n = idx ? idx.count : pos.count;
+    for (let t = 0; t < n; t += 3) {
+      out.push({ p: [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(t + k) : t + k).applyMatrix4(M)) });
+    }
+  });
+  return out;
+}
+
 const triArea = (t) => new THREE.Vector3().subVectors(t.p[1], t.p[0]).cross(new THREE.Vector3().subVectors(t.p[2], t.p[0])).length() * 0.5;
 
 const VERT = /* glsl */ `
@@ -131,6 +146,7 @@ export class RealMirrorSystem {
    * @param scene     Scene
    * @param car       ViosVehicle (cần car.modelWrap, car.interiorGroup sau attachGLB)
    * @param opts      { eyeModel: Vector3 } vị trí mắt người lái trong toạ độ mô hình
+   *                  { glass: {left,right,center}, window } xe khác Vios: đưa thẳng lưới mặt gương / kính cửa
    */
   constructor(renderer, scene, car, opts = {}) {
     this.renderer = renderer;
@@ -144,6 +160,8 @@ export class RealMirrorSystem {
     this.frame = 0;
     this._lastT = 0;
     this._avgDt = 1 / 60;
+    this.glassObjects = opts.glass || null;
+    this.windowObject = opts.window || null;
     this.eyeModel = opts.eyeModel ? opts.eyeModel.clone() : new THREE.Vector3(0.34, 1.19, 0.08);
     // [HIỆU NĂNG] theo chế độ đồ họa (setQuality): tầm nhìn trong gương (m), số gương vẽ tối đa mỗi khung,
     // tỉ lệ độ phân giải ảnh gương, số mẫu khử răng cưa. Mặc định = chế độ Vừa.
@@ -195,14 +213,17 @@ export class RealMirrorSystem {
     wrap.traverse((o) => {
       if (o.isMesh) meshes[o.name] = o;
     });
-    this.windowMesh = meshes['Vios_Glass'] || null;
+    this.windowMesh = this.glassObjects ? this.windowObject : meshes['Vios_Glass'] || null;
+    const specs = this.glassObjects
+      ? MIRROR_SPECS.filter((s) => this.glassObjects[s.name]).map((s) => ({ name: s.name, object: this.glassObjects[s.name], aimDir: s.aimDir, widen: s.widen, rtWidth: s.rtWidth }))
+      : MIRROR_SPECS;
 
-    for (const spec of MIRROR_SPECS) {
-      const src = meshes[spec.meshName];
+    for (const spec of specs) {
+      const src = spec.object || meshes[spec.meshName];
       if (!src) { console.warn('[Gương] Không thấy lưới', spec.meshName); continue; }
       const toModel = new THREE.Matrix4().multiplyMatrices(wrapInv, src.matrixWorld);
 
-      const glassTris = takeTriangles(src, toModel, (P, U) => {
+      const glassTris = spec.object ? allTriangles(src, wrapInv) : takeTriangles(src, toModel, (P, U) => {
         for (let k = 0; k < 3; k++) {
           if (Math.abs(U[k].x - GLASS_UV[0]) > UV_TOL || Math.abs(U[k].y - GLASS_UV[1]) > UV_TOL) return false;
         }
@@ -297,7 +318,8 @@ export class RealMirrorSystem {
       glass.name = `MirrorGlass_${spec.name}`;
       glass.castShadow = false;
       glass.receiveShadow = false;
-      const parent = spec.meshName.includes('Interior') && this.car.interiorGroup ? this.car.interiorGroup : wrap;
+      const parent = spec.meshName?.includes('Interior') && this.car.interiorGroup ? this.car.interiorGroup : wrap;
+      if (spec.object) spec.object.visible = false; // mặt gương thật thay cho mặt gương của mô hình
       parent.add(glass);
 
       let housingMesh = null;

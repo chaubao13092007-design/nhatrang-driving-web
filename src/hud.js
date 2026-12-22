@@ -53,7 +53,9 @@ export class VehicleHUD {
   }
 
   _ensureTachoBg(w, h) {
-    if (this._tachoBg && this._tachoBg.width === w && this._tachoBg.height === h) return this._tachoBg;
+    const maxRpm = this._tachoMax || 8000, red = this._tachoRed || 6300, K = maxRpm / 1000;
+    if (this._tachoBg && this._tachoBg.width === w && this._tachoBg.height === h && this._tachoKey === maxRpm + red) return this._tachoBg;
+    this._tachoKey = maxRpm + red;
     const off = document.createElement('canvas');
     off.width = w; off.height = h;
     const ctx = off.getContext('2d');
@@ -66,14 +68,14 @@ export class VehicleHUD {
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
     ctx.stroke();
-    const startA = (135 * Math.PI) / 180, spanA = (270 * Math.PI) / 180, maxRpm = 8000;
-    ctx.beginPath(); ctx.arc(cx, cy, r - 6, startA + (6300 / maxRpm) * spanA, startA + spanA);
+    const startA = (135 * Math.PI) / 180, spanA = (270 * Math.PI) / 180;
+    ctx.beginPath(); ctx.arc(cx, cy, r - 6, startA + (Math.min(red, maxRpm - 500) / maxRpm) * spanA, startA + spanA);
     ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 6; ctx.stroke();
     ctx.font = 'bold 12px Segoe UI, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let k = 0; k <= 8; k++) {
-      const a = startA + (k / 8) * spanA;
-      const isRed = k * 1000 >= 6300;
+    for (let k = 0; k <= K; k++) {
+      const a = startA + (k / K) * spanA;
+      const isRed = k * 1000 >= Math.min(red, maxRpm - 500);
       ctx.strokeStyle = isRed ? '#f87171' : '#e2e8f0'; ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * (r - 12), cy + Math.sin(a) * (r - 12));
@@ -81,8 +83,8 @@ export class VehicleHUD {
       ctx.stroke();
       ctx.fillStyle = isRed ? '#fca5a5' : '#cbd5e1';
       ctx.fillText(String(k), cx + Math.cos(a) * (r - 24), cy + Math.sin(a) * (r - 24));
-      if (k < 8) {
-        const aHalf = startA + ((k + 0.5) / 8) * spanA;
+      if (k < K) {
+        const aHalf = startA + ((k + 0.5) / K) * spanA;
         ctx.strokeStyle = 'rgba(148,163,184,0.5)'; ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(aHalf) * (r - 8), cy + Math.sin(aHalf) * (r - 8));
@@ -110,7 +112,8 @@ export class VehicleHUD {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(`${Math.round(rpm)}`, cx, cy + 40);
     const startA = (135 * Math.PI) / 180, spanA = (270 * Math.PI) / 180;
-    const needleA = startA + (Math.max(0, Math.min(8000, rpm)) / 8000) * spanA;
+    const max = this._tachoMax || 8000;
+    const needleA = startA + (Math.max(0, Math.min(max, rpm)) / max) * spanA;
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(needleA);
     ctx.beginPath(); ctx.moveTo(-10, -2.5); ctx.lineTo(r - 12, 0); ctx.lineTo(-10, 2.5); ctx.closePath();
     ctx.fillStyle = '#fb7185'; // bỏ shadowBlur=8 gây tốn CPU Chrome mỗi khung
@@ -133,16 +136,22 @@ export class VehicleHUD {
       this.fpsLast = now;
     }
 
+    const tMax = car.C.tachMax ?? 8000;
+    if (tMax !== (this._tachoMax || 8000)) this._lastTachoRpm = -1;
+    this._tachoMax = tMax;
+    this._tachoRed = car.C.tachMax ? car.C.redlineRPM - 500 : 6300;
     this.drawTachometer(car.rpm);
 
     if (this.elGear) this.elGear.textContent = car.getGearText();
     if (this.elTransMode) {
-      this.elTransMode.textContent = car.transmission === 'Manual'
+      this.elTransMode.textContent = car.C.dct
+        ? (car.transmission === 'Manual' ? '7DCT (Tay)' : '7DCT (Tự động)')
+        : car.transmission === 'Manual'
         ? (car.autoClutch ? '5MT (Tự côn)' : '5MT (Có côn)')
         : 'AT';
     }
     if (this.elSpeed) this.elSpeed.textContent = String(Math.round(Math.abs(car.speedMS) * 3.6));
-    if (this.elCluster) this.elCluster.classList.toggle('redline', (car.rpm || 0) > 5850);
+    if (this.elCluster) this.elCluster.classList.toggle('redline', (car.rpm || 0) > (car.C ? car.C.redlineRPM - 450 : 5850));
 
     // Pedals
     if (this.barClutch) this.barClutch.style.height = `${Math.round(car.clutchPedal * 100)}%`;
