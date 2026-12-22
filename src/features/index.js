@@ -22,3 +22,5 @@ import './garage.js';
 import './mark_spot.js';
 import './replay.js';
 import './photo_mode.js';
+import './body_dirt.js';
+import './forest_debris.js';

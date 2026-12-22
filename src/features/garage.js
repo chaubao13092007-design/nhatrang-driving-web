@@ -146,6 +146,11 @@ function buildPanel(ctx) {
     b.addEventListener('click', async () => { b.blur(); if (id === currentId || await select(id)) panel.hidden = true; });
     panel.append(b);
   }
+  const wash = document.createElement('button');
+  wash.type = 'button'; wash.tabIndex = -1; wash.className = 'wash';
+  wash.innerHTML = '<b>🧽 Rửa xe</b><span>Sạch bùn đất bám trên vỏ xe đang lái</span>';
+  wash.addEventListener('click', () => { wash.blur(); ctx.bodyDirt?.wash(); });
+  panel.append(wash);
   const row = document.createElement('div');
   row.className = 'paints';
   panel.append(row);

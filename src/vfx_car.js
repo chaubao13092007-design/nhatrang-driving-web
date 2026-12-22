@@ -199,7 +199,7 @@ export class VehicleVFX {
     attrs.aAlpha.needsUpdate = true;
   }
 
-  emitPuff(x, y, z, vx, vy, vz, isSpray = false, life = 0.95, isSand = false) {
+  emitPuff(x, y, z, vx, vy, vz, isSpray = false, life = 0.95, isSand = false, soil = false) {
     const i = this._sCursor;
     this._sCursor = (this._sCursor + 1) % SMOKE_MAX;
     this._sPos[i * 3 + 0] = x + (Math.random() - 0.5) * 0.24;
@@ -209,9 +209,9 @@ export class VehicleVFX {
     this._sVel[i * 3 + 1] = vy + 0.55 + Math.random() * 0.65;
     this._sVel[i * 3 + 2] = vz + (Math.random() - 0.5) * 0.9;
     if (isSand) {
-      this._sCol[i * 3 + 0] = 0.84;
-      this._sCol[i * 3 + 1] = 0.74;
-      this._sCol[i * 3 + 2] = 0.56;
+      this._sCol[i * 3 + 0] = soil ? 0.46 : 0.84;
+      this._sCol[i * 3 + 1] = soil ? 0.36 : 0.74;
+      this._sCol[i * 3 + 2] = soil ? 0.26 : 0.56;
       this._sKind[i] = 2;
     } else if (isSpray) {
       this._sCol[i * 3 + 0] = 0.78;
@@ -296,10 +296,11 @@ export class VehicleVFX {
       const rub = Math.hypot((w.omega || 0) * R - (w.vx || 0), w.vy || 0);
       const isSmoking = (slip > 0.52 && rub > 2.2) || (car.parkingBrake && speed > 4.2 && !w.front) || (this.forceSmoke && !w.front);
       const isSpraying = surface !== 'sand' && wetness > 0.52 && speed > 10.5 && !w.front;
-      const isSandKick = surface === 'sand' && speed > 3.5;
+      const isSandKick = (surface === 'sand' || (car.surfaceName === 'dirt' && wetness < 0.45)) && speed > 3.5;
+      const soil = surface !== 'sand'; // lề đất trên đèo: bụi nâu, mỏng hơn cát
 
       if (canEmit && isSandKick) {
-        this.emitPuff(cx - this._tmpFwd.x * 0.32, cy + 0.08, cz - this._tmpFwd.z * 0.32, wakeX * 0.75, wakeY * 0.8, wakeZ * 0.75, false, 0.78, true);
+        this.emitPuff(cx - this._tmpFwd.x * 0.32, cy + 0.08, cz - this._tmpFwd.z * 0.32, wakeX * 0.75, wakeY * 0.8, wakeZ * 0.75, false, soil ? 0.6 : 0.78, true, soil);
       } else if (canEmit && isSmoking) {
         this.emitPuff(cx, cy, cz, wakeX * 0.25, 0.25, wakeZ * 0.25, false, 1.05, false);
         this.emitPuff(cx, cy + 0.08, cz, wakeX * 0.35, 0.40, wakeZ * 0.35, false, 0.85, false);
