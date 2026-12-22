@@ -15,6 +15,7 @@ NT_GLB_DIR=<thư mục> python3 tools/city/clean_houses.py        # bỏ nhà đ
 NT_GLB_DIR=<thư mục> python3 tools/city/gen_street_signs.py    # biển tên đường
 NT_GLB_DIR=<thư mục> python3 tools/city/build_lane_graph.py    # làn đường cho xe AI + trụ đèn tín hiệu từng hướng
 NT_GLB_DIR=<thư mục> python3 tools/city/gen_traffic_signs.py   # biển báo + tốc độ tối đa
+NT_GLB_DIR=<thư mục> python3 tools/city/build_walkways.py     # lối đi bộ + chỗ qua đường → assets/data/nt_walkways.bin
 python3 tools/city/dem_land.py                       # (chỉ khi cần) tạo lại data/dem_land.json.gz từ DEM
 ```
 
@@ -33,6 +34,7 @@ Mọi số ngẫu nhiên có hạt giống cố định → lần dựng nào c�
 | `assets/models/nt_city_<ix>_<iz>.glb` | ô 500 m: `NT_Road` (nhựa + vạch sơn cắt sẵn, COLOR_0.a = sơn), `NT_Ground` (vỉa hè, bó vỉa, dải phân cách, cỏ, cát, kè, bờ sông, cầu), `NT_Bld` (nhà thật OSM). Không có pháp tuyến (GLTFLoader/three tự đổ sáng phẳng). |
 | `assets/models/nt_city_water.glb` | `NT_Water` (biển + sông hồ, toạ độ cục bộ x/bắc, xoay -90° quanh X) + `NT_FarLand` (đất liền ngoài vành theo DEM). |
 | `assets/data/nt_gen_houses.bin` | nhà ống phát sinh, 24 byte/căn (định dạng ghi trong `nt_city.json → gen_houses`). Dựng lưới lúc nạp trong `src/city_nt.js`. |
+| `assets/data/nt_walkways.bin` | lối đi bộ cho người (`src/features/pedestrians.js`): chuỗi điểm giữa vỉa hè, quảng trường, bãi cát + cạnh nối góc phố / qua đường trên vạch / ngang miệng hẻm. Định dạng ghi ở đầu `build_walkways.py`. |
 | `assets/data/nt_city.json` | cây (OSM + hàng dừa Trần Phú + cây vỉa hè + công viên), cột đèn, đèn tín hiệu (OSM), mốc công trình (mặt bằng OSM), tên đường chính, điểm xuất phát, tuyến kiểm thử, thống kê. |
 
 ## Hệ toạ độ

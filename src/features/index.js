@@ -9,3 +9,4 @@ import './wipers.js';
 import './infotainment.js';
 import './seat_mirror.js';
 import './cockpit_rig.js';
+import './pedestrians.js';
