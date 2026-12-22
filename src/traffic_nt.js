@@ -1,4 +1,4 @@
-import { LaneSim, KINDS } from './lane_sim.js';
+import { LaneSim, KINDS, boxHit } from './lane_sim.js';
 import { VehicleFleet } from './vehicles_ai.js';
 
 // Xe cộ Nha Trang: nối mô phỏng làn đường (lane_sim.js) với hình xe (vehicles_ai.js), va chạm Rapier và âm thanh.
@@ -31,26 +31,16 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
 
   // Hộp va chạm động học: dùng chung một bể, gắn vào những xe gần người chơi nhất
   const slots = [];
-  const mkSlots = (k, n, h) => { const K = KINDS[k]; for (let i = 0; i < n; i++) { const rb = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500 - slots.length * 5, 0)); world.createCollider(RAPIER.ColliderDesc.cuboid(K.wid / 2, h / 2, K.len / 2).setFriction(0.5), rb); slots.push({ k, h, rb, v: null }); } };
+  const mkSlots = (k, n, h) => { const K = KINDS[k]; for (let i = 0; i < n; i++) { const rb = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500 - slots.length * 5, 0)); world.createCollider(RAPIER.ColliderDesc.cuboid(K.wid / 2, h / 2 + 1, K.len / 2).setFriction(0.5), rb); slots.push({ k, h, rb, v: null }); } };
   if (RAPIER && world) { mkSlots('sedan', 5, 1.4); mkSlots('hatch', 4, 1.45); mkSlots('suv', 5, 1.65); mkSlots('van', 3, 2.2); mkSlots('truck', 3, 2.6); mkSlots('bus', 3, 3.3); mkSlots('scooter', 10, 1.5); }
   const near = [];
   const release = (v) => { if (v.slot) { v.slot.v = null; v.slot.rb.setTranslation({ x: 0, y: -500, z: 0 }, false); v.slot = null; } };
-  // hai hình chữ nhật (xe người chơi, xe v) có chồng nhau không, nới thêm m mét (âm: chỉ tính khi lún sâu)
-  function overlap(v, m) {
-    const K = KINDS[v.k], dx = v.x - player.x, dz = v.z - player.z, a = v.yawOut ?? v.yaw;
-    const A = [[Math.sin(player.yaw), Math.cos(player.yaw)], [Math.sin(a), Math.cos(a)]], H = [[player.hl, player.hw], [K.len / 2, K.wid / 2]];
-    for (const [fx, fz] of A) for (const [ux, uz] of [[fx, fz], [fz, -fx]]) {
-      let r = m;
-      for (let i = 0; i < 2; i++) r += H[i][0] * Math.abs(A[i][0] * ux + A[i][1] * uz) + H[i][1] * Math.abs(A[i][1] * ux - A[i][0] * uz);
-      if (Math.abs(dx * ux + dz * uz) > r) return false;
-    }
-    return true;
-  }
+  const overlap = (v, m) => boxHit(player, v.x, v.z, v.yawOut ?? v.yaw, KINDS[v.k].len / 2, KINDS[v.k].wid / 2, m);
   function assignSlots() {
     near.length = 0;
     for (const v of sim.cars) { const d = (v.x - player.x) ** 2 + (v.z - player.z) ** 2; if (d < 60 * 60) { v._d = d; near.push(v); } }
     near.sort((a, b) => a._d - b._d);
-    for (const v of near) { if (v._d > 100) break; if (v.slot && overlap(v, -0.55)) release(v); } // lún quá sâu: thà xuyên qua còn hơn hất văng xe
+    for (const v of near) { if (v._d > 100) break; if (v.slot && overlap(v, Math.abs(player.v) > 2 ? -0.55 : -0.15)) release(v); } // lún quá sâu: thà xuyên qua còn hơn hất văng xe
     for (const s of slots) if (s.v && (s.v.dead || s.v._d > 65 * 65 || !near.includes(s.v))) { s.v.slot = null; s.v = null; s.rb.setTranslation({ x: 0, y: -500, z: 0 }, false); }
     for (const v of near) if (!v.slot) {
       if (v._d < 100 && overlap(v, 0.15)) continue; // không bật hộp va chạm đè lên xe người chơi (xe sẽ bị hất tung)
@@ -95,7 +85,7 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
       }
       alpha = (sub + 1) / SUB;
       for (const s of slots) if (s.v) {
-        const q = poseAt(s.v, alpha), t = { x: q.x, y: q.y + s.h / 2 + 0.12, z: q.z }, r = { x: 0, y: Math.sin(q.yaw / 2), z: 0, w: Math.cos(q.yaw / 2) };
+        const q = poseAt(s.v, alpha), t = { x: q.x, y: q.y + s.h / 2, z: q.z }, r = { x: 0, y: Math.sin(q.yaw / 2), z: 0, w: Math.cos(q.yaw / 2) };
         if (s.fresh) { s.fresh = false; s.rb.setTranslation(t, true); s.rb.setRotation(r, true); }
         s.rb.setNextKinematicTranslation(t); s.rb.setNextKinematicRotation(r);
       }

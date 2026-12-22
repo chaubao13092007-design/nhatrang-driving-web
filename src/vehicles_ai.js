@@ -1032,9 +1032,9 @@ attribute vec3 aCol;
 attribute vec4 iState;  // quay bánh, bẻ lái, phanh, xi-nhan (bit 1 trái, 2 phải)
 attribute vec4 iMisc;   // fade LOD, cờ tuỳ chọn, số ngẫu nhiên, số biển
 attribute vec3 iColor;
-varying vec4 vState;
-varying vec4 vMisc;
-varying vec3 vPaint;
+flat varying vec4 vState;
+flat varying vec4 vMisc;
+flat varying vec3 vPaint;
 varying vec3 vFix;
 varying vec3 vObj;
 varying vec3 vCamObj;
@@ -1082,9 +1082,9 @@ uniform float uNight;
 uniform float uBlink;
 uniform float uFrame;
 uniform sampler2D uPlate;
-varying vec4 vState;
-varying vec4 vMisc;
-varying vec3 vPaint;
+flat varying vec4 vState;
+flat varying vec4 vMisc;
+flat varying vec3 vPaint;
 varying vec3 vFix;
 varying vec3 vObj;
 varying vec3 vCamObj;
@@ -1117,10 +1117,15 @@ vec3 vehHelmet(float h) {
   return vec3(0.08, 0.1, 0.11);
 }
 // tia mắt trong toạ độ xe cắt elipxôit (người lái, tựa đầu sau kính)
-bool vehEll(vec3 ro, vec3 rd, vec3 c, vec3 r) {
+// tia cắt khối bầu dục: trả khoảng cách tới mặt trước (1e6 = trượt), n = pháp tuyến gần đúng
+float vehEll(vec3 ro, vec3 rd, vec3 c, vec3 r, out vec3 n) {
   vec3 o = (ro - c) / r, d = rd / r;
-  float b = dot(o, d), a = dot(d, d);
-  return b * b - a * (dot(o, o) - 1.0) > 0.0 && b < 0.0;
+  float b = dot(o, d), a = dot(d, d), h = b * b - a * (dot(o, o) - 1.0);
+  n = vec3(0.0, 1.0, 0.0);
+  if (h <= 0.0 || b >= 0.0) return 1e6;
+  float t = (-b - sqrt(h)) / a;
+  n = normalize((o + d * t) / r);
+  return t;
 }
 `;
 
@@ -1138,11 +1143,23 @@ vec3 vehEm = vec3(0.0);
     vehAlb = vec3(0.012, 0.017, 0.022); vehRough = 0.04; vehMetal = 0.25; vehCoat = 1.0;
     vec3 rd = normalize(vObj - vCamObj);
     if (vSeat.y > 0.0) {
-      vec3 s = vSeat;
-      if (vehEll(vCamObj, rd, s + vec3(0.0, 0.07, 0.0), vec3(0.1, 0.125, 0.11))) vehAlb = vec3(0.075, 0.045, 0.032);
-      else if (vehEll(vCamObj, rd, s + vec3(0.0, -0.27, -0.03), vec3(0.24, 0.24, 0.13))) vehAlb = vehCloth(vehHash(9.0)) * 0.22 + 0.004;
-      else if (vehEll(vCamObj, rd, s + vec3(0.0, -0.12, -0.19), vec3(0.14, 0.2, 0.07)) || vehEll(vCamObj, rd, s + vec3(-2.0 * s.x, -0.12, -0.19), vec3(0.14, 0.2, 0.07))) vehAlb = vec3(0.002);
-      else if (vehEll(vCamObj, rd, s + vec3(-s.x, -0.34, 0.38), vec3(0.75, 0.1, 0.28))) vehAlb = vec3(0.003);
+      // người lái + hai ghế trước, lấy vật GẦN mắt nhất (nhìn từ sau thì lưng ghế che người)
+      vec3 s = vSeat, n, c = vec3(0.0), nn = vec3(0.0, 1.0, 0.0);
+      float tb = 1e5, t;
+      t = vehEll(vCamObj, rd, s + vec3(0.0, 0.07, 0.0), vec3(0.082, 0.118, 0.1), n);
+      if (t < tb) { tb = t; nn = n; c = n.z > 0.15 && n.y < 0.6 ? vec3(0.055, 0.032, 0.022) : vec3(0.004); }
+      t = vehEll(vCamObj, rd, s + vec3(0.0, -0.3, 0.0), vec3(0.23, 0.2, 0.11), n);
+      if (t < tb) { tb = t; nn = n; c = vehCloth(vehHash(9.0)) * 0.10 + 0.002; }
+      for (int i = 0; i < 2; i++) {
+        vec3 q = s + vec3(i == 0 ? 0.0 : -2.0 * s.x, 0.0, -0.17);
+        t = vehEll(vCamObj, rd, q + vec3(0.0, 0.02, 0.0), vec3(0.13, 0.085, 0.05), n);
+        if (t < tb) { tb = t; nn = n; c = vec3(0.007); }
+        t = vehEll(vCamObj, rd, q + vec3(0.0, -0.42, 0.0), vec3(0.26, 0.38, 0.08), n);
+        if (t < tb) { tb = t; nn = n; c = vec3(0.006); }
+      }
+      t = vehEll(vCamObj, rd, s + vec3(-s.x, -0.34, 0.38), vec3(0.75, 0.1, 0.28), n);
+      if (t < tb) { tb = t; nn = n; c = vec3(0.004); }
+      if (tb < 1e5) vehAlb = c * (0.45 + 0.55 * nn.y * nn.y + 0.35 * abs(nn.x)) + vec3(0.003, 0.004, 0.005);
     }
   }
   else if (part == 2) { vehRough = 0.55; }
@@ -1264,11 +1281,11 @@ function sharedMaterials() {
           material.clearcoat *= vehCoat;
         #endif`);
   };
-  mat.customProgramCacheKey = () => 'ntVehicle1';
+  mat.customProgramCacheKey = () => 'ntVehicle3';
 
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => { sh.vertexShader = patchVertex(sh.vertexShader); };
-  depth.customProgramCacheKey = () => 'ntVehicleDepth1';
+  depth.customProgramCacheKey = () => 'ntVehicleDepth2';
   shared = { mat, depth };
   return shared;
 }

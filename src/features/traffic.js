@@ -19,7 +19,14 @@ function makeHorn(ac, f1, f2, dur) {
 registerFeature({
   id: 'traffic',
   order: 20,
-  init(ctx) { if (ctx.map.trafficNT) this.onPresetChange(ctx.gfx.name, ctx); },
+  init(ctx) {
+    const T = ctx.map.trafficNT;
+    if (!T) return;
+    this.onPresetChange(ctx.gfx.name, ctx);
+    // dọn chỗ TRƯỚC khi đặt xe xuống, kẻo bước vật lý kế tiếp xe rơi trúng đầu xe khác
+    const tp = ctx.car.teleport;
+    ctx.car.teleport = function (x, y, z, ...r) { T.clearAround(x, z, 14); return tp.call(this, x, y, z, ...r); };
+  },
   onPresetChange(name, ctx) { ctx.map.trafficNT?.setLevel(LEVEL[name] ?? 1); },
   fixedStep(dt, ctx) {
     const T = ctx.map.trafficNT, g = ctx.car.carGroup.position;

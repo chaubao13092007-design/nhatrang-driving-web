@@ -21,6 +21,13 @@ export const KINDS = {
 const G = 9.81, LANE = 3.1;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
+// Hai khung xe chữ nhật có chồng nhau không, nới thêm m mét (m âm: chỉ tính khi lún sâu). p = xe người chơi { x, z, yaw, hl, hw }
+export function boxHit(p, x, z, yaw, hl, hw, m) {
+  const dx = x - p.x, dz = z - p.z, ps = Math.sin(p.yaw), pc = Math.cos(p.yaw), s = Math.sin(yaw), c = Math.cos(yaw), C = Math.abs(ps * s + pc * c), S = Math.abs(ps * c - pc * s);
+  return Math.abs(dx * ps + dz * pc) < p.hl + hl * C + hw * S + m && Math.abs(dx * pc - dz * ps) < p.hw + hl * S + hw * C + m
+    && Math.abs(dx * s + dz * c) < hl + p.hl * C + p.hw * S + m && Math.abs(dx * c - dz * s) < hw + p.hl * S + p.hw * C + m;
+}
+
 export class LaneSim {
   constructor(data, seed = 1) {
     this._r = seed >>> 0;
@@ -427,16 +434,16 @@ export class LaneSim {
   }
 
   _move(v, dt) {
-    const K = v.K, moto = v.k === 'scooter';
+    const K = v.K, moto = v.k === 'scooter', s0 = v.s, lat0 = v.lat, turn0 = v.turning, x0 = v.x, z0 = v.z, yaw0 = v.yaw;
     v.v = Math.max(0, v.v + v.a * dt);
-    if (v.creep > 0) { v.creep -= dt; v.v = Math.max(v.v, 0.8); }
+    if (v.creep > 0) { v.creep -= dt; v.v = Math.max(v.v, 0.7); }
     if (v.v < 0.05 && v.a <= 0) v.v = 0;
     v.stop = v.v < 0.4 ? v.stop + dt : 0;
     if (!v.adm && !v.turning && v.v < 1.5) v.wait += dt;
     v.s += v.v * dt;
     v.spin += (v.v / (moto ? 0.24 : v.k === 'bus' ? 0.48 : 0.32)) * dt;
     if (!v.turning) {
-      if (v.latT !== undefined && !v.adm) { const d = v.latT - v.lat, m = Math.min(moto ? 1.5 : 1.0, 0.06 + v.v * (moto ? 0.35 : 0.14)) * dt; if (moto || this._sideFree(v, v.latT) || Math.abs(d) < 0.3) v.lat += clamp(d, -m, m); }
+      if (v.latT !== undefined && !v.adm) { const d = v.latT - v.lat, m = Math.min(moto ? 1.5 : 1.0, (v.creep > 0 ? 0.35 : 0.06) + v.v * (moto ? 0.35 : 0.14)) * dt; if (moto || this._sideFree(v, v.latT) || Math.abs(d) < 0.3) v.lat += clamp(d, -m, m); }
       if (v.s >= v.e.t1) {
         if (v.out && v.curve && v.adm) {
           const e = v.e, i = e.list.indexOf(v); if (i >= 0) e.list.splice(i, 1);
@@ -465,6 +472,10 @@ export class LaneSim {
     v.yaw += clamp(dy, -2.5 * dt, 2.5 * dt);
     v.yawOut = v.yaw - v.drift;
     v.x = (f.x + r.x) / 2; v.z = (f.z + r.z) / 2; v.y = (f.y + r.y) / 2; v.hx = dx / l; v.hz = dz / l;
+    // chốt chặn: không bao giờ tự lăn vào xe người chơi (đi ra xa thì được)
+    const p = this.player;
+    if (p && x0 !== 0 && turn0 === v.turning && Math.abs(v.x - p.x) < 9 && Math.abs(v.z - p.z) < 9 && boxHit(p, v.x, v.z, v.yawOut, K.len / 2, K.wid / 2, 0.15)
+      && (v.x - p.x) ** 2 + (v.z - p.z) ** 2 < (x0 - p.x) ** 2 + (z0 - p.z) ** 2 + 1e-9) { v.s = s0; v.lat = lat0; v.x = x0; v.z = z0; v.yaw = yaw0; v.yawOut = yaw0 - v.drift; v.v = 0; v.creep = 0; }
     v.pitch = Math.atan2(f.y - r.y, l);
     const st = v.v > 0.4 ? clamp(Math.atan((-rate * K.wb) / Math.max(v.v, 1)), -0.6, 0.6) : v.steer; // > 0: bẻ sang phải? yaw giảm = quay phải
     v.steer += (st - v.steer) * Math.min(1, dt * 7);
