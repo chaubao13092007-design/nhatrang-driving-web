@@ -4,3 +4,5 @@ import './telemetry.js';
 import './brake_glow.js';
 import './car_probe.js';
 import './speed_limit.js';
+import './infotainment.js';
+import './seat_mirror.js';

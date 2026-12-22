@@ -137,6 +137,8 @@ export class RealMirrorSystem {
     this.scene = scene;
     this.car = car;
     this.enabled = true;
+    this.live = true; // false = ngoài khoang lái: không vẽ, kính tối
+    this.renderCount = 0;
     this.ready = false;
     this.mirrors = [];
     this.frame = 0;
@@ -298,6 +300,7 @@ export class RealMirrorSystem {
       const parent = spec.meshName.includes('Interior') && this.car.interiorGroup ? this.car.interiorGroup : wrap;
       parent.add(glass);
 
+      let housingMesh = null;
       if (housingTris.length) {
         const hp = [], hn = [], hu = [];
         for (const t of housingTris) {
@@ -318,6 +321,7 @@ export class RealMirrorSystem {
         housing.castShadow = true;
         housing.receiveShadow = true;
         parent.add(housing);
+        housingMesh = housing;
       }
 
       this.mirrors.push({
@@ -328,6 +332,9 @@ export class RealMirrorSystem {
         rt,
         mat,
         glass,
+        housing: housingMesh,
+        base: { c: c.clone(), n: nDes.clone(), vr: vr0.clone(), vu: vu0.clone() },
+        pivot, hasPivot: !!spec.pivot,
         cM: c.clone(), nM: nDes.clone(), vrM: vr0, vuM: vu0,
         rmin, rmax, umin, umax,
         radius: Math.hypot(wM, hM) * 0.5,
@@ -375,12 +382,46 @@ export class RealMirrorSystem {
 
   setEnabled(on) {
     this.enabled = !!on;
-    for (const m of this.mirrors) m.glass.material = this.enabled ? m.mat : this.fallbackMat;
+    this._applyMaterials();
+  }
+
+  _applyMaterials() {
+    const real = this.enabled && this.live;
+    for (const m of this.mirrors) {
+      m.glass.material = real ? m.mat : this.fallbackMat;
+      m.age = 1000;
+    }
+  }
+
+  // Người lái chỉnh gương (độ): pitchDeg > 0 = nhìn cao hơn, yawDeg > 0 = nhìn lệch sang phải.
+  setAim(name, pitchDeg = 0, yawDeg = 0) {
+    const m = this.mirrors.find((x) => x.name === name);
+    if (!m) return;
+    const Y = new THREE.Vector3(0, 1, 0);
+    const pitch = THREE.MathUtils.degToRad(pitchDeg), yaw = THREE.MathUtils.degToRad(yawDeg);
+    const right = new THREE.Vector3().crossVectors(m.base.n, Y).normalize();
+    const q = new THREE.Quaternion().setFromAxisAngle(Y, yaw).multiply(new THREE.Quaternion().setFromAxisAngle(right, pitch));
+    // gương cửa: kính đẩy ra một chút để mép không lún vào vỏ
+    const out = m.hasPivot ? 0 : Math.abs(Math.sin(yaw)) * (m.rmax - m.rmin) / 2 + Math.abs(Math.sin(pitch)) * (m.umax - m.umin) / 2;
+    const push = m.base.n.clone().multiplyScalar(out);
+    const pos = m.pivot.clone().sub(m.pivot.clone().applyQuaternion(q)).add(push);
+    for (const o of [m.glass, m.housing]) {
+      if (!o) continue;
+      o.quaternion.copy(q);
+      o.position.copy(pos);
+      o.updateMatrix();
+    }
+    m.cM.copy(m.base.c).sub(m.pivot).applyQuaternion(q).add(m.pivot).add(push);
+    m.nM.copy(m.base.n).applyQuaternion(q);
+    m.vrM.copy(m.base.vr).applyQuaternion(q);
+    m.vuM.copy(m.base.vu).applyQuaternion(q);
+    m.age = 1000;
   }
 
   /** Gọi mỗi khung hình, TRƯỚC renderer.render(scene, camera). */
-  update(camera) {
-    if (!this.ready || !this.enabled) return;
+  update(camera, live = true) {
+    if (live !== this.live) { this.live = live; this._applyMaterials(); }
+    if (!this.ready || !this.enabled || !live) return;
     const now = performance.now();
     if (this._lastT) this._avgDt += (Math.min(0.1, (now - this._lastT) / 1000) - this._avgDt) * 0.05;
     this._lastT = now;
@@ -484,12 +525,13 @@ export class RealMirrorSystem {
     cam.matrix.copy(cam.matrixWorld);
 
     // textureMatrix tính theo toạ độ của xe -> ảnh "dính" vào kính khi xe di chuyển
-    m.mat.uniforms.textureMatrix.value.copy(this._bias).multiply(T.pFlat).multiply(cam.matrixWorldInverse).multiply(mw);
+    m.mat.uniforms.textureMatrix.value.copy(this._bias).multiply(T.pFlat).multiply(cam.matrixWorldInverse).multiply(mw).multiply(m.glass.matrix);
 
     const r = this.renderer;
     r.setRenderTarget(m.rt);
     r.clear();
     r.render(this.scene, cam);
+    this.renderCount++;
     m.age = 0;
   }
 
