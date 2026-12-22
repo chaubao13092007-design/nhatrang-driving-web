@@ -285,6 +285,7 @@ export async function buildNhaTrangHeroFacades({ loader, assets = null, parent, 
 
   return {
     group,
+    bays,
     stats: {
       bays: bays.length,
       groundShop: instGS.length,

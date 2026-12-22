@@ -543,6 +543,7 @@ export class OpenWorldMap {
         parent: ntGroup,
         yPlaza: H_PLAZA,
       });
+      this.city.fronts?.setHeroBays(this.heroFacades.bays);
     } catch (e) {
       console.warn('Hero 3D facades build skipped:', e);
     }

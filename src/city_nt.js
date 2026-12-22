@@ -1,3 +1,4 @@
+import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
 import { createWaterShaderMaterial } from './textures.js';
@@ -354,6 +355,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
     uZoneMask: { value: zoneMaskTex },
     uHasZoneMask: { value: zoneMaskTex ? 1.0 : 0.0 },
     uZoneBounds: { value: new THREE.Vector4(zoneBounds[0], zoneBounds[1], zoneBounds[2], zoneBounds[3]) },
+    uFrontR: { value: 150 }, // trong bán kính này chi tiết mặt tiền là 3D thật (house_facades.js)
   };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true });
   m.name = 'NT_Building';
@@ -366,9 +368,10 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
     sh.uniforms.uZoneMask = uniforms.uZoneMask;
     sh.uniforms.uHasZoneMask = uniforms.uHasZoneMask;
     sh.uniforms.uZoneBounds = uniforms.uZoneBounds;
+    sh.uniforms.uFrontR = uniforms.uFrontR;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBldWPos;\nvarying vec3 vBldRPos;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 _bw = modelMatrix * vec4(transformed, 1.0);\nvBldWPos = _bw.xyz;\nvBldRPos = _bw.xyz - cameraPosition;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aWall;\nvarying vec4 vWall;\nvarying vec3 vBldWPos;\nvarying vec3 vBldRPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWall = aWall;\nvec4 _bw = modelMatrix * vec4(transformed, 1.0);\nvBldWPos = _bw.xyz;\nvBldRPos = _bw.xyz - cameraPosition;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
@@ -594,13 +597,17 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             isGlass = max(isGlass, 0.5);
           }
           return vec4(vec3(mix(1.0, shade, fade)), tintMode * step(0.01, fade));
-        }`
+        }
+        ${HOUSE_GLSL_PARS}`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        vec3 _ntEmit;
-        float _ntGlass;
+        vec3 _ntEmit = vec3(0.0);
+        float _ntGlass = 0.0, _ntRough = 0.0;
+        if (vWall.z > 0.5) {
+          ntHouse(diffuseColor.rgb, _ntEmit, _ntGlass, _ntRough); // nhà ống: mặt tiền riêng từng căn
+        } else {
         float _ntUseShop;
         vec3 _ntSkyRefl;
         vec4 _ntF = ntFacade(_ntEmit, _ntGlass, _ntUseShop, _ntSkyRefl);
@@ -614,12 +621,13 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             vec3 glassTint = _ntF.a < 6.5 ? vec3(0.05, 0.08, 0.12) : vec3(0.06, 0.14, 0.22);
             diffuseColor.rgb = mix(diffuseColor.rgb, glassTint * clamp(_ntF.r, 0.55, 1.4), 0.86);
           }
+        }
         }`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.09, _ntGlass);`
+        roughnessFactor = mix(clamp(roughnessFactor + _ntRough, 0.1, 1.0), 0.07, _ntGlass);`
       )
       .replace(
         '#include <metalnessmap_fragment>',
@@ -632,7 +640,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         totalEmissiveRadiance += _ntEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntBld6';
+  m.customProgramCacheKey = () => 'ntBld7';
   return m;
 }
 
@@ -1507,6 +1515,8 @@ function mergeInto(mesh, arrays) {
   const pos = new Float32Array(n0 * 3 + arrays.pos.length);
   const col = new Uint8Array(n0 * 4 + arrays.col.length);
   const idx = new Uint32Array((i0 ? i0.count : 0) + arrays.idx.length);
+  const wall = new Float32Array((n0 + arrays.pos.length / 3) * 4); // nhà OSM để 0 → shader dùng mặt tiền chung
+  wall.set(arrays.wall, n0 * 4);
   if (p0) {
     if (p0.array instanceof Float32Array && p0.itemSize === 3) {
       pos.set(p0.array, 0);
@@ -1523,6 +1533,7 @@ function mergeInto(mesh, arrays) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 4, true));
+  g.setAttribute('aWall', new THREE.BufferAttribute(wall, 4));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();
@@ -1726,6 +1737,22 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   mats.NT_Road.name = 'NT_Road';
   mats.NT_Ground.name = 'NT_Ground';
 
+  // Bản đồ khu thương mại đọc bằng JS (cùng ảnh shader dùng) để không lắp mái hiên đè lên biển hiệu cửa hàng
+  let zonePx = null;
+  try {
+    const im = zoneMaskTex.image, cv = document.createElement('canvas');
+    cv.width = im.width; cv.height = im.height;
+    const cx2 = cv.getContext('2d', { willReadFrequently: true });
+    cx2.drawImage(im, 0, 0);
+    zonePx = { d: cx2.getImageData(0, 0, cv.width, cv.height).data, w: cv.width, h: cv.height };
+  } catch { /* thiếu ảnh thì coi như khu dân cư */ }
+  const zoneIsCommercial = (x, z) => {
+    if (!zonePx) return false;
+    const i = Math.min(zonePx.w - 1, Math.max(0, Math.floor(((x + 4021.1) / 5984.5) * zonePx.w)));
+    const j = Math.min(zonePx.h - 1, Math.max(0, Math.floor(((z + 3478.1) / 6305.4) * zonePx.h)));
+    return zonePx.d[(j * zonePx.w + i) * 4] > 71;
+  };
+
   const stats = { tiles: 0, tris: 0, colliders: 0, genHouses: 0, osmBuildings: data.stats.osm_buildings };
   const T = data.tile_size;
   const bx0 = data.bbox.x0 - data.bbox.ring, bz1 = data.bbox.z1 + data.bbox.ring; // góc tây–nam của lưới ô
@@ -1790,11 +1817,12 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   const gen = parseGenHouses(await genReq, data.gen_houses.palette_srgb, tileOf);
   stats.genHouses = gen.count;
   for (const [file, list] of gen.perTile) getTile(file).gen = list;
+  const fronts = new HouseFronts({ parent: group, perTile: gen.perTile, yBase: data.heights.ground, toLin8: srgbToLin8, isCommercial: zoneIsCommercial });
   const ensureNear = (t) => {
     if (t.genBuilt) return;
     t.genBuilt = true;
     if (!t.gen || !t.gen.length) return;
-    const arrays = genHouseArrays(t.gen, data.heights.ground);
+    const arrays = genHouseArraysDetailed(t.gen, data.heights.ground, srgbToLin8);
     if (t.bld) {
       t.bld.geometry = mergeInto(t.bld, arrays);
     } else {
@@ -2089,7 +2117,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     },
     // [HIỆU NĂNG] gọi mỗi khung hình: ẩn/hiện ô theo camera, nạp/gỡ va chạm theo xe
     update(camPos, carPos) {
-      if (camPos) updateVisibility(camPos);
+      if (camPos) { updateVisibility(camPos); fronts.update(camPos); }
       if (carPos) streamPhysics(carPos, 1);
     },
     streamPhysics,
@@ -2097,11 +2125,19 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     prepareAt(x, z) {
       const p = { x, z };
       updateVisibility(p, true);
+      fronts.update(p, 99);
       phys.pending = true;
       streamPhysics(p, Infinity);
       if (world.updateSceneQueries) world.updateSceneQueries();
     },
+    fronts,
     setQuality({ drawRadius, propRadius, parkTrees }) {
+      if (drawRadius) {
+        const fr = drawRadius <= 560 ? 80 : drawRadius <= 800 ? 130 : drawRadius <= 1300 ? 180 : 230;
+        fronts.setRadius(fr);
+        fronts.temporal = drawRadius > 560; // mức Thấp không có TAA → nhiễu đứng yên
+        if (mats.NT_Building.userData.facadeUniforms) mats.NT_Building.userData.facadeUniforms.uFrontR.value = fr;
+      }
       if (drawRadius) {
         cfg.drawRadius = drawRadius;
         this._wetCap = drawRadius <= 560 ? 0.0 : (drawRadius >= 1100 ? 1.0 : 0.78);
