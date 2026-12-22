@@ -7,15 +7,11 @@ Nền đất liền ngoài vùng phố: Copernicus DEM GLO-30 (© DLR / Airbus, 
 
 ```bash
 pip install shapely pyproj numpy matplotlib          # (dem_land.py cần thêm: tifffile imagecodecs)
-python3 tools/city/build_city.py                     # ~45 s, dựng lại toàn bộ
-python3 tools/city/build_city.py --plots && python3 tools/city/plot_layers.py   # thêm ảnh soát 2D: tools/city/out/layers.png
-# Bắt buộc chạy tiếp bốn bước sau (build_city.py ghi đè nt_city.json nên mất biển tên đường, biển báo, luật tốc độ).
-# Bốn script đọc lưới CHƯA nén: trỏ NT_GLB_DIR vào kết quả build_city.py trước khi nén Meshopt.
-NT_GLB_DIR=<thư mục> python3 tools/city/clean_houses.py        # bỏ nhà đâm xuyên cầu vượt
-NT_GLB_DIR=<thư mục> python3 tools/city/gen_street_signs.py    # biển tên đường
-NT_GLB_DIR=<thư mục> python3 tools/city/build_lane_graph.py    # làn đường cho xe AI + trụ đèn tín hiệu từng hướng
-NT_GLB_DIR=<thư mục> python3 tools/city/gen_traffic_signs.py   # biển báo + tốc độ tối đa
-NT_GLB_DIR=<thư mục> python3 tools/city/build_walkways.py     # lối đi bộ + chỗ qua đường → assets/data/nt_walkways.bin
+GLTFPACK="node .../gltfpack/cli.js" tools/city/rebuild_all.sh /tmp/nt_build   # dựng + mọi bước sau + nén + đóng dấu (~10 phút)
+NT_GLB_DIR=/tmp/nt_build/assets/models python3 tools/city/check_roads.py      # soát mọi làn: hụt mặt đường, vật chắn, gãy bậc
+python3 tools/city/plot_layers.py                    # ảnh soát 2D: tools/city/out/layers.png
+# Thứ tự trong rebuild_all.sh: measure_dual → build_city → gen_real_pois → clean_houses → gen_street_signs → build_lane_graph
+#   → gen_traffic_signs → build_walkways → extract_hero_frontages → gltfpack → stamp_versions. Các script đọc lưới CHƯA nén (NT_GLB_DIR).
 python3 tools/city/dem_land.py                       # (chỉ khi cần) tạo lại data/dem_land.json.gz từ DEM
 ```
 
@@ -47,6 +43,14 @@ Phép chiếu Transverse Mercator k = 1 đặt tâm ở gốc (sai số tỉ l�
 Lòng đường 0 m; vỉa hè / nền ô phố / quảng trường 0,15 m (bó vỉa đứng 0,15 m); mặt nước -0,75 m; chân kè -2 m;
 bãi cát dốc ~3,5 % từ -0,35 m (chân kè) xuống -0,95 m ở mép nước rồi tiếp dưới nước. Cầu dài > 120 m (Trần Phú,
 Xóm Bóng, Hà Ra…) có mặt cầu nâng: dốc 4 %, đường cong đứng 12 m, cao giữa nhịp ≤ 6 m (ƯỚC TÍNH, OSM không có cao độ).
+
+## Đối chiếu ngoài đời (23/12/2026)
+
+- Bề rộng lòng đường của ~30 phố đo trên ảnh vệ tinh: `ROAD_WIDTH_OVERRIDES` trong `build_city.py`; Trần Phú theo từng đoạn: `data/road_widths.json`.
+- `data/node_fix.json`: nút OSM được dời (đường gom cạnh cầu vượt Ngọc Hội vẽ lọt dưới chân dốc).
+- Nút giao Ngọc Hội, Cầu Xóm Bóng, Cầu Phong Châu: cao độ theo quãng đường dọc từng nhánh (`DeckNet`), cầu thẳng vẫn dùng một trục.
+- Bo góc bó vỉa theo cấp đường (9 / 7,5 / 6 / 5 m, hẻm vát 3,5 m, vướng nhà thì nhỏ lại), vuốt bề rộng ở chỗ nối, đảo < 60 m² là đảo sơn.
+- Trong game bấm F9 để đánh dấu chỗ đường sai (toạ độ + link Google Maps được chép sẵn).
 
 ## Quy tắc chính
 

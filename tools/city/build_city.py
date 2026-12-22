@@ -22,7 +22,7 @@ import time
 import numpy as np
 import shapely
 from shapely.geometry import LineString, MultiLineString, Point, Polygon, MultiPolygon, box, GeometryCollection
-from shapely.ops import unary_union, substring
+from shapely.ops import unary_union, substring, polygonize
 from shapely.prepared import prep
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -104,17 +104,46 @@ def norm_road_name(s):
 # Bảng hiệu chỉnh bề rộng lòng đường (m / mỗi chiều hoặc cả đường nếu 2 chiều) theo số liệu thực tế Nha Trang
 # khi OSM thiếu tag `width` (chỉ ~0,3 % đoạn đường có `width` thật). Khóa: (norm_name, is_oneway_or_None)
 ROAD_WIDTH_OVERRIDES = {
-    ('hùng vương', True): 11.0,           # thực tế ~11–12 m (OSM không có lanes/width -> trước bị ép 6 m)
-    ('nguyễn thiện thuật', True): 11.0,   # thực tế ~11 m lòng đường / 20 m lộ giới
-    ('pasteur', True): 11.5,              # thực tế ~12 m lòng đường / 20 m lộ giới
-    ('lý tự trọng', False): 8.0,          # thực tế ~8 m lòng đường (trước mặc định 9 m)
-    ('lê hồng phong', True): 7.5,         # thực tế ~15 m lòng đường (2 × 7,5 m)
-    ('23 tháng 10', True): 9.0,           # thực tế ~23 m (C-to-C 14,3 + 9,0 = 23,3 m)
-    ('vành đai 2', True): 10.5,           # thực tế ~23 m (C-to-C 18 m -> đóng gọn dải phân cách)
-    ('cầu trần phú', True): 11.0,         # thực tế mặt cầu 22 m (C-to-C 9,6 + 11,0 + bó vỉa = 22 m)
-    ('cầu xóm bóng', True): 9.5,          # thực tế mặt cầu 19 m (C-to-C 9,0 + 9,5 + bó vỉa = 19 m)
+    # đo trên ảnh vệ tinh Google Maps 23/12/2026 (lòng đường giữa hai bó vỉa)
+    ('hùng vương', True): 9.0,
+    ('nguyễn thiện thuật', None): 9.5,
+    ('pasteur', None): 11.5,
+    ('thống nhất', False): 10.0,
+    ('nguyễn trãi', None): 10.5,
+    ('ngô gia tự', None): 8.5,
+    ('bạch đằng', None): 8.5,
+    ('biệt thự', None): 9.0,
+    ('lý thánh tôn', None): 10.5,
+    ('trần hưng đạo', None): 10.5,
+    ('quang trung', None): 9.5,
+    ('hoàng hoa thám', None): 9.5,
+    ('thích quảng đức', None): 10.5,
+    ('tố hữu', None): 13.5,
+    ('nguyễn thị minh khai', None): 9.0,
+    ('2 tháng 4', False): 16.5,
+    ('thái nguyên', False): 15.0,
+    ('phong châu', None): 10.7,
+    ('cầu phong châu', None): 10.7,
+    ('cầu sông tắc', None): 10.7,
+    ('tuệ tĩnh', None): 6.5,
+    ('19 tháng 5', True): 7.5,
+    ('vành đai 2', True): 7.2,            # hai làn mỗi chiều, dải phân cách cỏ rộng 11–13 m
+    ('23 tháng 10', True): 9.5,
+    ('cầu trần phú', True): 7.75,         # + dải giữa ~1,8 m + lề bộ hành hai bên (BRIDGE_WALK)
+    ('lý tự trọng', False): 8.0,
+    ('lê hồng phong', True): 7.5,
+    ('cầu xóm bóng', True): 9.5,
     ('cầu hà ra', True): 8.0,
 }
+# lề bộ hành trên cầu (m mỗi bên)
+BRIDGE_WALK = {'cầu trần phú': 2.2, 'cầu xóm bóng': 1.2, 'cầu hà ra': 1.2}
+# đảo tam giác ngoài đời chỉ sơn vạch chéo (toạ độ x, bắc): ngã ba Lê Thánh Tôn – Trần Phú
+PAINTED_ISLANDS = [(-66, 57)]
+# bề rộng theo từng way (measure_dual.py)
+try:
+    WAY_WIDTH = {int(k): v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'road_widths.json'))).items()}
+except FileNotFoundError:
+    WAY_WIDTH = {}
 
 
 def fnum(s):
@@ -146,11 +175,15 @@ def road_from_tags(wid, line, nodes, t):
     w = fnum(t.get('width'))
     nname = norm_road_name(r.name)
     ovr = ROAD_WIDTH_OVERRIDES.get((nname, r.oneway), ROAD_WIDTH_OVERRIDES.get((nname, None)))
+    if nname == '23 tháng 10' and base == 'residential':
+        ovr = 5.0  # đường gom cạnh cầu vượt Ngọc Hội
     is_rbt = t.get('junction') in ('roundabout', 'circular')
     if w is not None and 1.5 <= w <= 40:
         width = w
-    elif ovr is not None:
-        width = ovr
+    elif wid in WAY_WIDTH or ovr is not None:
+        width = WAY_WIDTH.get(wid, ovr)
+        if base in MAJOR and not is_rbt:
+            r.lanes = float(max(2, round(width / 3.4)) if r.oneway else (4 if width >= 13 else 2))
     elif r.lanes and base in LANE_W:
         width = r.lanes * LANE_W[base] + (0.5 if r.lanes <= 3 else 0.0)
     elif r.lanes and base in ('residential', 'unclassified', 'living_street', 'road'):
@@ -169,7 +202,7 @@ def road_from_tags(wid, line, nodes, t):
         diam = max(max(xs_) - min(xs_), max(ys_) - min(ys_))
         if diam < 16.0:
             width = min(width, max(3.5, diam * 0.42))
-    if r.alley:
+    if r.alley and wid not in WAY_WIDTH:
         width = min(width, 3.0 if base == 'service' else 3.5)
     r.width = width
     r.sidewalk = 0.0 if (r.alley or hw.endswith('_link')) else SIDEWALK.get(base, 0.0)
@@ -179,6 +212,204 @@ def road_from_tags(wid, line, nodes, t):
 # ----------------------------------------------------------------------------------------------
 # Tiện ích hình học
 # ----------------------------------------------------------------------------------------------
+def smooth_line(line, hard):
+    """Bo các chỗ nét OSM gấp khúc (> 5°) ở nút không phải ngã ba bằng cung bậc hai; giữ nguyên nút giao (hard)."""
+    c = np.asarray(line.coords)
+    if len(c) < 3:
+        return line
+    out = [tuple(c[0])]
+    for i in range(1, len(c) - 1):
+        a, b = c[i - 1] - c[i], c[i + 1] - c[i]
+        la, lb = np.hypot(*a), np.hypot(*b)
+        if i in hard or min(la, lb) < 0.5:
+            out.append(tuple(c[i]))
+            continue
+        ang = abs(math.pi - math.acos(np.clip(a @ b / (la * lb), -1, 1)))
+        if ang < math.radians(5) or ang > math.radians(75):
+            out.append(tuple(c[i]))
+            continue
+        k = min(0.45 * la, 0.45 * lb, 14.0)
+        p0, p2 = c[i] + a / la * k, c[i] + b / lb * k
+        for t in np.linspace(0, 1, max(3, int(math.degrees(ang) / 4) + 2)):
+            out.append(tuple((1 - t) ** 2 * p0 + 2 * t * (1 - t) * c[i] + t * t * p2))
+    out.append(tuple(c[-1]))
+    return LineString(out)
+
+
+def cut_line(line, end, d0, d1):
+    """Khúc [d0, d1] tính từ đầu (end=0) hoặc từ cuối (end=1), luôn đi RA XA nút."""
+    ln = line if end == 0 else LineString(line.coords[::-1])
+    return substring(ln, d0, min(d1, ln.length))
+
+
+def side_offsets(line, ds, half):
+    """Điểm mép trái/phải của nét tại các khoảng cách ds với nửa bề rộng half(d)."""
+    L_, R_ = [], []
+    for d in ds:
+        p, q0, q1 = line.interpolate(d), line.interpolate(max(0, d - 0.5)), line.interpolate(min(line.length, d + 0.5))
+        u = np.array([q1.x - q0.x, q1.y - q0.y])
+        u /= np.hypot(*u) + 1e-9
+        h = half(d)
+        L_.append((p.x - u[1] * h, p.y + u[0] * h))
+        R_.append((p.x + u[1] * h, p.y - u[0] * h))
+    return L_, R_
+
+
+def tapers(roads):
+    """Đoạn vuốt bề rộng: (1) hai đoạn nối thẳng nhau khác bề rộng; (2) đường đôi nhập thành một đường hai chiều."""
+    at = {}
+    for r in roads:
+        if r.hw == 'service' or r.alley or r.line.length < 4:
+            continue
+        for e in (0, 1):
+            at.setdefault(r.nodes[0 if e == 0 else -1], []).append((r, e))
+
+    def head(r, e):
+        p, q = cut_line(r.line, e, 0, 6).coords[0], cut_line(r.line, e, 0, 6).coords[-1]
+        L_ = math.dist(p, q) or 1
+        return np.array([(q[0] - p[0]) / L_, (q[1] - p[1]) / L_])
+    out = []
+    for nid, arms in at.items():
+        for i in range(len(arms)):
+            for j in range(len(arms)):
+                (r1, e1), (r2, e2) = arms[i], arms[j]
+                if i == j or r1 is r2 or r1.width - r2.width < 0.5 or head(r1, e1) @ head(r2, e2) > -0.86:
+                    continue
+                n_opp = [a for a in arms if a[0] is not r1 and head(*a) @ head(r1, e1) < -0.5]
+                if len(n_opp) > 1:
+                    continue  # nhập đường đôi: xử lý dưới
+                T = min(30.0, max(8.0, (r1.width - r2.width) * 7), r2.line.length * 0.9)
+                ln = cut_line(r2.line, e2, 0, T)
+                ds = np.linspace(0, ln.length, 9)
+                h1, h2 = r1.width / 2, r2.width / 2
+                L_, R_ = side_offsets(ln, ds, lambda d: h1 + (h2 - h1) * (lambda t: t * t * (3 - 2 * t))(d / ln.length))
+                out.append(clean(Polygon(L_ + R_[::-1])))
+        # đường đôi → một đường
+        for r1, e1 in arms:
+            pair = [a for a in arms if a[0] is not r1 and a[0].oneway and a[0].hw in MAJOR and head(*a) @ head(r1, e1) < -0.4]
+            if len(pair) != 2 or r1.hw not in MAJOR:
+                continue
+            h = head(r1, e1)
+            nrm = np.array([-h[1], h[0]])
+            c0 = np.asarray(cut_line(r1.line, e1, 0, 1).coords[0])
+            legs = []
+            for r, e in pair:
+                D = min(38.0, r.line.length * 0.95)
+                ln = cut_line(r.line, e, 0, D)
+                legs.append((((np.asarray(ln.coords[-1]) - c0) @ nrm), ln, r))
+            legs.sort(key=lambda q: q[0])
+            if legs[1][0] - legs[0][0] < 3:
+                continue
+            for sg, (_, ln, r) in zip((-1, 1), legs):
+                L_, R_ = side_offsets(ln, [ln.length], lambda d: r.width / 2)
+                o = max((L_[0], R_[0]), key=lambda p: sg * ((np.asarray(p) - c0) @ nrm))
+                back = c0 + h * 6.0
+                e0 = c0 + nrm * sg * r1.width / 2
+                out.append(clean(Polygon([tuple(back), tuple(back + nrm * sg * r1.width / 2), tuple(e0), o] + [tuple(p) for p in ln.coords[::-1]])))
+    return [p for p in out if not p.is_empty]
+
+
+def corner_fillets(osm, roads, median, blockers):
+    """Bo góc bó vỉa ở ngã ba, ngã tư theo cấp đường; góc vướng nhà/công trình thì bo nhỏ lại."""
+    CLS = {'trunk': 3, 'primary': 3, 'secondary': 3, 'tertiary': 2}
+    use, cls = {}, {}
+    for r in roads:
+        if r.alley or r.hw in ('service', 'track'):
+            continue
+        for i, n in enumerate(r.nodes):
+            use[n] = use.get(n, 0) + (1 if i in (0, len(r.nodes) - 1) else 2)
+            cls.setdefault(n, []).append((CLS.get(r.hw, 1), r.width))
+            if 0 < i < len(r.nodes) - 1:
+                cls[n].append((CLS.get(r.hw, 1), r.width))
+    bufs = [r.line.buffer(r.width / 2, quad_segs=3) for r in roads]
+    tree = shapely.STRtree(bufs)
+    meds = polys(median)
+    mtree = shapely.STRtree(meds) if meds else None
+    btree = shapely.STRtree(blockers)
+    fills = []
+    for n, k in use.items():
+        if k < 3 or n not in osm.xy:
+            continue
+        c = sorted((q[0] for q in cls[n]), reverse=True)
+        w = max(q[1] for q in cls[n])
+        top, sec = c[0], c[-1] if len(c) == 3 else c[2]
+        r0 = {(3, 3): 9.0, (3, 2): 9.0, (2, 2): 7.5, (3, 1): 6.0, (2, 1): 5.0}.get((top, sec), 3.5)
+        p = Point(osm.xy[n])
+        disc = p.buffer(w / 2 + 2.2 * r0 + 4, quad_segs=6)
+        loc = [bufs[i] for i in tree.query(disc)] + ([meds[i] for i in mtree.query(disc)] if mtree else [])
+        S = unary_union(loc).intersection(p.buffer(w / 2 + 5 * r0 + 10, quad_segs=6))
+        done = Polygon()
+        for f in (1.0, 0.7, 0.45):
+            q = r0 * f
+            ns = 6 if r0 > 7 else 4 if r0 > 4 else 1  # hẻm: vát góc
+            C = S.buffer(q, quad_segs=ns).buffer(-q, quad_segs=ns).difference(S)
+            for g in polys(C):
+                if g.area < 0.15 or g.area > 1.2 * r0 * r0 or not disc.contains(g) or done.intersects(g.buffer(-0.05)):
+                    continue
+                if len(btree.query(g.buffer(0.6), predicate='intersects')):
+                    continue
+                fills.append(g.buffer(0.02))
+                done = done.union(g)
+    return fills
+
+
+class DeckNet:
+    """Cầu nhiều nhánh / cầu cong: cao độ theo quãng đường dọc tim nhánh tới đầu cầu gần nhất nối xuống đất."""
+
+    def __init__(self, roads, ground_nodes, H):
+        import heapq
+        self.H = H
+        key = lambda p: (round(p[0], 2), round(p[1], 2))
+        adj, self.lines, term = {}, [], []
+        for r in roads:
+            c = [tuple(p) for p in shapely.segmentize(r.line, 3.0).coords]
+            self.lines.append(c)
+            for a, b in zip(c, c[1:]):
+                d = math.dist(a, b)
+                adj.setdefault(key(a), []).append((key(b), d))
+                adj.setdefault(key(b), []).append((key(a), d))
+            for nid, p in ((r.nodes[0], c[0]), (r.nodes[-1], c[-1])):
+                if nid in ground_nodes:
+                    term.append(key(p))
+        dist = {t: 0.0 for t in term}
+        pq = [(0.0, t) for t in dist]
+        while pq:
+            d, u = heapq.heappop(pq)
+            if d > dist[u]:
+                continue
+            for v, w in adj[u]:
+                if d + w < dist.get(v, 1e18):
+                    dist[v] = d + w
+                    heapq.heappush(pq, (d + w, v))
+        self.term = [np.array(t) for t in dict.fromkeys(term)]
+        self.seg = []
+        for c in self.lines:
+            P = np.array(c)
+            D = np.array([dist.get(key(p), 1e4) for p in c])
+            self.seg.append((P[:-1], P[1:], D[:-1], D[1:]))
+
+    def ramp(self, x, g=0.04):
+        H, Lr = self.H, self.H / g + 12.0
+        x = np.clip(x, 0, Lr)
+        y = np.where(x < 12, g * x * x / 24, g * (x - 6))
+        return np.minimum(np.where(x > Lr - 12, H - g * (Lr - x) ** 2 / 24, y), H)
+
+    def h(self, P):
+        P = np.asarray(P, float).reshape(-1, 2)
+        num, den = np.zeros(len(P)), np.zeros(len(P))
+        for A, B, Da, Db in self.seg:
+            d = B - A
+            t = np.clip(((P[:, None] - A) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-9), 0, 1)
+            q = np.hypot(*(P[:, None] - (A + d * t[..., None])).transpose(2, 0, 1))
+            j = q.argmin(1)
+            i = np.arange(len(P))
+            hh = self.ramp(Da[j] + (Db[j] - Da[j]) * t[i, j])
+            w = 1.0 / (q[i, j] + 0.3) ** 4
+            num += w * hh
+            den += w
+        return num / den
+
+
 def polys(g):
     """Tách một hình bất kỳ thành list Polygon hợp lệ."""
     if g is None or g.is_empty:
@@ -365,7 +596,7 @@ def main():
             cc = np.vstack([head, cc, tail])
         ext.append(LineString(cc))
     coast_mls = unary_union(ext)
-    faces = list(shapely.ops.polygonize(unary_union(list(shapely.get_parts(coast_mls)) + [BBR.exterior])))
+    faces = list(polygonize(unary_union(list(shapely.get_parts(coast_mls)) + [BBR.exterior])))
     segs = []
     for c in shapely.get_parts(coast_mls):
         cc = np.asarray(c.coords)
@@ -410,17 +641,45 @@ def main():
             roads.append(road_from_tags(wid, ln, nds, t))
         elif hw in FOOT:
             foot.append((wid, ln, t))
+    # làm mượt nét gấp (nút giao giữ nguyên vị trí)
+    use_n = {}
+    for r in roads:
+        for i, n in enumerate(r.nodes):
+            use_n[n] = use_n.get(n, 0) + (1 if i in (0, len(r.nodes) - 1) else 2)
+    for r in roads:
+        nid_ = [n for n in r.nodes if n in osm.xy]
+        if len(nid_) == len(r.line.coords) and r.hw != 'track':
+            r.line = smooth_line(r.line, {i for i, n in enumerate(nid_) if use_n[n] > 2})
     log('Đường xe chạy:', len(roads), '— lối đi bộ:', len(foot))
 
-    # cầu cao: gom theo tên, chiều dài > 120 m
+    # đường ven sông vẽ sát mép nước: phần lòng đường lấn ra mặt nước (< 3 m) là kè, không để nước ăn vào đường
+    bank = unary_union([r.line.buffer(r.width / 2 + 0.8, quad_segs=2) for r in roads if not r.bridge and r.hw not in ('service', 'track')])
+    bank = [p for p in polys(bank.intersection(water)) if p.buffer(-1.6).is_empty]
+    water = clean(water.difference(unary_union(bank))) if bank else water
+    log('Kè ven sông trả lại cho đường:', len(bank), 'mảnh,', round(sum(p.area for p in bank)), 'm²')
+
+    # cầu cao: gom theo tên + theo nút chung (nút giao Ngọc Hội gồm vòng xuyến và các nhánh), chiều dài > 120 m
+    cand_b = [r for r in roads if r.bridge and r.hw in MAJOR | {'unclassified', 'residential'}]
+    par = {r.wid: r.wid for r in cand_b}
+
+    def root(x):
+        while par[x] != x:
+            x = par[x]
+        return x
+    first_n, first_nm = {}, {}
+    for r in cand_b:
+        for n in r.nodes:
+            par[root(r.wid)] = root(first_n.setdefault(n, r.wid))
+        if r.name:
+            par[root(r.wid)] = root(first_nm.setdefault(r.name, r.wid))
     bridge_groups = {}
-    for r in roads:
-        if r.bridge and r.hw in MAJOR | {'unclassified', 'residential'}:
-            bridge_groups.setdefault(r.name or f'#{r.wid}', []).append(r)
+    for r in cand_b:
+        bridge_groups.setdefault(root(r.wid), []).append(r)
     elevated = {}
-    for nm, rs in bridge_groups.items():
-        L = max(r.line.length for r in rs)
-        if L >= 120:
+    for rs in bridge_groups.values():
+        if max(r.line.length for r in rs) >= 120:
+            nms = [r.name for r in rs if r.name]
+            nm = max(set(nms), key=lambda q: (nms.count(q), q)) if nms else f'#{rs[0].wid}'
             elevated[nm] = rs
             for r in rs:
                 r.tags = dict(r.tags, _elevated='1')
@@ -433,14 +692,19 @@ def main():
     ground_roads = [r for r in roads if r.wid not in elev_ids]
     flat_bridges = [r for r in ground_roads if r.bridge]
     plain = [r for r in ground_roads if not r.bridge]
-    road_plain = unary_union([rbuf(r) for r in plain])
+    tp_polys = tapers(plain)
+    log('Đoạn vuốt bề rộng:', len(tp_polys))
+    road_plain = unary_union([rbuf(r) for r in plain] + tp_polys)
     road_bridgeflat = unary_union([rbuf(r) for r in flat_bridges]) if flat_bridges else Polygon()
     # cầu cao: mặt bằng + cao độ
     bridges = []
+    ground_node_ids = {n for r in ground_roads for n in r.nodes}
     for nm, rs in elevated.items():
-        fp = unary_union([rbuf(r, cap='flat') for r in rs])
-        # lấp khe giữa 2 chiều (cầu một khối)
-        fp = clean(fp.buffer(4.0, quad_segs=2).buffer(-4.0, quad_segs=2).union(fp))
+        walk = BRIDGE_WALK.get(norm_road_name(nm), 0.0)
+        way = unary_union([rbuf(r, cap='flat') for r in rs] + tapers(rs))
+        fp = unary_union([rbuf(r, walk, cap='flat') for r in rs] + [way])
+        # lấp khe giữa 2 chiều (cầu một khối); vòng xuyến: bo chỗ nhánh nhập vào vòng
+        fp = clean(fp.buffer(4.0, quad_segs=4).buffer(-4.0, quad_segs=4).union(fp))
         ends = []
         for r in rs:
             c = np.asarray(r.line.coords)
@@ -454,11 +718,19 @@ def main():
         sb = ends[np.hypot(*(ends - b).T) < 30].mean(0)
         L = float(np.hypot(*(sb - sa)))
         hmax = round(min(6.0, 0.04 * L / 2.6), 2)
-        bridges.append({'name': nm, 'fp': fp, 'a': sa, 'b': sb, 'L': L, 'hmax': hmax, 'roads': rs})
-        log(f'  cầu "{nm}": dài {L:.0f} m, cao giữa nhịp {hmax} m (ước tính, dốc dẫn 4 %)')
+        nrm = np.array([-(sb - sa)[1], (sb - sa)[0]]) / L
+        dev = max(float(np.ptp((np.asarray(r.line.coords) - sa) @ nrm)) for r in rs)
+        br = {'name': nm, 'fp': fp, 'way': way, 'walk': walk, 'a': sa, 'b': sb, 'L': L, 'hmax': hmax, 'roads': rs, 'net': None}
+        if dev > 8 or len(rs) > 2:
+            br['hmax'] = hmax = 7.0 if len(rs) > 2 else hmax
+            br['net'] = DeckNet(rs, ground_node_ids, hmax)
+        bridges.append(br)
+        log(f'  cầu "{nm}": dài {L:.0f} m, cao giữa nhịp {hmax} m (ước tính, dốc dẫn 4 %)', f"— theo mạng nhánh, {len(br['net'].term)} đầu cầu" if br['net'] else '')
 
     def bridge_h(br, P):
         """Cao độ mặt cầu theo vị trí chiếu lên trục: dốc 4 % với đường cong đứng mềm ở 2 đầu dốc."""
+        if br['net']:
+            return br['net'].h(P).reshape(np.shape(P)[:-1])
         a, b, L, H = br['a'], br['b'], br['L'], br['hmax']
         u = (b - a) / L
         s = np.clip(((P - a) * u).sum(-1), 0, L)
@@ -476,6 +748,23 @@ def main():
     for br in bridges:
         # vùng dốc thấp (< 1,5 m) bị cắt khỏi mặt đất/đường; chỗ cao hơn để đất chạy bên dưới
         fp = br['fp']
+        if br['net']:
+            low = []
+            for r in br['roads']:
+                c = np.asarray(shapely.segmentize(r.line, 2.0).coords)
+                hh = bridge_h(br, c)
+                for i in range(len(c) - 1):
+                    if min(hh[i], hh[i + 1]) < 1.5:
+                        low.append(LineString(c[i:i + 2]).buffer(r.width / 2 + 5, cap_style='flat'))
+            br['ramp_zone'] = clean(fp.intersection(unary_union(low).buffer(0.05)))
+            # gầm quá thấp cho xe chui (mặt cầu < 4,6 m): không để lòng đường chạy vào
+            low = []
+            for r in br['roads']:
+                c = np.asarray(shapely.segmentize(r.line, 2.0).coords)
+                hh = bridge_h(br, c)
+                low += [LineString(c[i:i + 2]).buffer(r.width / 2 + 5, cap_style='flat') for i in range(len(c) - 1) if min(hh[i], hh[i + 1]) < 4.6]
+            br['low_zone'] = clean(fp.buffer(0.3, quad_segs=2).intersection(unary_union(low).buffer(0.05)))
+            continue
         a, b, L = br['a'], br['b'], br['L']
         u = (b - a) / L
         nrm = np.array([-u[1], u[0]])
@@ -494,9 +783,14 @@ def main():
     bridge_fp_all = unary_union([br['fp'] for br in bridges]) if bridges else Polygon()
     ramp_zone = unary_union([br['ramp_zone'] for br in bridges]) if bridges else Polygon()
 
+    low_zone = unary_union([br['low_zone'] for br in bridges if br['net']] or [Polygon()])
+    # …nhưng khúc nối vào đầu cầu vẫn là đường
+    ends_u = unary_union([Point(t).buffer(16) for br in bridges if br['net'] for t in br['net'].term] or [Polygon()])
+    low_zone = low_zone.difference(ends_u)
+
     land_in = clean(land_r.intersection(BB).difference(water))
     road_ground = road_plain.intersection(land_in.buffer(0.01))
-    road_ground = clean(unary_union([road_ground, road_bridgeflat]).intersection(BB).difference(ramp_zone), 0.12)
+    road_ground = clean(unary_union([road_ground, road_bridgeflat]).intersection(BB).difference(ramp_zone).difference(low_zone), 0.12)
     log('Mặt đường (mặt đất):', round(road_ground.area / 1e4, 1), 'ha')
 
     # dải phân cách: khép (closing) các lòng đường một chiều cùng tên (đã bỏ tiền tố "Đường ") rồi trừ mặt đường
@@ -516,9 +810,50 @@ def main():
     median = clean(unary_union(med).difference(road_ground).intersection(land_in), 0.05) if med else Polygon()
     log('Dải phân cách:', round(median.area), 'm²')
 
-    curbstone = clean(road_ground.buffer(0.3, quad_segs=2).difference(road_ground).intersection(land_in), 0.02)
+    # đảo giữa vòng xoay khép kín: trả lại hình tròn (đầu nét các nhánh bo tròn lấn vào đảo)
+    ring_l = [r for r in plain if r.tags.get('junction') in ('roundabout', 'circular')]
+    isl = []
+    for p in polygonize(unary_union([r.line for r in ring_l])) if ring_l else []:
+        near = [r for r in ring_l if r.line.distance(p.exterior) < 0.05]
+        g = p.buffer(-max(r.width for r in near) / 2, quad_segs=6) if near else Polygon()
+        if g.area > 4 and p.area < 6000:
+            core = g.buffer(-1.5)
+            if not any(r.line.intersection(core).length > 4 for r in plain if r.hw != 'service' and r not in near and r.line.intersects(core)):
+                isl.append(g)
+    if isl:
+        road_ground = clean(road_ground.difference(unary_union(isl)))
+        median = clean(median.difference(unary_union([g.buffer(0.05) for g in isl])))
+        median = clean(unary_union([median] + [g.intersection(land_in) for g in isl if g.area < 1500]))
+    log('Đảo vòng xoay:', len(isl))
+
+    # bo góc bó vỉa ở nút giao (không cắt vào nhà OSM)
+    bld_block = [g for _, g, t in osm.areas(lambda t: 'building' in t) if g.intersects(BB)]
+    fillets = corner_fillets(osm, plain, median, bld_block)
+    fill_u = unary_union(fillets).intersection(land_in).difference(ramp_zone).difference(median)
+    log('Góc bo:', len(fillets), 'góc,', round(fill_u.area), 'm²')
+    # mảnh đất lọt thỏm giữa các nhánh rẽ (< 60 m²): ngoài đời là đảo sơn vạch chéo, không phải bồn đất
+    ring_l = [r.line for r in plain if r.tags.get('junction') in ('roundabout', 'circular')]
+    ring_p = prep(unary_union(list(polygonize(unary_union(ring_l))) or [Polygon()]))
+    major_u = prep(unary_union([rbuf(r, 0.3) for r in plain if r.hw in MAJOR]))
+    btree_ = shapely.STRtree(bld_block)
+    road_ground = clean(unary_union([road_ground, fill_u]), 0.12)
+    islands, painted = [], []
+    for p in polys(road_ground):
+        for ring in p.interiors:
+            g = Polygon(ring)
+            if (g.area < 60 or (g.area < 160 and any(g.contains(Point(q)) for q in PAINTED_ISLANDS))) and not ring_p.contains(g.representative_point()) and not len(btree_.query(g, predicate='intersects')) and g.within(land_in):
+                islands.append(g.buffer(0.03))
+                if g.area > 5 and major_u.intersects(g):
+                    painted.append(g)
+    if islands:
+        road_ground = clean(unary_union([road_ground] + islands))
+        median = clean(median.difference(road_ground), 0.02)
+    log('Đảo nhỏ san phẳng:', len(islands), '— sơn vạch chéo:', len(painted))
+
+    curbstone = clean(road_ground.buffer(0.3, quad_segs=1, join_style='mitre', mitre_limit=2).difference(road_ground).intersection(land_in), 0.02)
     side = [r.line.buffer(r.width / 2 + r.sidewalk, quad_segs=3) for r in plain if r.sidewalk > 0]
-    sidewalk = clean(unary_union(side).difference(road_ground).difference(median).difference(curbstone).intersection(land_in), 0.05)
+    side += [g.buffer(2.2, quad_segs=1) for g in polys(fill_u) if g.area > 3] + [g.buffer(2.0, quad_segs=1) for g in tp_polys]
+    sidewalk = clean(unary_union(side).difference(road_ground).difference(median).difference(curbstone).intersection(land_in), 0.08)
     log('Vỉa hè:', round(sidewalk.area / 1e4, 1), 'ha')
 
     # ---------------- vùng đất theo loại ----------------
@@ -595,8 +930,8 @@ def main():
             continue
         if name == 'median':
             # dải hẹp < 2 m: bê tông; rộng hơn: bồn cỏ
-            narrow = [p for p in polys(piece) if p.area / max(p.length, 1) * 2 < 2.0]
-            wide = [p for p in polys(piece) if p.area / max(p.length, 1) * 2 >= 2.0]
+            narrow = [p for p in polys(piece) if p.area / max(p.length, 1) * 2 < 2.6]
+            wide = [p for p in polys(piece) if p.area / max(p.length, 1) * 2 >= 2.6]
             if narrow:
                 ground_parts.append(('median_paved', unary_union(narrow)))
             if wide:
@@ -610,7 +945,9 @@ def main():
     # ---------------- nhà OSM ----------------
     bld_raw = osm.areas(lambda t: 'building' in t and t.get('building') not in ('roof', 'construction', 'no'))
     osm_blds = []
-    cut = road_ground.buffer(0.25, quad_segs=2).union(water).union(ramp_zone)
+    ring_holes = [Polygon(i) for br in bridges if br['net'] for p in polys(br['fp']) for i in p.interiors if Polygon(i).area > 60]
+    under_deck = clean(unary_union([bridge_fp_all.buffer(2.0, quad_segs=2)] + ring_holes))
+    cut = road_ground.buffer(0.25, quad_segs=2).union(water).union(ramp_zone).union(under_deck)
     cut_p = prep(cut)
     for bid, g, t in bld_raw:
         if bid == 232454020:
@@ -655,7 +992,7 @@ def main():
     osm_bu = unary_union([b['g'] for b in osm_blds]).buffer(1.2, quad_segs=1) if osm_blds else Polygon()
     plots = clean(raised_nb.difference(sidewalk).difference(median).difference(curbstone))
     exclusion = unary_union([excl_land, osm_bu, foot_poly, paving, pitch, green, wood, dry, beach,
-                             tth.buffer(18) if tth else Polygon(),
+                             under_deck, tth.buffer(18) if tth else Polygon(),
                              ga_nt.buffer(12) if ga_nt else Polygon(),
                              *custom_lm_polys])
     allowed = clean(plots.difference(exclusion), 0.1)
@@ -806,8 +1143,44 @@ def main():
                 if not oc.is_empty and oc.geom_type == 'LineString':
                     out_w.append(oc.buffer(0.075, cap_style='flat', quad_segs=1))
 
-    for r in plain:
-        lane_markings_for(r, yellow, white)
+    def merge_mask(rs):
+        """Vùng hai đường lớn gần song song chồng lòng lên nhau (nhập/tách): mỗi đường bỏ vạch ở đó."""
+        rs = [r for r in rs if r.hw in MAJOR]
+        fl = [rbuf(r, 0.1, cap='flat') for r in rs]
+        tr = shapely.STRtree(fl)
+        out = {}
+        for i, r in enumerate(rs):
+            acc = []
+            for j in tr.query(fl[i], predicate='intersects'):
+                if j == i:
+                    continue
+                g = fl[i].intersection(fl[j])
+                if g.area < 4:
+                    continue
+                q = g.representative_point()
+                def dir_(ln):
+                    s_ = ln.project(q)
+                    a_, b_ = ln.interpolate(max(0, s_ - 1.5)), ln.interpolate(min(ln.length, s_ + 1.5))
+                    v = np.array([b_.x - a_.x, b_.y - a_.y])
+                    return v / (np.hypot(*v) + 1e-9)
+                if abs(dir_(r.line) @ dir_(rs[j].line)) > 0.72:
+                    acc.append(g)
+            if acc:
+                out[r.wid] = unary_union(acc)
+        return out
+
+    def paint_all(rs, out_y, out_w):
+        mask = merge_mask(rs)
+        for r in rs:
+            y_, w_ = [], []
+            lane_markings_for(r, y_, w_)
+            m = mask.get(r.wid)
+            if m is not None:
+                y_ = [g.difference(m) for g in y_]
+                w_ = [g.difference(m) for g in w_]
+            out_y += y_
+            out_w += w_
+    paint_all(plain, yellow, white)
     inner = road_ground.buffer(-0.25)
     # Vạch qua đường (zebra crosswalks) từ ~122 node highway=crossing + vạch dừng trước đèn tín hiệu
     cross_w = []
@@ -862,9 +1235,16 @@ def main():
                     b_ = (sx - nx_ * (r.width / 2 - 0.35), sy - ny_ * (r.width / 2 - 0.35))
                 cross_w.append(LineString([a_, b_]).buffer(0.20, cap_style='flat', quad_segs=1))
         log('Vạch qua đường (OSM):', n_cross, 'vị trí')
+    # đảo sơn: viền + vạch chéo 45°
+    hatch = []
+    for g in painted:
+        hatch.append(g.buffer(-0.1).difference(g.buffer(-0.28)))
+        x0_, y0_, x1_, y1_ = g.bounds
+        S_ = (x1_ - x0_) + (y1_ - y0_)
+        hatch += [LineString([(x0_ - 1 + q, y0_ - 1), (x0_ - 1 + q - S_ - 2, y0_ + S_ + 1)]).buffer(0.2, cap_style='flat').intersection(g.buffer(-0.1)) for q in np.arange(0, S_ + 2, 1.5)]
     paint_y = clean(unary_union(yellow).intersection(inner).difference(junction)) if yellow else Polygon()
     paint_w_base = clean(unary_union(white).intersection(inner).difference(junction)) if white else Polygon()
-    paint_cross = clean(unary_union(cross_w).intersection(inner)) if cross_w else Polygon()
+    paint_cross = clean(unary_union(cross_w + hatch).intersection(inner)) if cross_w or hatch else Polygon()
     paint_w = clean(unary_union([paint_w_base, paint_cross]).difference(paint_y)) if (not paint_w_base.is_empty or not paint_cross.is_empty) else Polygon()
     asphalt = clean(road_ground.difference(paint_y).difference(paint_w))
     log('Vạch sơn:', round(paint_w.area), 'm² trắng,', round(paint_y.area), 'm² vàng')
@@ -1052,43 +1432,52 @@ def main():
 
     # ---------------- cầu cao ----------------
     deck_col = rgba8(COL['deck'])
+    no_pier = prep(unary_union([road_ground.buffer(0.6, quad_segs=1)] + [rl.buffer(2.6, quad_segs=1) for rl in rail_lines]))
     pw_rgba = (*rgba8((0xe8, 0xe8, 0xe2))[:3], 255)
     py_rgba = (*rgba8((0xe0, 0xb4, 0x2e))[:3], 255)
     for br in bridges:
         k = tile_key(*((br['a'] + br['b']) / 2))
         by_list, bw_list = [], []
-        for r in br['roads']:
-            lane_markings_for(r, by_list, bw_list)
-        br_inner = br['fp'].buffer(-0.2)
+        paint_all(br['roads'], by_list, bw_list)
+        br_inner = br['way'].buffer(-0.2)
+        split = (lambda g: tiles_of(g).items()) if br['net'] else (lambda g: [(k, g)])
         br_py = clean(unary_union(by_list).intersection(br_inner)) if by_list else Polygon()
         br_pw = clean(unary_union(bw_list).intersection(br_inner).difference(br_py)) if bw_list else Polygon()
         br_asph = clean(br['fp'].difference(br_py).difference(br_pw))
         for g_part, rgba in ((br_asph, (0, 0, 0, 0)), (br_pw, pw_rgba), (br_py, py_rgba)):
             if g_part.is_empty:
                 continue
-            gp = segmentize(g_part, 3.0)
-            Tp = triangulate(gp)
-            if len(Tp) == 0:
-                continue
-            Pp = Tp.reshape(-1, 2)
-            hp = bridge_h(br, Pp).reshape(-1, 3)
-            mb(road_mb, k).add_tris(Tp, hp, rgba)
-        fp = segmentize(br['fp'], 3.0)
-        T = triangulate(fp)
-        P = T.reshape(-1, 2)
-        h = bridge_h(br, P).reshape(-1, 3)
+            for k_, piece in split(g_part):
+                Tp = triangulate(segmentize(piece, 3.0))
+                if len(Tp):
+                    mb(road_mb, k_).add_tris(Tp, bridge_h(br, Tp.reshape(-1, 2)).reshape(-1, 3), rgba)
+        # mặt dưới dầm (nhìn từ dưới lên)
+        for k_, piece in split(br['fp']):
+            T = triangulate(segmentize(piece, 3.0))
+            if len(T):
+                Tb = T[:, [0, 2, 1], :]
+                mb(ground_mb, k_).add_tris(Tb, bridge_h(br, Tb.reshape(-1, 2)).reshape(-1, 3) - 1.3, deck_col)
+        # lề bộ hành hai bên + dải giữa cao 0,15 m
+        if br['walk'] > 0:
+            rz = clean(br['fp'].difference(br['way']), 0.02)
+            rz = unary_union([p for p in polys(rz) if p.area > 3])
+            T = triangulate(segmentize(rz, 3.0))
+            mb(ground_mb, k).add_tris(T, bridge_h(br, T.reshape(-1, 2)).reshape(-1, 3) + H_GROUND, rgba8(COL['sidewalk']))
+            Aw, Bw = split_long(*ring_edges(rz), 3.0)
+            ha, hb = bridge_h(br, Aw), bridge_h(br, Bw)
+            mb(ground_mb, k).add_quads(Aw, Bw, ha, ha + H_GROUND, hb, hb + H_GROUND, curb_col)
         # lan can + thành dầm
         A, B = ring_edges(br['fp'])
         A, B = split_long(A, B, 3.0)
         u = (br['b'] - br['a']) / br['L']
         sA = ((A - br['a']) * u).sum(1)
         sB = ((B - br['a']) * u).sum(1)
-        endcap = (np.minimum(np.minimum(sA, sB), np.minimum(br['L'] - sA, br['L'] - sB)) < 0.6) & (np.abs(sA - sB) < 0.3)
+        endcap = np.maximum(bridge_h(br, A), bridge_h(br, B)) < 0.04 if br['net'] else (np.minimum(np.minimum(sA, sB), np.minimum(br['L'] - sA, br['L'] - sB)) < 0.6) & (np.abs(sA - sB) < 0.3)
         # cạnh nối với mặt đường dưới đất (đầu cầu) → không có lan can/thành dầm chắn ngang
         dd = B - A
         nn_ = np.c_[dd[:, 1], -dd[:, 0]] / np.maximum(np.hypot(*dd.T), 1e-9)[:, None]
         Mo = (A + B) / 2 + nn_ * 0.15
-        endcap |= np.array([road_p.contains(Point(m)) for m in Mo]) & (np.minimum(bridge_h(br, A), bridge_h(br, B)) < 0.5)
+        endcap |= np.array([road_p.contains(Point(m)) for m in Mo]) & (np.minimum(bridge_h(br, A), bridge_h(br, B)) < (0.22 if br['net'] else 0.5))
         hA = bridge_h(br, A)
         hB = bridge_h(br, B)
         d = B - A
@@ -1097,6 +1486,8 @@ def main():
             low = min(hA[i], hB[i]) < 1.5
             bot_a = H_BANK if low else hA[i] - 1.3
             bot_b = H_BANK if low else hB[i] - 1.3
+            if br['net']:
+                k = tile_key(*((A[i] + B[i]) / 2))
             mb(road_mb, k)  # đảm bảo ô tồn tại
             mb(ground_mb, k).add_quads(A[i:i + 1], B[i:i + 1], bot_a, hA[i], bot_b, hB[i], deck_col)
             a2, b2 = A[i] - nr[i] * 0.3, B[i] - nr[i] * 0.3
@@ -1104,23 +1495,37 @@ def main():
             mb(ground_mb, k).add_quads(b2[None], a2[None], hB[i], hB[i] + 1.0, hA[i], hA[i] + 1.0, deck_col)
             mb(ground_mb, k).add_raw([[a2[0], a2[1], hA[i] + 1.0], [B[i][0], B[i][1], hB[i] + 1.0], [A[i][0], A[i][1], hA[i] + 1.0],
                                       [a2[0], a2[1], hA[i] + 1.0], [b2[0], b2[1], hB[i] + 1.0], [B[i][0], B[i][1], hB[i] + 1.0]], [deck_col] * 6)
-        # mặt dưới dầm (nhìn từ dưới lên) cho đoạn cao
-        Tb = T[:, [0, 2, 1], :]
-        mb(ground_mb, k).add_tris(Tb, h[:, [0, 2, 1]] - 1.3, deck_col)
-        # trụ cầu mỗi 32 m theo trục (khối hộp 1,6 × 6 m)
-        n_p = int(br['L'] // 32)
-        for j in range(1, n_p + 1):
-            s = j * br['L'] / (n_p + 1)
-            c = br['a'] + u * s
-            hc = float(bridge_h(br, c[None])[0])
-            if hc < 2.5:
-                continue
-            nn = np.array([-u[1], u[0]])
-            hw_ = max(3.0, 0.5 * min(30, br['fp'].intersection(LineString([c - nn * 40, c + nn * 40])).length) - 1.0)
-            corners = [c - u * 0.8 - nn * hw_, c + u * 0.8 - nn * hw_, c + u * 0.8 + nn * hw_, c - u * 0.8 + nn * hw_]
-            for q in range(4):
-                a_, b_ = corners[q], corners[(q + 1) % 4]
-                mb(ground_mb, k).add_quads(np.array([a_]), np.array([b_]), H_BANK - 1, hc - 1.3, H_BANK - 1, hc - 1.3, deck_col)
+        # trụ cầu mỗi 32 m: né lòng đường và đường ray bên dưới (dịch dọc cầu, không được thì bỏ)
+        axes = []
+        if br['net']:
+            for r in br['roads']:
+                axes.append((r.line, max(1.6, r.width / 2 - 1.2)))
+        else:
+            axes.append((LineString([br['a'], br['b']]), None))
+        for ax, hw0 in axes:
+            n_p = max(1, int(ax.length // 32))
+            for j in range(1, n_p + 1):
+                for dj in (0, 4, -4, 8, -8, 12, -12):
+                    s = j * ax.length / (n_p + 1) + dj
+                    if not 1 < s < ax.length - 1:
+                        continue
+                    c, c2 = np.array(ax.interpolate(s).coords[0]), np.array(ax.interpolate(s + 0.5).coords[0])
+                    u = (c2 - c) / 0.5
+                    hc = float(bridge_h(br, c[None])[0])
+                    if hc < 2.5:
+                        continue
+                    nn = np.array([-u[1], u[0]])
+                    hw_ = hw0 or max(3.0, 0.5 * min(30, br['fp'].intersection(LineString([c - nn * 40, c + nn * 40])).length) - 1.0)
+                    corners = [c - u * 0.8 - nn * hw_, c + u * 0.8 - nn * hw_, c + u * 0.8 + nn * hw_, c - u * 0.8 + nn * hw_]
+                    if no_pier.intersects(Polygon(corners)):
+                        continue
+                    k_ = tile_key(*c)
+                    for q in range(4):
+                        a_, b_ = corners[q], corners[(q + 1) % 4]
+                        mb(ground_mb, k_).add_quads(np.array([a_]), np.array([b_]), H_BANK - 1, hc - 1.3, H_BANK - 1, hc - 1.3, deck_col)
+                    break
+        if br['net']:
+            k = tile_key(*((br['a'] + br['b']) / 2))
         br['tile'] = k
 
     # ---------------- khối nhà ----------------
@@ -1347,6 +1752,19 @@ def main():
                     lamps.append(gp(q.x, q.y) + [round(math.atan2(dy * sg, dx * sg), 3)])
     # Đèn đường trên 4 cầu cao (kèm toạ độ Y theo cao độ mặt cầu)
     for br in bridges:
+        if br['net']:
+            for r in br['roads']:
+                for s in np.arange(16.0, r.line.length - 10.0, 34.0):
+                    p, p2 = r.line.interpolate(s), r.line.interpolate(s + 1.0)
+                    dx, dy = p2.x - p.x, p2.y - p.y
+                    hc = float(bridge_h(br, np.array([[p.x, p.y]]))[0])
+                    for sg in ((1,) if r.oneway else (-1, 1)):
+                        off = (r.width / 2 - 0.55 + br['walk']) * sg
+                        q = Point(p.x + dy * off, p.y - dx * off)
+                        if br['way'].buffer(-0.9).contains(q):
+                            continue  # rơi vào lòng nhánh nhập
+                        lamps.append(gp(q.x, q.y) + [round(math.atan2(dy * sg, dx * sg), 3), round(hc + (H_GROUND if br['walk'] else 0), 2)])
+            continue
         u = (br['b'] - br['a']) / br['L']
         nn = np.array([-u[1], u[0]])
         hw_b = 0.5 * min(28, br['fp'].intersection(LineString([(br['a'] + br['b']) / 2 - nn * 25, (br['a'] + br['b']) / 2 + nn * 25])).length) - 0.55
@@ -1356,7 +1774,7 @@ def main():
             hc = float(bridge_h(br, c[None])[0])
             for sg in (-1, 1):
                 q = c + nn * (hw_b * sg)
-                lamps.append(gp(q[0], q[1]) + [round(math.atan2(-u[1] * sg, -u[0] * sg), 3), round(hc, 2)])
+                lamps.append(gp(q[0], q[1]) + [round(math.atan2(-u[1] * sg, -u[0] * sg), 3), round(hc + (H_GROUND if br['walk'] else 0), 2)])
     # Trạm xe buýt (OSM highway=bus_stop)
     bus_stops = []
     if street_tree is not None:
@@ -1511,6 +1929,23 @@ def main():
                       'length_m': round(main_l.length - s_start, 1), 'ways': [r.wid for r in chain]}
         log('Tuyến Trần Phú chiều bắc:', round(main_l.length - s0), 'm phía trước điểm xuất phát,', len(chain), 'way')
 
+    # khoảng cách từ tim lòng phía biển tới giữa dải phân cách (bên trái) và bề rộng dải, theo từng điểm của route (0 = không có dải)
+    route_median = []
+    med_l = polys(median)
+    mt_ = shapely.STRtree(med_l) if med_l else None
+    for i, (x, z) in enumerate(route):
+        j = min(i + 1, len(route) - 1)
+        i0 = j - 1
+        d_ = np.array([route[j][0] - route[i0][0], -(route[j][1] - route[i0][1])])
+        d_ /= np.hypot(*d_) + 1e-9
+        ray = LineString([(x, -z), (x - d_[1] * 14, -z + d_[0] * 14)])
+        best_m = [0, 0]
+        for q in (mt_.query(ray, predicate='intersects') if mt_ else []):
+            I = ray.intersection(med_l[int(q)])
+            if I.length > best_m[1]:
+                best_m = [round(I.centroid.distance(Point(x, -z)), 2), round(I.length, 2)]
+        route_median.append(best_m)
+
     # tuyến kiểm thử có rẽ: từ điểm xuất phát tới Nhà thờ Chính tòa theo đường ngắn nhất (tôn trọng một chiều),
     # bám làn phải (đường 2 chiều lệch phải 1/4 bề rộng)
     route_turns = []
@@ -1584,10 +2019,11 @@ def main():
         'bbox': {'x0': round(x0, 1), 'x1': round(x1, 1), 'z0': round(-y1, 1), 'z1': round(-y0, 1), 'ring': RING},
         'heights': {'road': H_ROAD, 'ground': H_GROUND, 'water': H_WATER, 'bank': H_BANK, 'far_land': H_FAR},
         'tiles': tile_list, 'tile_size': TILE,
-        'spawn': spawn, 'route_tran_phu_north': route, 'route_info': route_info, 'route_turns': route_turns,
+        'spawn': spawn, 'route_tran_phu_north': route, 'route_info': route_info, 'route_median': route_median, 'route_turns': route_turns,
         'trees': trees, 'trees_park': trees_park, 'palms': palms, 'signals': signals, 'lamps': lamps, 'bus_stops': bus_stops,
         'landmarks': marks, 'road_names': names,
-        'bridges': [{'name': br['name'], 'a': gp(*br['a']), 'b': gp(*br['b']), 'length': round(br['L'], 1), 'hmax': br['hmax'], 'tile': list(br['tile'])} for br in bridges],
+        'bridges': [{'name': br['name'], 'a': gp(*br['a']), 'b': gp(*br['b']), 'length': round(br['L'], 1), 'hmax': br['hmax'], 'tile': list(br['tile']),
+                     **({'lines': [[gp(x, y) for x, y in r.line.simplify(1.0).coords] for r in br['roads']]} if br['net'] else {})} for br in bridges],
         'stats': {
             'osm_buildings': len(osm_blds), 'osm_buildings_with_height': sum(1 for b in osm_blds if b['src'] != 'default'),
             'generated_houses': len(gen), 'road_km': round(sum(r.line.intersection(BB).length for r in roads) / 1000, 1),

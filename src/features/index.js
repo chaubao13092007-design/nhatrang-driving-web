@@ -19,3 +19,4 @@ import './soundscape.js';
 import './gamepad_settings.js';
 import './static_world.js';
 import './garage.js';
+import './mark_spot.js';

@@ -24,6 +24,7 @@ if HERE not in sys.path:
 
 import numpy as np
 from osmdata import OSM
+from build_city import road_from_tags
 from shapely.geometry import Point, Polygon
 from shapely.strtree import STRtree
 
@@ -237,7 +238,7 @@ def main():
             ln = osm.way_line(wid)
             if ln and ln.length >= 4.0:
                 road_lines.append(ln)
-                road_meta.append((hw, t.get('name', ''), t.get('oneway') in ('yes', '1', '-1', 'true')))
+                road_meta.append((hw, t.get('name', ''), t.get('oneway') in ('yes', '1', '-1', 'true'), road_from_tags(wid, ln, nds, t).width))
     road_tree = STRtree(road_lines)
 
     # 1. Build NT_ZoneMask.png (256x256 RGBA)
@@ -373,7 +374,7 @@ def main():
         ln_len = max(1e-4, math.hypot(dx, dy))
         nx, ny = dx / ln_len, dy / ln_len  # unit vector from road centerline toward building
         # Place signboard near the sidewalk curb edge so it is cleanly visible to drivers (never buried inside a wall)
-        half_w = {'trunk': 8.0, 'primary': 7.5, 'secondary': 6.0, 'tertiary': 4.8}.get(best_meta[0], 3.8)
+        half_w = best_meta[3] / 2 + 0.3  # mép lòng đường thật (build_city.road_from_tags)
         place_d = min(max(half_w + 1.8, best_d - 1.6), half_w + 5.6)
         sx = proj.x + nx * place_d
         sz = -(proj.y + ny * place_d)

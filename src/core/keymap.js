@@ -26,6 +26,7 @@ export const BINDINGS = [
 
   // ── Mọi lúc ──
   { code: 'F3', where: 'any', action: 'perf', block: 'always', label: 'Bảng hiệu năng' },
+  { code: 'F9', where: 'any', action: 'mark-spot', block: 'always', label: 'Đánh dấu chỗ đường sai' },
   { code: 'KeyP', where: 'any', action: 'on-foot', label: 'Xuống / lên xe' },
   { code: 'KeyO', where: 'any', action: 'cinema', label: 'Chế độ ảnh' },
   { code: 'Escape', where: 'any', action: 'escape', label: 'Thoát chế độ ảnh' },

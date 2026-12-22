@@ -424,6 +424,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
 
   // 2) Dải phân cách giữa đường Trần Phú (đối chiếu baokhanhhoa.vn: đèn LED đôi chữ Y, cờ đôi đỏ, băng rôn dọc, cây bụi & đầu đảo sọc đỏ–trắng!)
   const tpRoute = cityData?.route_tran_phu_north || [];
+  const tpMed = cityData?.route_median || []; // [cách tim lòng phía biển, bề rộng dải] theo từng điểm của tuyến
   const medianLamps = [];
   const medianFlags = [];
   const medianBanners = [];
@@ -443,16 +444,18 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
       const dx = bx - ax, dz = bz - az;
       const len = Math.hypot(dx, dz);
       if (len < 0.5) continue;
-      // Pháp tuyến sang phải (đông): (-dz/len, dx/len) → dải phân cách nằm bên trái (tây) cách tim làn Bắc 6.25 m
+      // Pháp tuyến sang phải (đông): (-dz/len, dx/len) → dải phân cách nằm bên trái (tây), khoảng cách từng chỗ lấy từ bản đồ (route_median)
       const rx = -dz / len, rz = dx / len;
       const yaw = Math.atan2(dx, dz);
       let d = 0;
       while (d <= len) {
         const t = d / len;
         const cx = ax + dx * t, cz = az + dz * t;
-        const mx = cx - rx * 6.25;
-        const mz = cz - rz * 6.25;
-        const validMedian = cz >= -1950 && cz <= 1280 && !(cz > -48 && cz < 252);
+        const [m0, w0] = tpMed[i] || [0, 0], [m1, w1] = tpMed[i + 1] || [0, 0];
+        const mOff = m0 && m1 ? m0 + (m1 - m0) * t : 6.25;
+        const mx = cx - rx * mOff;
+        const mz = cz - rz * mOff;
+        const validMedian = Math.min(w0, w1) > 0.7 && cz >= -1950 && cz <= 1280 && !(cz > -48 && cz < 252);
         if (validMedian && accM >= 32) {
           accM = 0;
           medIdx++;
@@ -619,7 +622,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
   }
 
   // Bỏ những món đặt lấn xuống lòng đường (xe cộ sẽ chạy xuyên qua). Số: khoảng cách tối thiểu tới mép đường.
-  if (inRoad) for (const [list, m] of [[motoPlacements, 0.7], [cafePlacements, 1.1], [cabinetPlacements, 0.4], [hydrantPlacements, 0.2], [binPlacements, 0.3], [qcvnPlacements, 0.2]]) {
+  if (inRoad) for (const [list, m] of [[motoPlacements, 0.7], [cafePlacements, 1.1], [cabinetPlacements, 0.4], [hydrantPlacements, 0.2], [binPlacements, 0.3], [qcvnPlacements, 0.2], [awningPlacements, 1.2], [vShopPlacements, 0.6]]) {
     let n = 0;
     for (const p of list) if (inRoad(p.x, p.z) < -m) list[n++] = p;
     list.length = n;

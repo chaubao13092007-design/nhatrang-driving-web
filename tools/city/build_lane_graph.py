@@ -236,11 +236,11 @@ def main():
             u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d
             w = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d
             hs.append(u * a[1] + w * b[1] + (1 - u - w) * c[1])
-        return 0.0 if not hs else (max(hs) if high else min(hs))
+        return max(hs) if hs and high else 0.0  # đường dưới gầm cầu luôn ở mặt đất (lưới lọc chỉ còn mặt cầu)
     bridge_ids = {w for w, (n, t) in osm.ways.items() if t.get('bridge') not in (None, 'no')}
     out = []
     for s in segs:
-        ln = LineString([P[k] for k in s['n']])
+        ln = bc.smooth_line(LineString([P[k] for k in s['n']]), set())  # cùng cách bo nét với build_city.py
         near_high = len(tree.query(ln.buffer(3), predicate='intersects')) > 0
         hi = s['r'].wid in bridge_ids
         if near_high:

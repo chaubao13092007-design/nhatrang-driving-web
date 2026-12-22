@@ -21,7 +21,7 @@ ORIGIN_WAY = 232454020  # Tháp Trầm Hương
 
 
 class OSM:
-    def __init__(self, path=DATA):
+    def __init__(self, path=DATA, fixes=True):
         with gzip.open(path, 'rt', encoding='utf-8') as f:
             d = json.load(f)
         self.nodes = {int(k): v for k, v in d['nodes'].items()}
@@ -44,6 +44,12 @@ class OSM:
         lons = np.array([self.nodes[i][1] for i in ids])
         xs, ys = self.tf.transform(lons, lats)
         self.xy = {i: (float(x), float(y)) for i, x, y in zip(ids, xs, ys)}
+        # Hiệu chỉnh vài nút OSM vẽ lệch (đường gom nằm lọt dưới dốc cầu vượt…), sinh bởi measure_dual.py: {nút: [dx, dy] mét}
+        fix = os.path.join(HERE, 'data', 'node_fix.json')
+        if fixes and os.path.exists(fix):
+            for k, (dx, dy) in json.load(open(fix)).items():
+                if int(k) in self.xy:
+                    self.xy[int(k)] = (self.xy[int(k)][0] + dx, self.xy[int(k)][1] + dy)
 
     # Toạ độ phẳng (x đông, y bắc). Khi xuất sang game: Z = -y.
     def pt(self, nid):

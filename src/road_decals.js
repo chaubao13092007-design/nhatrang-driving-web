@@ -70,10 +70,14 @@ export function makeRoadDecals({ roadNames, bridges, tileOf, roadUniforms, addHe
   };
   mat.customProgramCacheKey = () => 'ntRoadDecal1';
 
-  const onBridge = (x, z) => (bridges || []).some(({ a, b }) => {
-    const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(-0.4, Math.min(1.4, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
-    return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < 22;
-  });
+  const near = (a, b, x, z, e, r) => {
+    const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(-e, Math.min(1 + e, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z) < r;
+  };
+  // cầu cong / nút giao nhiều nhánh có `lines` (tim từng nhánh); cầu thẳng dùng trục a–b
+  const onBridge = (x, z) => (bridges || []).some(({ a, b, lines }) => lines
+    ? lines.some((l) => l.some((p, i) => i && near(l[i - 1], p, x, z, 0, 14)))
+    : near(a, b, x, z, 0.4, 22));
   const total = WEIGHT.reduce((a, b) => a + b), r = rng(20251222), per = new Map();
   for (const lines of Object.values(roadNames || {})) for (const pts of lines) for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az);

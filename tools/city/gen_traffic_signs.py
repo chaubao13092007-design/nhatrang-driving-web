@@ -125,7 +125,7 @@ def main():
 
     obs = [(x, z, 1.0) for key in ('lamps', 'trees', 'palms') for x, z, *_ in data[key]]
     obs += [(x, z, 2.6) for x, z, *_ in data['bus_stops']] + [(s[0], s[1], 1.6) for s in data['street_signs']]
-    for x, z, yaw, w in data['signals']:
+    for x, z, yaw, w, *_ in data['signals']:
         obs.append((x + math.cos(yaw) * (w / 2 + 1), z - math.sin(yaw) * (w / 2 + 1), 1.8))
     T_obs = STRtree(shapely.points([(o[0], o[1]) for o in obs]))
     signs, sg = [], defaultdict(list)

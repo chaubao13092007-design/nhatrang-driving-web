@@ -71,7 +71,7 @@ def main():
     obs += [(x, z, 0.45) for key in ('trees', 'palms', 'trees_park') for x, z, *_ in data.get(key, [])]
     obs += [(x, z, 1.6) for x, z, *_ in data['bus_stops']]
     obs += [(s[0], s[1], 0.3) for key in ('street_signs', 'traffic_signs') for s in data.get(key, [])]
-    for x, z, yaw, w in data['signals']:
+    for x, z, yaw, w, *_ in data['signals']:
         obs.append((x + math.cos(yaw) * (w / 2 + 1), z - math.sin(yaw) * (w / 2 + 1), 0.4))
     for x, z, r in obs:
         r = max(0.0, r - 0.15)   # người lách sát gốc cây/cột được

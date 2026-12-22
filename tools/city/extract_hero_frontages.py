@@ -12,11 +12,11 @@ import math
 import os
 import struct
 
-ROOT = r"C:\Users\chaub\.gemini\antigravity\scratch\nhatrang-driving-web"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 CITY_JSON = os.path.join(ROOT, "assets", "data", "nt_city.json")
 POI_JSON = os.path.join(ROOT, "assets", "data", "nt_real_pois.json")
 GEN_BIN = os.path.join(ROOT, "assets", "data", "nt_gen_houses.bin")
-MODELS_DIR = os.path.join(ROOT, "assets", "models")
+MODELS_DIR = os.environ.get("NT_GLB_DIR") or os.path.join(ROOT, "assets", "models")  # cần lưới CHƯA nén
 OUT_JSON = os.path.join(ROOT, "assets", "data", "nt_hero_facades.json")
 
 city = json.load(open(CITY_JSON, encoding="utf-8"))
