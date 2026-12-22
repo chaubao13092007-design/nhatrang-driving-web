@@ -1,0 +1,50 @@
+// Xe cộ trên phố: nhịp mô phỏng, mật độ theo mức đồ hoạ / giờ / mưa, còi xe.
+import * as THREE from 'three';
+import { registerFeature } from '../core/features.js';
+
+const LEVEL = { Thap: 0, Vua: 1, Cao: 2, SieuThuc: 3 };
+const P = { x: 0, z: 0, yaw: 0, v: 0 };
+const f = new THREE.Vector3(), cam = new THREE.Vector3(), cf = new THREE.Vector3();
+let hornCar = null, hornMoto = null, lx = null, lz = 0, crash = 0;
+
+// không cho xe hiện ra ngay trong tầm nhìn
+const vis = (x, z, d) => { if (d > 300) return false; const dx = x - cam.x, dz = z - cam.z, l = Math.hypot(dx, dz) || 1; return (dx * cf.x + dz * cf.z) / l > 0.55 || d < 60; };
+
+function makeHorn(ac, f1, f2, dur) {
+  const n = Math.floor(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), s = (p) => Math.tanh(Math.sin(p) * 2.2);
+  for (let i = 0; i < n; i++) { const t = i / ac.sampleRate, e = Math.min(1, t / 0.012) * Math.min(1, (dur - t) / 0.05); d[i] = (s(t * f1 * 6.283) + s(t * f2 * 6.283)) * 0.32 * e; }
+  return b;
+}
+
+registerFeature({
+  id: 'traffic',
+  order: 20,
+  init(ctx) { if (ctx.map.trafficNT) this.onPresetChange(ctx.gfx.name, ctx); },
+  onPresetChange(name, ctx) { ctx.map.trafficNT?.setLevel(LEVEL[name] ?? 1); },
+  fixedStep(dt, ctx) {
+    const T = ctx.map.trafficNT, g = ctx.car.carGroup.position;
+    if (!T || g.x < ctx.cityWestLimit) return;
+    if (lx !== null && Math.hypot(g.x - lx, g.z - lz) > 90) T.reset(); // vừa dịch chuyển
+    lx = g.x; lz = g.z;
+    f.set(0, 0, -1).applyQuaternion(ctx.car.carGroup.quaternion);
+    P.x = g.x; P.z = g.z; P.yaw = Math.atan2(f.x, f.z); P.v = ctx.car.speedMS;
+    T.fixedStep(dt, P, ctx.crowd?.crossers, vis);
+    if (ctx.car.crashSeq !== undefined && ctx.car.crashSeq !== crash) { crash = ctx.car.crashSeq; T.onPlayerHit(); }
+  },
+  update(dt, ctx) {
+    const T = ctx.map.trafficNT;
+    if (!T || ctx.car.carGroup.position.x < ctx.cityWestLimit) return;
+    cam.copy(ctx.camera.position); ctx.camera.getWorldDirection(cf); cf.y = 0; cf.normalize();
+    const night = !!ctx.map._isNight, m = ctx.map._timeMode;
+    T.setConditions(night ? 0.5 : m === 'dawn' ? 0.8 : m === 'sunset' ? 1.15 : 1, 1 - ctx.weather.rainIntensity);
+    T.draw(cam, night || ctx.weather.rainIntensity > 0.5, ctx.time);
+    const a = ctx.audio;
+    while (T.horns.length) {
+      const h = T.horns.pop(), d = Math.hypot(h.x - cam.x, h.z - cam.z);
+      if (ctx.paused || !a?.started || !a.ctx || d > 70) continue;
+      hornCar ||= makeHorn(a.ctx, 415, 520, 0.42); hornMoto ||= makeHorn(a.ctx, 470, 474, 0.20);
+      const k = ctx.camMode === 'Cockpit' ? 0.45 : 1;
+      a._playBuf(h.kind === 'scooter' ? hornMoto : hornCar, (0.30 * k) / (1 + d * 0.12), 0.04, null, h.kind === 'bus' || h.kind === 'truck' ? 0.72 : 1);
+    }
+  },
+});

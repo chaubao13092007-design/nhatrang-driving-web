@@ -550,19 +550,11 @@ export class OpenWorldMap {
       console.warn('Hero 3D facades build skipped:', e);
     }
 
-    // Giao thông AI (ô tô, taxi Mai Linh/Vinasun, xe khách, xe máy) & người đi bộ dạo Quảng trường 2/4
+    // Xe cộ trên phố (src/traffic_nt.js; chạy trong src/features/traffic.js)
     try {
-      this.trafficNT = await buildNhaTrangTraffic({
-        RAPIER: this.RAPIER,
-        world: this.world,
-        parent: ntGroup,
-        cityData: this.city.data,
-        yPlaza: H_PLAZA,
-        loader: this.loader,
-        getSignalPhase: this.city?.getSignalPhase ? (t) => this.city.getSignalPhase(t) : null,
-      });
+      this.trafficNT = await buildNhaTrangTraffic({ RAPIER: this.RAPIER, world: this.world, parent: ntGroup });
     } catch (e) {
-      console.warn('Traffic build skipped:', e);
+      console.warn('Không dựng được giao thông:', e);
     }
 
     // Hòn Tre & núi xa (nt_vista.glb): đúng tỉ lệ thật (xem VISTA_SCALE), tâm trùng gốc, không xoay → Hòn Tre ở phía
@@ -1036,9 +1028,8 @@ export class OpenWorldMap {
     const inNhaTrang = carPos.x > NT_WEST_LIMIT;
     if (this.city) this.city.update(inNhaTrang && camera ? camera.position : null, carPos);
     if (inNhaTrang && !paused) {
-      if (this.city?.updateSignals) this.city.updateSignals(timeSec);
+      if (this.city?.updateSignals) this.city.updateSignals(this.trafficNT ? this.trafficNT.clock : timeSec);
       if (this.tramHuongSquare) this.tramHuongSquare.update(timeSec);
-      if (this.trafficNT) this.trafficNT.update(timeSec, carPos);
     }
     if (this.ntGroup) this.ntGroup.visible = inNhaTrang;
     if (this.otherRegion) this.otherRegion.visible = !inNhaTrang;

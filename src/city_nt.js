@@ -1,3 +1,4 @@
+import { buildSignalLights } from './signal_lights.js';
 import { makeRoadDecals } from './road_decals.js';
 import { makeTrafficSignKit, buildTrafficSigns } from './traffic_signs.js';
 import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
@@ -672,25 +673,6 @@ function makeLampPoolTexture() {
 }
 
 // Tô vôi trắng gốc cây (0..1,45 m đặc trưng phố biển Trần Phú Nha Trang — 0 draw call thêm!)
-function makeSignalTimerTex() {
-  const cv = document.createElement('canvas');
-  cv.width = 128; cv.height = 160;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#0f1419';
-  ctx.fillRect(0, 0, 128, 160);
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(4, 4, 120, 152);
-  ctx.fillStyle = '#22c55e';
-  ctx.font = '700 84px "Consolas", "Courier New", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('28', 64, 84);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 function makeGantrySignTex() {
   const cv = document.createElement('canvas');
   cv.width = 512; cv.height = 176;
@@ -771,12 +753,6 @@ function makePropKit() {
   const visor3 = new THREE.BoxGeometry(0.44, 0.04, 0.22); visor3.translate(-2.78, 4.94, 0.22);
   const sigBox = mergeGeometries([sigBody.toNonIndexed(), visor1.toNonIndexed(), visor2.toNonIndexed(), visor3.toNonIndexed()], false);
   sigBody.dispose(); visor1.dispose(); visor2.dispose(); visor3.dispose();
-  const sigLensR = new THREE.CircleGeometry(0.125, 12);
-  sigLensR.translate(-2.78, 5.50, 0.18);
-  const sigLensY = new THREE.CircleGeometry(0.125, 12);
-  sigLensY.translate(-2.78, 5.18, 0.18);
-  const sigLensG = new THREE.CircleGeometry(0.125, 12);
-  sigLensG.translate(-2.78, 4.86, 0.18);
   const sigTimerGeo = new THREE.BoxGeometry(0.50, 0.62, 0.22);
   sigTimerGeo.translate(-2.22, 5.18, 0.02);
   const sigGantryGeo = new THREE.BoxGeometry(1.85, 0.62, 0.08);
@@ -801,11 +777,10 @@ function makePropKit() {
   const signPole = new THREE.CylinderGeometry(0.026, 0.034, 3.35, 6);
   signPole.translate(0, 1.675, 0);
   const poolTex = makeLampPoolTexture();
-  const sigTimerTex = makeSignalTimerTex();
   const sigGantryTex = makeGantrySignTex();
   return {
     trees, lampPoleArm, lampHead, lampLed, lampPool, waterTank,
-    sigPole, sigBox, sigLensR, sigLensY, sigLensG, sigTimerGeo, sigGantryGeo, bsFrame, bsRoof, signPole,
+    sigPole, sigBox, sigTimerGeo, sigGantryGeo, bsFrame, bsRoof, signPole,
     windUniforms,
     steel: new THREE.MeshStandardMaterial({ color: 0xdce2e8, metalness: 0.42, roughness: 0.38 }),
     tankMat: new THREE.MeshStandardMaterial({ color: 0xdbe2e8, metalness: 0.86, roughness: 0.24 }),
@@ -828,11 +803,7 @@ function makePropKit() {
     lampPoolMeshes: [],
     sigPoleMat: new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.45 }),
     sigBoxMat: new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.5 }),
-    sigTimerMat: new THREE.MeshStandardMaterial({ map: sigTimerTex, emissive: 0x22c55e, emissiveMap: sigTimerTex, emissiveIntensity: 1.4, roughness: 0.32 }),
     sigGantryMat: new THREE.MeshStandardMaterial({ map: sigGantryTex, roughness: 0.38, metalness: 0.08 }),
-    sigLensRMat: new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff2222, emissiveIntensity: 2.2, roughness: 0.3 }),
-    sigLensYMat: new THREE.MeshStandardMaterial({ color: 0x3b2f06, emissive: 0xf59e0b, emissiveIntensity: 0.15, roughness: 0.3 }),
-    sigLensGMat: new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.8, roughness: 0.3 }),
     bsRoofMat: new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.25 }),
     signPlateMat: null,
   };
@@ -1016,14 +987,11 @@ function buildLamps(kit, parent, list) {
 
 // Đèn tín hiệu giao thông tại nút OSM highway=traffic_signals (trụ tay vươn 6,0 m + 3 bóng đỏ/vàng/xanh + đồng hồ đếm ngược + biển chỉ làn xanh)
 function buildSignals(kit, parent, list) {
-  if (!list.length) return;
+  if (!list.length) return null;
   const n = list.length;
   const poles = new THREE.InstancedMesh(kit.sigPole, kit.sigPoleMat, n);
   const boxes = new THREE.InstancedMesh(kit.sigBox, kit.sigBoxMat, n);
-  const lensR = new THREE.InstancedMesh(kit.sigLensR, kit.sigLensRMat, n);
-  const lensY = new THREE.InstancedMesh(kit.sigLensY, kit.sigLensYMat, n);
-  const lensG = new THREE.InstancedMesh(kit.sigLensG, kit.sigLensGMat, n);
-  const timers = new THREE.InstancedMesh(kit.sigTimerGeo, kit.sigTimerMat, n);
+  const timers = new THREE.InstancedMesh(kit.sigTimerGeo, kit.sigBoxMat, n);
   const gantries = new THREE.InstancedMesh(kit.sigGantryGeo, kit.sigGantryMat, n);
   poles.castShadow = boxes.castShadow = true;
   timers.castShadow = gantries.castShadow = false;
@@ -1036,13 +1004,11 @@ function buildSignals(kit, parent, list) {
     d.updateMatrix();
     poles.setMatrixAt(i, d.matrix);
     boxes.setMatrixAt(i, d.matrix);
-    lensR.setMatrixAt(i, d.matrix);
-    lensY.setMatrixAt(i, d.matrix);
-    lensG.setMatrixAt(i, d.matrix);
     timers.setMatrixAt(i, d.matrix);
     gantries.setMatrixAt(i, d.matrix);
   });
-  parent.add(poles, boxes, lensR, lensY, lensG, timers, gantries);
+  parent.add(poles, boxes, timers, gantries);
+  return buildSignalLights(parent, list);
 }
 
 // Nhà chờ xe buýt OSM highway=bus_stop
@@ -1064,9 +1030,9 @@ function buildBusStops(kit, parent, list) {
   parent.add(frames, roofs);
 }
 // lệch sang bên phải hướng đường một nửa bề rộng + 1 m (lên vỉa hè)
-const signalPos = ([x, z, yaw, w]) => {
-  const off = w / 2 + 1.0;
-  return [x + Math.cos(yaw) * off, z - Math.sin(yaw) * off, yaw];
+const signalPos = ([x, z, yaw, w, , grp = 0, off = 0]) => { // → [x, z, yaw, nhóm pha, lệch pha]
+  const side = w / 2 + 1.0;
+  return [x + Math.cos(yaw) * side, z - Math.sin(yaw) * side, yaw, grp, off];
 };
 
 // Nhà ống phát sinh (assets/data/nt_gen_houses.bin, 24 byte/căn) → lưới khối hộp theo từng ô, cùng định dạng đỉnh với
@@ -1560,7 +1526,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     t.park = park ? park.meshes : [];
     t.lod = [palms, street, park].filter(Boolean);
     buildLamps(kit, g, b.lamps);
-    buildSignals(kit, g, b.signals);
+    t.signals = buildSignals(kit, g, b.signals);
     buildBusStops(kit, g, b.busStops);
     decals.build(file, g);
     if (trafficKit) buildTrafficSigns(trafficKit, g, b.traffic, data.heights.ground, LAYER_MAIN_ONLY);
@@ -1847,22 +1813,8 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
       }
       return list;
     },
-    getSignalPhase(timeSec) {
-      const ph = ((timeSec || 0) % 28 + 28) % 28;
-      if (ph < 15) return 'green';
-      if (ph < 18) return 'yellow';
-      return 'red';
-    },
     updateSignals(timeSec) {
-      const ph = this.getSignalPhase(timeSec);
-      if (this._lastSigPhase === ph) return;
-      this._lastSigPhase = ph;
-      kit.sigLensRMat.emissiveIntensity = ph === 'red' ? 2.6 : 0.08;
-      kit.sigLensRMat.color.setHex(ph === 'red' ? 0xff2222 : 0x3a0f0f);
-      kit.sigLensYMat.emissiveIntensity = ph === 'yellow' ? 2.2 : 0.08;
-      kit.sigLensYMat.color.setHex(ph === 'yellow' ? 0xfbbf24 : 0x3b2f06);
-      kit.sigLensGMat.emissiveIntensity = ph === 'green' ? 2.4 : 0.08;
-      kit.sigLensGMat.color.setHex(ph === 'green' ? 0x10b981 : 0x0a2e22);
+      for (const t of tileList) if (t.signals && t.near && t.propsOn) t.signals.update(timeSec);
     },
     streamStats() {
       let near = 0, propsOn = 0;

@@ -9,10 +9,11 @@ Nền đất liền ngoài vùng phố: Copernicus DEM GLO-30 (© DLR / Airbus, 
 pip install shapely pyproj numpy matplotlib          # (dem_land.py cần thêm: tifffile imagecodecs)
 python3 tools/city/build_city.py                     # ~45 s, dựng lại toàn bộ
 python3 tools/city/build_city.py --plots && python3 tools/city/plot_layers.py   # thêm ảnh soát 2D: tools/city/out/layers.png
-# Bắt buộc chạy tiếp ba bước sau (build_city.py ghi đè nt_city.json nên mất biển tên đường, biển báo, luật tốc độ).
-# Ba script đọc lưới CHƯA nén: trỏ NT_GLB_DIR vào kết quả build_city.py trước khi nén Meshopt.
+# Bắt buộc chạy tiếp bốn bước sau (build_city.py ghi đè nt_city.json nên mất biển tên đường, biển báo, luật tốc độ).
+# Bốn script đọc lưới CHƯA nén: trỏ NT_GLB_DIR vào kết quả build_city.py trước khi nén Meshopt.
 NT_GLB_DIR=<thư mục> python3 tools/city/clean_houses.py        # bỏ nhà đâm xuyên cầu vượt
 NT_GLB_DIR=<thư mục> python3 tools/city/gen_street_signs.py    # biển tên đường
+NT_GLB_DIR=<thư mục> python3 tools/city/build_lane_graph.py    # làn đường cho xe AI + trụ đèn tín hiệu từng hướng
 NT_GLB_DIR=<thư mục> python3 tools/city/gen_traffic_signs.py   # biển báo + tốc độ tối đa
 python3 tools/city/dem_land.py                       # (chỉ khi cần) tạo lại data/dem_land.json.gz từ DEM
 ```
