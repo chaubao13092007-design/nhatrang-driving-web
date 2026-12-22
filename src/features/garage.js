@@ -8,7 +8,7 @@ import { RealMirrorSystem } from '../mirrors.js';
 import { CarCluster } from '../gt_cluster.js';
 import { buildPlaceholderVisual } from '../gt_placeholder.js';
 
-const KEY = 'vios.car';
+const KEY = 'vios.car', PAINT = 'gt.paint';
 const entries = new Map(); // id -> { id, spec, car, mirrors, dash, eye, hood, taaBox }
 let ctxRef = null, panel = null, busy = false, currentId = 'vios';
 
@@ -20,15 +20,27 @@ const css = `
 #garage-panel button{display:block;width:100%;text-align:left;margin:6px 0 0;padding:10px 12px;border-radius:10px;border:1px solid rgba(148,163,184,.25);background:#111a2b;color:inherit;font:inherit;cursor:pointer}
 #garage-panel button b{display:block;font-size:15px}
 #garage-panel button span{color:#94a3b8;font-size:12px}
-#garage-panel button[aria-pressed="true"]{border-color:#38bdf8;background:#10283f}`;
+#garage-panel button[aria-pressed="true"]{border-color:#38bdf8;background:#10283f}
+#garage-panel .paints{display:flex;gap:10px;margin-top:12px}
+#garage-panel .credit{margin:12px 0 0;font-size:11px;color:#64748b}
+#garage-panel .credit a{color:#94a3b8}
+#garage-panel .paints[hidden]{display:none}
+#garage-panel .paints i{width:34px;height:34px;border-radius:50%;border:2px solid rgba(148,163,184,.4);cursor:pointer}
+#garage-panel .paints i.on{border-color:#38bdf8;box-shadow:0 0 0 2px rgba(56,189,248,.35)}`;
 
 async function loadVisual(ctx, spec) {
   try {
-    const [{ buildSupercarVisual }, gltf] = await Promise.all([
+    const [{ buildSupercarVisual, setPaint, SUPERCAR_PAINTS }, gltf] = await Promise.all([
       import('../car_materials.js'),
       ctx.map.loadGLB(spec.model),
     ]);
-    return buildSupercarVisual(gltf.scene, { THREE: ctx.THREE });
+    const vis = buildSupercarVisual(gltf.scene, { THREE: ctx.THREE });
+    let saved = null;
+    try { saved = localStorage.getItem(PAINT); } catch { /* trình duyệt chặn lưu */ }
+    vis.paints = { list: SUPERCAR_PAINTS, current: SUPERCAR_PAINTS.some((p) => p.id === saved) ? saved : SUPERCAR_PAINTS[0].id,
+      set(id) { this.current = id; setPaint(vis.root, id); try { localStorage.setItem(PAINT, id); } catch { /* bỏ qua */ } } };
+    setPaint(vis.root, vis.paints.current);
+    return vis;
   } catch (err) {
     console.warn('[garage] chưa nạp được mô hình siêu xe, dùng thân xe tạm:', err?.message || err);
     return buildPlaceholderVisual(spec.config);
@@ -49,7 +61,7 @@ async function buildEntry(ctx, id) {
   const dash = new CarCluster(car, vis.dims.cluster);
   const b = spec.body, H = car.comHeightOffset;
   const taaBox = new ctx.THREE.Box3(new ctx.THREE.Vector3(-b.halfW, 0.04 - H, -b.halfL), new ctx.THREE.Vector3(b.halfW, b.height - H, b.halfL));
-  return { id, spec, car, mirrors, dash, eye, hood: spec.hoodCam, taaBox, name: spec.name };
+  return { id, spec, car, mirrors, dash, eye, hood: spec.hoodCam, taaBox, name: spec.name, paints: vis.paints };
 }
 
 async function select(id, { boot = false } = {}) {
@@ -98,6 +110,17 @@ async function select(id, { boot = false } = {}) {
 
 function refresh() {
   for (const b of panel.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.car === currentId));
+  // ô màu sơn: chỉ xe nào có bảng màu mới hiện
+  const row = panel.querySelector('.paints'), P = entries.get(currentId)?.paints;
+  row.hidden = !P; row.replaceChildren();
+  if (P) for (const p of P.list) {
+    const s = document.createElement('i');
+    s.title = p.name; s.role = 'button';
+    s.style.background = '#' + p.color.toString(16).padStart(6, '0');
+    s.className = p.id === P.current ? 'on' : '';
+    s.addEventListener('click', () => { P.set(p.id); refresh(); });
+    row.append(s);
+  }
 }
 
 function buildPanel(ctx) {
@@ -120,6 +143,13 @@ function buildPanel(ctx) {
     b.addEventListener('click', async () => { b.blur(); if (id === currentId || await select(id)) panel.hidden = true; });
     panel.append(b);
   }
+  const row = document.createElement('div');
+  row.className = 'paints';
+  panel.append(row);
+  const cr = document.createElement('p'); // CC BY 4.0 bắt buộc ghi công ngay trong game
+  cr.className = 'credit';
+  cr.innerHTML = 'Thân và khoang lái GT Flat-6 dựng từ <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">CarConcept</a> © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, đã chỉnh sửa.';
+  panel.append(cr);
   for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'wheel']) panel.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
   document.body.append(panel);
   refresh();

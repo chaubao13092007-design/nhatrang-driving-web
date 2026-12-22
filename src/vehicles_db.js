@@ -9,10 +9,10 @@ export const SUPERCAR_CONFIG = {
   rootName: 'GT_Root',
   drive: 'rear',
   mass: 1450,
-  wheelbase: 2.457,
-  trackFront: 1.63,
-  trackRear: 1.58,
-  wheelRadius: 0.35,
+  wheelbase: 2.6, // theo mô hình (dims trong supercar_gt.glb)
+  trackFront: 1.71,
+  trackRear: 1.71,
+  wheelRadius: 0.357,
   tyreWidth: 0.29,
   wheelInertia: 1.4,
   frontWeight: 0.4,
@@ -137,7 +137,7 @@ export const SUPERCAR_CONFIG = {
   vscUndersteerK: 0.0012,
 
   headlightPos: [0.66, 0.16, -2.08],
-  hullScale: [1.1, 0.9, 1.02],
+  hullScale: [1.17, 0.7, 0.95],
 };
 
 export const SUPERCAR_SPEC = validateVehicleSpec({
@@ -150,7 +150,7 @@ export const SUPERCAR_SPEC = validateVehicleSpec({
   cluster: { pos: [0.34, 0.83, 0.5], width: 0.3, tilt: -0.12 }, // đồng hồ canvas (toạ độ mô hình)
   hoodCam: [0, 0.95, -1.05], // toạ độ carGroup, y tính từ mặt đường
   steeringTilt: 20,
-  body: { halfW: 1.05, height: 1.4, halfL: 2.4 }, // hộp bao cho TAA
+  body: { halfW: 1.06, height: 1.2, halfL: 2.3 }, // hộp bao cho TAA
 });
 
 export const VEHICLES = {
