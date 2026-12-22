@@ -34,7 +34,8 @@
       "./src/features/brake_glow.js": "./src/features/brake_glow.js?v=0103558f",
       "./src/features/car_probe.js": "./src/features/car_probe.js?v=43b028ab",
       "./src/features/cockpit_rig.js": "./src/features/cockpit_rig.js?v=945690d3",
-      "./src/features/index.js": "./src/features/index.js?v=9f124362",
+      "./src/features/gamepad_settings.js": "./src/features/gamepad_settings.js?v=22f567a8",
+      "./src/features/index.js": "./src/features/index.js?v=0b1b2d15",
       "./src/features/infotainment.js": "./src/features/infotainment.js?v=8a03086c",
       "./src/features/pedestrians.js": "./src/features/pedestrians.js?v=fec63338",
       "./src/features/road_feel.js": "./src/features/road_feel.js?v=2bf5de6e",
@@ -44,7 +45,7 @@
       "./src/features/traffic.js": "./src/features/traffic.js?v=50be5b82",
       "./src/features/wipers.js": "./src/features/wipers.js?v=badd9533",
       "./src/fsr1_pass.js": "./src/fsr1_pass.js?v=9e6c06bb",
-      "./src/gamepad.js": "./src/gamepad.js?v=18fc95a9",
+      "./src/gamepad.js": "./src/gamepad.js?v=e867f9b1",
       "./src/gpu_timer.js": "./src/gpu_timer.js?v=375f3545",
       "./src/graphics.js": "./src/graphics.js?v=bf0fae0e",
       "./src/house_facades.js": "./src/house_facades.js?v=e1f1ac20",
@@ -53,7 +54,7 @@
       "./src/landmark_tramhuong.js": "./src/landmark_tramhuong.js?v=7d7960f6",
       "./src/landmarks_nt.js": "./src/landmarks_nt.js?v=ea189a15",
       "./src/lane_sim.js": "./src/lane_sim.js?v=dd8c3bf7",
-      "./src/main.js": "./src/main.js?v=baeb0827",
+      "./src/main.js": "./src/main.js?v=6eb32728",
       "./src/minimap.js": "./src/minimap.js?v=6b203246",
       "./src/mirrors.js": "./src/mirrors.js?v=9133d737",
       "./src/missions.js": "./src/missions.js?v=5ac96675",
@@ -181,6 +182,7 @@
       <button id="btn-autoclutch" class="ctrl-btn">🦶 Hỗ trợ côn: TẮT (U)</button>
       <button id="btn-mirrors" class="ctrl-btn active">🪞 Gương phản chiếu: BẬT</button>
       <span id="gp-badge" class="ctrl-btn">🎮 Tay cầm: Chưa cắm</span>
+      <button id="btn-gamepad" class="ctrl-btn">🎛️ Chỉnh tay cầm / vô lăng</button>
       <button id="btn-help" class="ctrl-btn">❓ Hướng dẫn phím tắt (/)</button>
     </div>
   </aside>
@@ -208,6 +210,8 @@
       <li class="pad-l1"><b>Kiểu nút 1 (mặc định):</b> <kbd>RB</kbd> Lên số • <kbd>LB</kbd> Về số • <kbd>LB + RB</kbd> cùng lúc: về N • <kbd>B</kbd> Đèn • <kbd>Giữ X 1 s</kbd> Số sàn ↔ Tự động • <kbd>D-pad ←/→</kbd> Xi-nhan. Mẹo: cò LT và nút LB cùng dùng ngón trỏ trái, nên khi vừa phanh vừa về số hãy đặt ngón giữa lên cò, ngón trỏ lên nút vai (hoặc dùng kiểu 2)</li>
       <li class="pad-l2"><b>Kiểu nút 2 (số ở nút mặt, như Forza):</b> <kbd>B</kbd> Lên số • <kbd>X</kbd> Về số • <kbd>B + X</kbd> cùng lúc (hoặc bấm liền nhau trong 0,2 s bằng một ngón): về N • <kbd>LB</kbd>/<kbd>RB</kbd> Xi-nhan trái/phải (chạm = nháy 3 lần, giữ = giữ luôn, LB + RB = khẩn cấp), tay không phải rời cần lái • <kbd>D-pad →</kbd> Đèn • <kbd>Giữ D-pad ← 1 s</kbd> Số sàn ↔ Tự động. Về số làm máy vọt lên nhiều thì côn tự nhả chậm hơn cho đỡ giật. Đang giữ côn mà nhấc ngón cái khỏi cần để bấm B/X thì côn vẫn được giữ (không bấm thì côn nhả từ từ). Ngón cái phải không giữ côn được khi bấm B/X, nên khi xe đang chạy côn tự nhấp lúc sang số; lúc dừng xe côn được giữ tới khi bạn kéo cần phải xuống, rồi bạn tự nhả côn để cho xe đi</li>
       <li><kbd>Giữ View + chạm Y</kbd> Đổi kiểu nút 1 ↔ 2 (máy nhớ lựa chọn). Sang số luôn phải đạp côn; vào số sai kêu rột rột và cần số ở lại số cũ</li>
+      <li><kbd>Giữ View + chạm D-pad ↑</kbd> Đổi nấc gạt mưa • <kbd>Giữ View + chạm D-pad ↓</kbd> Hạ / nâng kính</li>
+      <li>Vùng chết, độ cong, độ nhạy, độ mạnh rung và vô lăng: mở ngăn cài đặt nhanh → "Chỉnh tay cầm / vô lăng"</li>
       <li>Đang chạy mà ở N: bấm nút lên số là vào thẳng số hợp tốc độ (số vừa rời, hoặc số thấp nhất máy chưa gào)</li>
       <li><kbd>Giữ D-pad ↑</kbd> Đề / tắt máy (số sàn: phải đạp hết côn) • <kbd>D-pad ↓</kbd> Phanh tay: dưới 10 km/h bấm = kéo/nhả, nhanh hơn chỉ phanh khi đang giữ</li>
       <li>Xi-nhan (kiểu 1: <kbd>D-pad ←/→</kbd>, kiểu 2: <kbd>LB/RB</kbd>): chạm = nháy 3 lần (chuyển làn), <kbd>giữ 0,3 s</kbd> = giữ luôn, tự tắt khi trả lái • <kbd>Menu ≡</kbd> Đèn khẩn cấp (bật/tắt)</li>
@@ -216,7 +220,7 @@
       <li>Nút đèn: chạm = bật/tắt • giữ = pha ↔ cốt • chạm hai lần (giữ lần hai) = nháy pha, giữ bao lâu sáng bấy lâu</li>
       <li><kbd>A</kbd> Đổi góc nhìn (giữ 1 s: TRC/VSC) • <kbd>Y</kbd> Mở/đóng bảng này, game tạm dừng khi bảng mở (giữ 0,5 s: Hỗ trợ côn)</li>
       <li><kbd>View/Back</kbd> chạm: ngoái nhìn sau (số tiến: 1,2 giây rồi quay lại; số lùi: giữ nguyên tới khi chạm lại, vẫn kéo côn bằng cần phải được) • giữ 1 s: Đặt lại xe • <kbd>R3</kbd> không dùng (tránh bấm nhầm khi kéo côn)</li>
-      <li>Rung: ABS (tay cầm có rung cò thì rung ở cò trái), đề máy, máy nổ, tắt máy, vào số (cả số tự động), vào số trượt (rột rột), chết máy, máy ì (số cao, vòng tua thấp mà đạp ga), vòng tua cao và chạm giới hạn vòng tua, côn trượt, bánh trước quay trượt, cua sát giới hạn (lốp trước rè nhẹ, đuôi trượt rung đập), mặt đường (gờ, ổ gà, vạch rung, đường xấu; bánh trái rung bên trái, bánh phải rung bên phải), va chạm. Mở bảng này thì tắt rung. Rung cần Chrome, Edge hoặc Safari (Firefox chưa hỗ trợ)</li>
+      <li>Rung: ABS (tay cầm có rung cò thì rung ở cò trái), đề máy, máy nổ, tắt máy, vào số (cả số tự động), vào số trượt (rột rột), chết máy, máy ì (số cao, vòng tua thấp mà đạp ga), vòng tua cao và chạm giới hạn vòng tua, côn trượt, bánh trước quay trượt, cua sát giới hạn (lốp trước rè nhẹ, đuôi trượt rung đập), mặt đường (gờ, ổ gà, vạch rung, đường xấu; bánh trái rung bên trái, bánh phải rung bên phải), cát (rè trầm), bánh đi qua vũng nước (rung đúng bên), va chạm. Mở bảng này thì tắt rung. Rung cần Chrome, Edge hoặc Safari (Firefox chưa hỗ trợ)</li>
       <li style="color:#38bdf8;font-weight:700;margin-top:6px;">⌨️ BÀN PHÍM & CHUỘT:</li>
       <li><kbd>W/S/A/D</kbd> Ga/Phanh/Lái • <kbd>Shift trái</kbd> Côn • <kbd>E/Q</kbd> Lên/Về số • <kbd>Giữ I</kbd> Đề/Tắt máy (số sàn: giữ Shift)</li>
       <li><kbd>Space</kbd> Phanh tay (trên 10 km/h: chỉ khi giữ) • <kbd>V</kbd> Góc nhìn • <kbd>M</kbd> Số sàn ↔ Tự động • <kbd>U</kbd> Hỗ trợ côn • <kbd>T</kbd> TRC/VSC • <kbd>B</kbd> ABS • <kbd>R</kbd> Đặt lại xe</li>
@@ -304,6 +308,6 @@
   </div>
   <!-- [MỚI khuôn thành phố] Ghi công dữ liệu OSM (giấy phép ODbL) — nhỏ, góc dưới phải, chỉ hiện ở bản đồ Nha Trang -->
   <div id="osm-attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
-  <script type="module" src="./src/main.js?v=baeb0827"></script>
+  <script type="module" src="./src/main.js?v=6eb32728"></script>
 </body>
 </html>

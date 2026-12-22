@@ -10,3 +10,4 @@ import './infotainment.js';
 import './seat_mirror.js';
 import './cockpit_rig.js';
 import './pedestrians.js';
+import './gamepad_settings.js';
