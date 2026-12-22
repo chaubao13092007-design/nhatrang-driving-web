@@ -316,13 +316,17 @@ function makeGroundMaterial() {
             diffuseColor.rgb *= mix(1.0, _tileMul, _gFade * 0.94);
             _tileGloss = (1.0 - _grout) * (0.12 + 0.14 * _tId) * _gFade;
           } else if (_isGrassCol) {
-            // Thảm cỏ công viên & dải phân cách: dịu độ bão hòa về xanh ô-liu ven biển thực tế (hết cỏ xanh nhựa!)
-            float _n1 = grNoise(vGrWPos.xz * 0.085);
-            float _n2 = grNoise(vGrWPos.xz * 0.34);
-            float _n3 = grNoise(vGrWPos.xz * 1.45);
-            float _blade = (grNoise(vGrWPos.xz * 6.5) - 0.5) * 0.10 * _gFade;
-            vec3 _grassTint = mix(vec3(0.54, 0.65, 0.42), vec3(0.70, 0.78, 0.52), _n1);
-            diffuseColor.rgb *= _grassTint * (0.82 + 0.22 * _n2 + 0.09 * _n3 * _gFade + _blade);
+            // Thảm cỏ lá gừng ven biển: xanh ô-liu, chỗ dày chỗ thưa, mảng ngả vàng và lộ đất; ngọn cỏ là nhiễu cao tần
+            // (mờ dần theo cỡ điểm ảnh nên không nhấp nháy)
+            float _px = max(fwidth(vGrWPos.x), fwidth(vGrWPos.z));
+            float _n1 = grNoise(vGrWPos.xz * 0.085), _n2 = grNoise(vGrWPos.xz * 0.34 + 7.0), _n3 = grNoise(vGrWPos.xz * 1.45);
+            float _b1 = grNoise(vec2(vGrWPos.x * 9.0 + _n3 * 3.0, vGrWPos.z * 23.0)), _b2 = grNoise(vec2(vGrWPos.x * 61.0, vGrWPos.z * 38.0));
+            float _bl = mix(0.5, _b1, 1.0 - smoothstep(0.03, 0.10, _px)) * 0.6 + mix(0.5, _b2, 1.0 - smoothstep(0.008, 0.03, _px)) * 0.4;
+            vec3 _grs = mix(vec3(0.050, 0.092, 0.026), vec3(0.098, 0.138, 0.044), _n1 * 0.55 + _n2 * 0.45);
+            float _dry = smoothstep(0.60, 0.86, _n2 * 0.6 + _n3 * 0.4);
+            _grs = mix(_grs, vec3(0.165, 0.150, 0.070), _dry * 0.65);
+            _grs = mix(_grs, vec3(0.150, 0.118, 0.080), smoothstep(0.74, 0.90, _n3 * 0.55 + _n1 * 0.45) * 0.8);
+            diffuseColor.rgb = _grs * mix(0.45, 1.55, _bl);
           }
         } else if (vGrWPos.y > -0.1 && vGrWPos.y < 0.25) {
           // Thành đứng bó vỉa đá granite tự nhiên xám sáng: vệt ố rãnh thoát nước + khe nối khối đá 0,85 m
@@ -335,10 +339,10 @@ function makeGroundMaterial() {
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(mix(0.88, 0.66, _tileGloss), 0.18, _wetSand);`
+        roughnessFactor = _isGrassCol ? 0.97 : mix(mix(0.88, 0.66, _tileGloss), 0.18, _wetSand);`
       );
   };
-  m.customProgramCacheKey = () => 'ntGroundTile4';
+  m.customProgramCacheKey = () => 'ntGroundTile5';
   return m;
 }
 
