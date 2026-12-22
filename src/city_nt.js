@@ -6,6 +6,7 @@ import { addTrimeshCollider } from './world_cities.js';
 import { createWaterShaderMaterial } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assetUrl } from './core/asset_versions.js';
+import { makeTreeKit, buildStreetTrees, buildCoconutPalms, updateTreeLOD } from './trees_nt.js';
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OpenStreetMap (© OpenStreetMap contributors, ODbL).
 // Dữ liệu sinh offline bằng tools/city/build_city.py:
@@ -671,21 +672,6 @@ function makeLampPoolTexture() {
 }
 
 // Tô vôi trắng gốc cây (0..1,45 m đặc trưng phố biển Trần Phú Nha Trang — 0 draw call thêm!)
-function paintWhiteBase(geo, hBase = 1.45, barkHex = 0x6f5038) {
-  const pos = geo.attributes.position;
-  const col = new Float32Array(pos.count * 3);
-  const wCol = new THREE.Color(0xdbe0e2);
-  const bCol = new THREE.Color(barkHex);
-  for (let i = 0; i < pos.count; i++) {
-    const c = pos.getY(i) < hBase ? wCol : bCol;
-    col[i * 3] = c.r;
-    col[i * 3 + 1] = c.g;
-    col[i * 3 + 2] = c.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return geo;
-}
-
 function makeSignalTimerTex() {
   const cv = document.createElement('canvas');
   cv.width = 128; cv.height = 160;
@@ -727,314 +713,9 @@ function makeGantrySignTex() {
   return t;
 }
 
-function makeBarkTex() {
-  const cv = document.createElement('canvas');
-  cv.width = 128; cv.height = 256;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#ddd9d2';
-  ctx.fillRect(0, 0, 128, 256);
-  for (let i = 0; i < 110; i++) {
-    const x = (i * 17) % 128;
-    const w = 1 + (i % 3);
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(60,46,34,0.14)' : 'rgba(255,252,245,0.14)';
-    ctx.fillRect(x, 0, w, 256);
-  }
-  // Nứt vỏ cây đứt quãng tự nhiên (tránh kẻ ngang đều như gạch!)
-  for (let i = 0; i < 48; i++) {
-    const x = (i * 29) % 128;
-    const y = (i * 43) % 256;
-    ctx.fillStyle = 'rgba(48,36,26,0.12)';
-    ctx.fillRect(x, y, 8 + (i % 14), 2);
-  }
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(1, 2);
-  return t;
-}
-
-function makeTreeLeafTex() {
-  const S = 512;
-  const cv = document.createElement('canvas');
-  cv.width = S; cv.height = S;
-  const ctx = cv.getContext('2d');
-  ctx.clearRect(0, 0, S, S);
-  const tones = ['#3b6e2c', '#498235', '#58963e', '#6aa847', '#78b450', '#346227'];
-  // Vẽ nhiều cụm lá nhiệt đới xếp lớp quanh tâm, để hở khe trời tự nhiên quanh rìa
-  for (let i = 0; i < 180; i++) {
-    const a = (i * 2.39996) + Math.sin(i * 1.7) * 0.25;
-    const r = Math.pow((i + 0.5) / 180, 0.56) * 204;
-    const cx = S * 0.5 + Math.cos(a) * r;
-    const cy = S * 0.5 + Math.sin(a) * r;
-    const ang = a + (Math.sin(i * 4.3) * 0.9);
-    const rx = 22 + (i % 7) * 4.5;
-    const ry = 11 + (i % 5) * 2.6;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(ang);
-    ctx.fillStyle = tones[i % tones.length];
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(155,205,102,0.34)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-rx * 0.7, 0); ctx.lineTo(rx * 0.7, 0);
-    ctx.stroke();
-    ctx.restore();
-  }
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-function makePalmFrondTex() {
-  const W = 512, H = 256;
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  const ctx = cv.getContext('2d');
-  ctx.clearRect(0, 0, W, H);
-  // Sống lá giữa (rachis)
-  ctx.strokeStyle = '#5a7f2b';
-  ctx.lineWidth = 9;
-  ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(8, H * 0.5); ctx.lineTo(W - 12, H * 0.5); ctx.stroke();
-  // 22 cặp lá chét thuôn cong tự nhiên (tổng 44 lá)
-  for (let i = 0; i < 22; i++) {
-    const u = i / 21;
-    const x = 22 + u * (W - 44);
-    const len = (Math.sin(u * Math.PI * 0.92 + 0.14) * 110) + 18;
-    const wLeaf = 14.5 - u * 4.5;
-    for (const s of [-1, 1]) {
-      ctx.fillStyle = i % 3 === 0 ? '#4d822a' : (u > 0.65 ? '#5b8e30' : '#2d6624');
-      ctx.beginPath();
-      ctx.moveTo(x - wLeaf * 0.6, H * 0.5);
-      ctx.quadraticCurveTo(x + 14 + u * 26, H * 0.5 + s * len * 0.65, x + 28 + u * 44, H * 0.5 + s * len);
-      ctx.quadraticCurveTo(x + 4 + u * 16, H * 0.5 + s * len * 0.60, x + wLeaf * 0.6, H * 0.5);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-function makePalmBarkNormalTex() {
-  const w = 128, h = 256;
-  const cv = document.createElement('canvas');
-  cv.width = w; cv.height = h;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(w, h);
-  for (let y = 0; y < h; y++) {
-    // Khoanh đốt vỏ dừa ngang rõ nét + rãnh dọc nhẹ
-    const ring = Math.sin((y / h) * Math.PI * 2 * 18.0);
-    const ringSlope = Math.cos((y / h) * Math.PI * 2 * 18.0) * 0.75;
-    for (let x = 0; x < w; x++) {
-      const grain = Math.sin(x * 0.65 + y * 0.12) * 0.28;
-      const nx = Math.max(-1, Math.min(1, grain));
-      const ny = Math.max(-1, Math.min(1, ringSlope + ring * 0.15));
-      const k = (y * w + x) * 4;
-      img.data[k + 0] = Math.round((nx * 0.5 + 0.5) * 255);
-      img.data[k + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      img.data[k + 2] = 235;
-      img.data[k + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(cv);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(1, 3);
-  return t;
-}
-
-function attachWindSway(mat, windUniforms, ampScale = 1.0, cacheKey = 'ntWind') {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uWindTime = windUniforms.uWindTime;
-    sh.uniforms.uWindAmp = windUniforms.uWindAmp;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform float uWindAmp;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        {
-          float _wFlex = clamp(length(position.xz) * 0.28 + max(0.0, position.y) * 0.08, 0.0, 1.4);
-          vec4 _instP = vec4(0.0, 0.0, 0.0, 1.0);
-          #ifdef USE_INSTANCING
-            _instP = instanceMatrix * _instP;
-          #endif
-          float _wPh = uWindTime * 1.9 + (_instP.x + _instP.z) * 0.18;
-          float _sw = (sin(_wPh) + 0.45 * sin(_wPh * 2.3 + 1.1)) * uWindAmp * ${(0.14 * ampScale).toFixed(3)} * _wFlex;
-          transformed.x += _sw;
-          transformed.y += _sw * 0.25;
-        }`
-      );
-  };
-  mat.customProgramCacheKey = () => cacheKey;
-  return mat;
-}
-
 function makePropKit() {
-  const barkTex = makeBarkTex();
-  const palmBarkNormal = makePalmBarkNormalTex();
-  const treeLeafTex = makeTreeLeafTex();
-  const palmFrondTex = makePalmFrondTex();
-  const windUniforms = { uWindTime: { value: 0 }, uWindAmp: { value: 0.35 } };
-  // Thân dừa cong liên mạch 10 đốt loft mượt + vôi gốc mờ dần (1.05..1.35 m) + 4 trái dừa dưới cổ tán!
-  const pSegs = [];
-  const ptRings = 10, ptRadSegs = 8, ptH = 7.75, ptLean = 1.08;
-  const ptPos = [], ptNor = [], ptUv = [], ptCol = [], ptIdx = [];
-  const cLime = new THREE.Color(0xdde2e4), cBark = new THREE.Color(0x7a5c44), cTmp = new THREE.Color();
-  for (let i = 0; i <= ptRings; i++) {
-    const t = i / ptRings;
-    const cx = ptLean * t * t;
-    const cy = t * ptH;
-    const r = 0.215 * (1 - t * 0.56);
-    const limeT = 1.0 - Math.max(0, Math.min(1, (cy - 1.02) / 0.36));
-    cTmp.copy(cBark).lerp(cLime, limeT);
-    const dxdt = 2 * ptLean * t;
-    const tilt = Math.atan2(dxdt, ptH);
-    const ct = Math.cos(tilt), st = Math.sin(tilt);
-    for (let j = 0; j <= ptRadSegs; j++) {
-      const a = (j / ptRadSegs) * Math.PI * 2;
-      const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
-      const wx = cx + lx * ct, wy = cy - lx * st, wz = lz;
-      ptPos.push(wx, wy, wz);
-      const nx = Math.cos(a) * ct, ny = -Math.cos(a) * st, nz = Math.sin(a);
-      ptNor.push(nx, ny, nz);
-      ptUv.push(j / ptRadSegs, t * 4.0);
-      ptCol.push(cTmp.r, cTmp.g, cTmp.b);
-    }
-  }
-  const ptStride = ptRadSegs + 1;
-  for (let i = 0; i < ptRings; i++) {
-    for (let j = 0; j < ptRadSegs; j++) {
-      const a = i * ptStride + j, b = a + 1, c = a + ptStride, d = c + 1;
-      ptIdx.push(a, c, b, b, c, d);
-    }
-  }
-  const loftTrunk = new THREE.BufferGeometry();
-  loftTrunk.setAttribute('position', new THREE.Float32BufferAttribute(ptPos, 3));
-  loftTrunk.setAttribute('normal', new THREE.Float32BufferAttribute(ptNor, 3));
-  loftTrunk.setAttribute('uv', new THREE.Float32BufferAttribute(ptUv, 2));
-  loftTrunk.setAttribute('color', new THREE.Float32BufferAttribute(ptCol, 3));
-  loftTrunk.setIndex(ptIdx);
-  pSegs.push(loftTrunk.toNonIndexed());
-  loftTrunk.dispose();
-  // Chùm 4 trái dừa xanh nâu sát cổ tán (1.06, 7.52, 0)
-  for (let ci = 0; ci < 4; ci++) {
-    const ca = (ci / 4) * Math.PI * 2;
-    const coco = new THREE.SphereGeometry(0.145, 7, 6).toNonIndexed();
-    coco.scale(0.92, 1.12, 0.92);
-    coco.translate(ptLean + Math.cos(ca) * 0.22, ptH - 0.26 - (ci % 2) * 0.10, Math.sin(ca) * 0.22);
-    const cCnt = coco.attributes.position.count;
-    const cCols = new Float32Array(cCnt * 3);
-    const cc = new THREE.Color(ci % 2 === 0 ? 0x5c7230 : 0x6f552b);
-    for (let k = 0; k < cCnt; k++) { cCols[k * 3] = cc.r; cCols[k * 3 + 1] = cc.g; cCols[k * 3 + 2] = cc.b; }
-    coco.setAttribute('color', new THREE.BufferAttribute(cCols, 3));
-    pSegs.push(coco);
-  }
-  // Bồn bó vỉa đá granite + đất đen tại gốc dừa (neo chắc xuống vỉa hè, hết cảm giác ống cắm thẳng xuống gạch!)
-  const pPitSoil = new THREE.BoxGeometry(1.12, 0.04, 1.12).toNonIndexed();
-  pPitSoil.translate(0, 0.02, 0);
-  const pSoilCols = new Float32Array(pPitSoil.attributes.position.count * 3);
-  for (let k = 0; k < pPitSoil.attributes.position.count; k++) { pSoilCols[k * 3] = 0.24; pSoilCols[k * 3 + 1] = 0.20; pSoilCols[k * 3 + 2] = 0.15; }
-  pPitSoil.setAttribute('color', new THREE.BufferAttribute(pSoilCols, 3));
-  pSegs.push(pPitSoil);
-  for (const [bx, bz, bw, bd] of [[0, 0.59, 1.24, 0.08], [0, -0.59, 1.24, 0.08], [0.59, 0, 0.08, 1.10], [-0.59, 0, 0.08, 1.10]]) {
-    const curb = new THREE.BoxGeometry(bw, 0.075, bd).toNonIndexed();
-    curb.translate(bx, 0.0375, bz);
-    const cArr = new Float32Array(curb.attributes.position.count * 3);
-    for (let k = 0; k < curb.attributes.position.count; k++) { cArr[k * 3] = 0.72; cArr[k * 3 + 1] = 0.74; cArr[k * 3 + 2] = 0.76; }
-    curb.setAttribute('color', new THREE.BufferAttribute(cArr, 3));
-    pSegs.push(curb);
-  }
-  const palmTrunk = mergeGeometries(pSegs, false);
-  pSegs.forEach((g) => g.dispose());
-
-  // Tàu lá dừa cong vòm 4 đốt dày rậm hơn (halfW: 0.90) gập chữ V ±20° dùng alpha-cutout lá chét thật
-  const pfPos = [], pfUv = [], pfIdx = [];
-  const segs = 4, fLen = 4.05, halfW = 0.90, vDrop = halfW * Math.sin(0.36);
-  for (let s = 0; s <= segs; s++) {
-    const u = s / segs;
-    const z = u * fLen;
-    const y = Math.sin(u * Math.PI * 0.78) * 0.56 - u * u * 0.92;
-    const base = s * 3;
-    pfPos.push(-halfW, y - vDrop, z, 0, y, z, halfW, y - vDrop, z);
-    pfUv.push(u, 0, u, 0.5, u, 1);
-    if (s < segs) {
-      pfIdx.push(base, base + 3, base + 4, base, base + 4, base + 1);
-      pfIdx.push(base + 1, base + 4, base + 5, base + 1, base + 5, base + 2);
-    }
-  }
-  const palmFrond = new THREE.BufferGeometry();
-  palmFrond.setAttribute('position', new THREE.Float32BufferAttribute(pfPos, 3));
-  palmFrond.setAttribute('uv', new THREE.Float32BufferAttribute(pfUv, 2));
-  palmFrond.setIndex(pfIdx);
-  palmFrond.computeVertexNormals();
-
-  // Cây bóng mát nhiệt đới: bồn bó vỉa đá granite + thân heightSegments=6 (vôi chỉ sơn 1.15 m gốc!) + nhánh cắm sâu trong lõi thân!
-  const tMain = new THREE.CylinderGeometry(0.16, 0.29, 3.85, 7, 6).toNonIndexed();
-  tMain.translate(0, 1.925, 0);
-  const tBr1 = new THREE.CylinderGeometry(0.075, 0.13, 1.75, 6).toNonIndexed();
-  tBr1.translate(0, 0.875, 0); tBr1.rotateZ(0.46); tBr1.rotateY(0.35); tBr1.translate(0, 3.08, 0);
-  const tBr2 = new THREE.CylinderGeometry(0.075, 0.13, 1.70, 6).toNonIndexed();
-  tBr2.translate(0, 0.85, 0); tBr2.rotateZ(-0.44); tBr2.rotateY(1.95); tBr2.translate(0, 3.06, 0);
-  const tBr3 = new THREE.CylinderGeometry(0.07, 0.11, 1.60, 5).toNonIndexed();
-  tBr3.translate(0, 0.80, 0); tBr3.rotateX(0.40); tBr3.rotateY(3.8); tBr3.translate(0, 3.12, 0);
-  const soilBed = new THREE.BoxGeometry(1.12, 0.04, 1.12).toNonIndexed();
-  soilBed.translate(0, 0.02, 0);
-  const trunkMerged = paintWhiteBase(mergeGeometries([tMain, tBr1, tBr2, tBr3], false), 1.15, 0x624b37);
-  const sPos = soilBed.attributes.position;
-  const sCol = new Float32Array(sPos.count * 3);
-  const sc = new THREE.Color(0x3a2e23);
-  for (let k = 0; k < sPos.count; k++) { sCol[k * 3] = sc.r; sCol[k * 3 + 1] = sc.g; sCol[k * 3 + 2] = sc.b; }
-  soilBed.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
-  // Viền bó vỉa đá granite vuông 1.28 m bao quanh bồn đất cây xanh vỉa hè
-  const pitParts = [soilBed];
-  const curbC = new THREE.Color(0xc2c6cc);
-  for (const [bx, bz, bw, bd] of [[0, 0.60, 1.28, 0.08], [0, -0.60, 1.28, 0.08], [0.60, 0, 0.08, 1.12], [-0.60, 0, 0.08, 1.12]]) {
-    const cg = new THREE.BoxGeometry(bw, 0.07, bd).toNonIndexed();
-    cg.translate(bx, 0.035, bz);
-    const cnt = cg.attributes.position.count;
-    const cols = new Float32Array(cnt * 3);
-    for (let k = 0; k < cnt; k++) { cols[k * 3] = curbC.r; cols[k * 3 + 1] = curbC.g; cols[k * 3 + 2] = curbC.b; }
-    cg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    pitParts.push(cg);
-  }
-  const treeTrunk = mergeGeometries([trunkMerged, ...pitParts], false);
-  tMain.dispose(); tBr1.dispose(); tBr2.dispose(); tBr3.dispose(); trunkMerged.dispose(); pitParts.forEach((g) => g.dispose());
-
-  const crParts = [];
-  for (let i = 0; i < 30; i++) {
-    const phi = i * 2.39996;
-    const t = (i + 0.5) / 30;
-    const ringR = Math.pow(t, 0.56) * 2.08;
-    const cx = Math.cos(phi) * ringR;
-    const cz = Math.sin(phi) * ringR;
-    const cy = 4.05 + (1.0 - t * 0.52) * 2.25 + Math.sin(i * 3.1) * 0.25;
-    const sz = 2.08 + (i % 5) * 0.20;
-    const cg = new THREE.PlaneGeometry(sz, sz).toNonIndexed();
-    cg.rotateX((Math.sin(i * 1.9) * 0.72) - 0.15);
-    cg.rotateY(phi + (i % 3) * 1.05);
-    cg.rotateZ(Math.cos(i * 2.7) * 0.55);
-    cg.translate(cx, cy, cz);
-    const pos = cg.attributes.position;
-    const cols = new Float32Array(pos.count * 3);
-    for (let k = 0; k < pos.count; k++) {
-      const hFrac = Math.max(0, Math.min(1, (pos.getY(k) - 3.4) / 3.4));
-      const shade = 0.72 + 0.46 * hFrac;
-      cols[k * 3] = 0.94 * shade;
-      cols[k * 3 + 1] = 1.00 * shade;
-      cols[k * 3 + 2] = 0.90 * shade;
-    }
-    cg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    crParts.push(cg);
-  }
-  const treeCrown = mergeGeometries(crParts, false);
-  crParts.forEach((g) => g.dispose());
+  const trees = makeTreeKit();
+  const windUniforms = trees.windUniforms;
 
   // Bồn nước inox Sơn Hà sân thượng (đặc trưng mái nhà ống Việt Nam)
   const wtCyl = new THREE.CylinderGeometry(0.46, 0.46, 1.35, 10).toNonIndexed();
@@ -1123,13 +804,9 @@ function makePropKit() {
   const sigTimerTex = makeSignalTimerTex();
   const sigGantryTex = makeGantrySignTex();
   return {
-    palmTrunk, palmFrond, treeTrunk, treeCrown, lampPoleArm, lampHead, lampLed, lampPool, waterTank,
+    trees, lampPoleArm, lampHead, lampLed, lampPool, waterTank,
     sigPole, sigBox, sigLensR, sigLensY, sigLensG, sigTimerGeo, sigGantryGeo, bsFrame, bsRoof, signPole,
     windUniforms,
-    palmTrunkMat: new THREE.MeshStandardMaterial({ map: barkTex, normalMap: palmBarkNormal, normalScale: new THREE.Vector2(1.15, 1.15), vertexColors: true, roughness: 0.92 }),
-    palmFrondMat: attachWindSway(new THREE.MeshStandardMaterial({ map: palmFrondTex, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.72 }), windUniforms, 1.0, 'ntPalmWind1'),
-    treeTrunkMat: new THREE.MeshStandardMaterial({ map: barkTex, vertexColors: true, roughness: 0.94 }),
-    treeCrownMat: attachWindSway(new THREE.MeshStandardMaterial({ color: 0xffffff, map: treeLeafTex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.78 }), windUniforms, 0.55, 'ntTreeWind1'),
     steel: new THREE.MeshStandardMaterial({ color: 0xdce2e8, metalness: 0.42, roughness: 0.38 }),
     tankMat: new THREE.MeshStandardMaterial({ color: 0xdbe2e8, metalness: 0.86, roughness: 0.24 }),
     lampHeadMat: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.34, metalness: 0.35, emissive: 0xffd28a, emissiveIntensity: 0 }),
@@ -1297,66 +974,6 @@ function buildStreetSigns(kit, uvMap, parent, list) {
   plates.castShadow = false;
   plates.layers.set(LAYER_MAIN_ONLY);
   parent.add(poles, plates);
-}
-
-// Cọ dừa: thân cong nhẹ + 8 tàu lá (giữ kiểu dừa instanced của bản cũ). i0 = số thứ tự toàn cục (giữ góc xoay như cũ)
-function buildPalms(kit, parent, list) {
-  if (!list.length) return;
-  const n = list.length;
-  const trunks = new THREE.InstancedMesh(kit.palmTrunk, kit.palmTrunkMat, n);
-  const fronds = new THREE.InstancedMesh(kit.palmFrond, kit.palmFrondMat, n * 16);
-  trunks.castShadow = fronds.castShadow = true;
-  fronds.userData.ignoreGTAO = true;
-  const d = new THREE.Object3D();
-  const f = new THREE.Object3D();
-  const top = new THREE.Vector3();
-  let k = 0;
-  list.forEach(([x, z, s, i], li) => {
-    d.position.set(x, 0.15, z);
-    d.rotation.set(0.03, i * 1.15, (i % 2 ? 1 : -1) * 0.05);
-    d.scale.setScalar(s);
-    d.updateMatrix();
-    trunks.setMatrixAt(li, d.matrix);
-    // Khớp chính xác đỉnh thân dừa cong liên mạch (ptLean=1.08, ptH=7.75)
-    top.set(1.08, 7.75, 0).applyMatrix4(d.matrix);
-    for (let j = 0; j < 16; j++) {
-      f.position.copy(top);
-      const tier = j % 3;
-      f.rotation.set(-0.10 + tier * 0.25, (j / 16) * Math.PI * 2 + i * 0.5 + tier * 0.18, 0, 'YXZ');
-      f.scale.set(s, s, s * (0.86 + tier * 0.13));
-      f.updateMatrix();
-      fronds.setMatrixAt(k++, f.matrix);
-    }
-  });
-  parent.add(trunks, fronds);
-}
-
-// Cây tán (bàng, phượng, sao...): thân + tán khối 20 mặt, màu lá dao động theo vị trí
-// castShadow: cây đường phố đổ bóng; cây công viên/rừng thì không (và không vẽ trong gương: lớp LAYER_MAIN_ONLY)
-function buildTrees(kit, parent, list, castShadow = true) {
-  if (!list.length) return [];
-  const n = list.length;
-  const trunks = new THREE.InstancedMesh(kit.treeTrunk, kit.treeTrunkMat, n);
-  const crowns = new THREE.InstancedMesh(kit.treeCrown, kit.treeCrownMat, n);
-  trunks.castShadow = crowns.castShadow = castShadow;
-  crowns.userData.ignoreGTAO = true;
-  const d = new THREE.Object3D();
-  const c = new THREE.Color();
-  list.forEach(([x, z, s], i) => {
-    d.position.set(x, 0.15, z);
-    d.rotation.set(0, (x * 0.37 + z * 0.11) % 6.28, 0);
-    d.scale.set(s, s * (0.9 + 0.2 * Math.abs(Math.sin(x * 0.7 + z))), s);
-    d.updateMatrix();
-    trunks.setMatrixAt(i, d.matrix);
-    crowns.setMatrixAt(i, d.matrix);
-    const t = Math.abs(Math.sin(x * 12.9898 + z * 78.233)) % 1;
-    // Biến thiên sắc xanh sáng gần trắng vì treeLeafTex đã mang sẵn màu lá xanh nhiệt đới!
-    c.setRGB(0.84 + 0.16 * t, 0.90 + 0.10 * t, 0.78 + 0.14 * t, THREE.SRGBColorSpace);
-    crowns.setColorAt(i, c);
-  });
-  if (!castShadow) { trunks.layers.set(LAYER_MAIN_ONLY); crowns.layers.set(LAYER_MAIN_ONLY); }
-  parent.add(trunks, crowns);
-  return [trunks, crowns];
 }
 
 // Cột đèn đường (cột 8 m + tay vươn + chao đèn + dải LED dọc cột + quầng sáng vàng ấm dưới mặt đường, 0 đèn động!)
@@ -1936,9 +1553,12 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     const g = new THREE.Group();
     g.name = 'NT_Props_' + file;
     g.visible = false;
-    buildPalms(kit, g, b.palms);
-    buildTrees(kit, g, b.trees, true);
-    t.park = buildTrees(kit, g, b.park, false);
+    // Cây (src/trees_nt.js): cây công viên không đổ bóng và không vẽ trong gương
+    const palms = buildCoconutPalms(kit.trees, g, b.palms);
+    const street = buildStreetTrees(kit.trees, g, b.trees);
+    const park = buildStreetTrees(kit.trees, g, b.park, { castShadow: false, layer: LAYER_MAIN_ONLY, oneSpecies: true });
+    t.park = park ? park.meshes : [];
+    t.lod = [palms, street, park].filter(Boolean);
     buildLamps(kit, g, b.lamps);
     buildSignals(kit, g, b.signals);
     buildBusStops(kit, g, b.busStops);
@@ -1995,6 +1615,8 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
         applyVis(t);
       }
       t._d = d;
+      // cây gần dùng bản chi tiết, xa dùng bản nhẹ
+      if (t.lod && t.near && t.propsOn) for (const set of t.lod) updateTreeLOD(set, camPos.x, camPos.z);
     }
     // dựng lưới nhà ống chi tiết: ô gần nhất trước, mỗi khung một ô (flush: dựng hết ngay, dùng khi dịch chuyển)
     if (nearQueue.length) {
