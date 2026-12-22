@@ -92,6 +92,7 @@ export class LaneSim {
     if (n > 8) { let a = 0, b = n - 2; while (a < b) { const m = (a + b + 1) >> 1; if (D[m] <= s) a = m; else b = m - 1; } i = a; } else while (i < n - 2 && D[i + 1] < s) i++;
     const u = clamp((s - D[i]) / (D[i + 1] - D[i] || 1), i ? 0 : -9, i === n - 2 ? 9 : 1);
     this.px = e.X[i] + (e.X[i + 1] - e.X[i]) * u; this.pz = e.Z[i] + (e.Z[i + 1] - e.Z[i]) * u; this.py = e.Y[i] + (e.Y[i + 1] - e.Y[i]) * clamp(u, 0, 1);
+    this.pi = i; this.pu = clamp(u, 0, 1); // đoạn gãy vừa tra (đường núi dùng để lấy độ nghiêng mặt đường)
   }
   _headAt(e, s) { // hướng đã làm mượt ở khúc gãy
     const h = Math.min(3, e.L * 0.45);
@@ -104,7 +105,7 @@ export class LaneSim {
   // Đường cong qua ngã tư: Bézier bậc 3 từ (mép ra, lat) tới (đầu đoạn mới, lat đích), kèm bảng độ dài
   _curve(e, lat, out, lat2) {
     const a = this.at(e, e.t1, lat, {}), b = this.at(out.to, out.to.t0, lat2, {});
-    const d = Math.hypot(b.x - a.x, b.z - a.z), k = d * (Math.abs(out.ang) > 1.1 ? 0.40 : 0.34), N = 12;
+    const d = Math.hypot(b.x - a.x, b.z - a.z), k = out.k || d * (Math.abs(out.ang) > 1.1 ? 0.40 : 0.34), N = 12;
     const c = { x: new Float64Array(N + 1), z: new Float64Array(N + 1), d: new Float64Array(N + 1), y0: a.y, y1: b.y, L: 0, R: 1e3 };
     const x1 = a.x + a.hx * k, z1 = a.z + a.hz * k, x2 = b.x - b.hx * k, z2 = b.z - b.hz * k;
     for (let i = 0; i <= N; i++) {
@@ -175,12 +176,7 @@ export class LaneSim {
       if ((kind !== 'scooter' && e.moto) || (kind === 'bus' && e.rk < 3) || (kind === 'truck' && e.rk < 2) || e.t1 - e.t0 < 14) continue;
       if (this.rand() > [0.03, 0.10, 0.26, 0.62, 0.9, 1][e.rk] * (kind === 'scooter' ? 1.15 : 1)) continue;
       const K = KINDS[kind], s = e.t0 + K.len / 2 + this.rand() * (e.t1 - e.t0 - K.len - 2);
-      const v = { id: ++this.uid, k: kind, K, e, s, turning: false, r1: this.rand(), r2: this.rand(), v: 0, a: 0, lane: undefined, latT: undefined, lat: 0, yaw: 0, steer: 0, roll: 0, spin: 0, stop: 0, wait: 0, horn: 0, brake: 0, blink: 0, x: 0, y: 0, z: 0, hx: 0, hz: 1, pitch: 0, adm: false, admT: 0, pick: this.rand() };
-      v.vf = K.vf[0] + (K.vf[1] - K.vf[0]) * v.r2;
-      v.lane = Math.floor(this.rand() * e.nl);
-      this._pickOut(v);
-      v.lat = v.latT;
-      this.at(e, s, v.lat, v);
+      const v = this._car(kind, e, s);
       const d = Math.hypot(v.x - cx, v.z - cz);
       if (d < rMin * 0.8 || d > rMax * 1.1 || (vis && vis(v.x, v.z, d))) continue;
       let clash = false;
@@ -194,6 +190,18 @@ export class LaneSim {
     }
     return null;
   }
+  // tạo một xe đặt tại s trên đoạn e (chưa đưa vào danh sách)
+  _car(k, e, s) {
+    const K = KINDS[k];
+    const v = { id: ++this.uid, k, K, e, s, turning: false, r1: this.rand(), r2: this.rand(), v: 0, a: 0, lane: undefined, latT: undefined, lat: 0, yaw: 0, steer: 0, roll: 0, spin: 0, stop: 0, wait: 0, horn: 0, brake: 0, blink: 0, x: 0, y: 0, z: 0, hx: 0, hz: 1, pitch: 0, adm: false, admT: 0, pick: this.rand() };
+    v.vf = K.vf[0] + (K.vf[1] - K.vf[0]) * v.r2;
+    v.lane = Math.floor(this.rand() * e.nl);
+    this._pickOut(v);
+    v.lat = v.latT;
+    this.at(e, s, v.lat, v);
+    return v;
+  }
+  _cruise(v) { return v.e.spd * v.vf; } // tốc độ muốn chạy trên đường trống (đường núi thay bằng theo cua, dốc)
   _remove(v) {
     const L = v.turning ? null : v.e.list;
     if (L) { const i = L.indexOf(v); if (i >= 0) L.splice(i, 1); }
@@ -358,7 +366,7 @@ export class LaneSim {
 
   _drive(v, dt) {
     const K = v.K, e = v.e, moto = v.k === 'scooter', half = K.len / 2;
-    let v0 = e.spd * v.vf, g, lv, lo;
+    let v0 = this._cruise(v), g, lv, lo;
     const look = clamp(v.v * v.v / 3.2 + 12, 14, 70);
     if (!v.turning) {
       const dist = e.t1 - v.s - half - 0.8; // tới vạch dừng

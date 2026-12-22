@@ -130,7 +130,7 @@ const carD = new Float64Array(MAXCARS), carR = new Array(MAXCARS).fill(null), li
 let nLit = 0;
 function unlightCars() { while (nLit > 0) litCars[--nLit].dr.lit = false; }
 function carLamps(ctx, fx, fz) {
-  const cars = ctx.map.trafficNT?.sim.cars;
+  const cars = ctx.map.traffic?.sim.cars;
   unlightCars();
   if (!cars) return;
   let n = 0;

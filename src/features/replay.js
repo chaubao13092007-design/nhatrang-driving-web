@@ -238,7 +238,7 @@ function endRewind() {
   tape.apply(car, u);
   tape.truncate(u);
   forgetContacts(car);
-  { const q = car.body.translation(); ctx.map.trafficNT?.clearAround?.(q.x, q.z, 7); } // xe khác đang đứng đúng chỗ đó thì nhường
+  { const q = car.body.translation(); ctx.map.traffic?.clearAround?.(q.x, q.z, 7); } // xe khác đang đứng đúng chỗ đó thì nhường
   ctx.world.updateSceneQueries?.();
   car.syncVisuals();
   ctx.head?.reset?.();

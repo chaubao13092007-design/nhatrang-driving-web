@@ -93,8 +93,8 @@ registerFeature({
     for (let i = 0; i < 4; i++) echo.setWall(flip && i < 2 ? 1 - i : i, probe.walls[i]);
     echo.setSpace(city ? probe.street : probe.street * 0.4, probe.roof);
 
-    const T = ctx.map.trafficNT;
-    if (ctx.paused || !T || !city) voices.mute(); else voices.update(dt, T.near || NONE, L, 1);
+    const T = ctx.map.traffic; // bên đang chạy: phố hoặc đèo (src/features/traffic.js)
+    if (ctx.paused || !T || (!city && !ctx.map.inMountain)) voices.mute(); else voices.update(dt, T.near || NONE, L, 1);
 
     const night = !!ctx.map._isNight, rain = ctx.weather.rainIntensity, mode = ctx.map._timeMode, busy = Math.min(1, (T?.near?.length || 0) / 25);
     a._set(cricket.gain, city && night && rain < 0.1 && !ctx.paused ? 0.035 * (1 - 0.75 * busy) : 0, 0.8);
