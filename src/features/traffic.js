@@ -23,9 +23,15 @@ registerFeature({
     const T = ctx.map.trafficNT;
     if (!T) return;
     this.onPresetChange(ctx.gfx.name, ctx);
-    // dọn chỗ TRƯỚC khi đặt xe xuống, kẻo bước vật lý kế tiếp xe rơi trúng đầu xe khác
-    const tp = ctx.car.teleport;
-    ctx.car.teleport = function (x, y, z, ...r) { T.clearAround(x, z, 14); return tp.call(this, x, y, z, ...r); };
+    this.onVehicleChange(ctx.car, ctx);
+  },
+  // dọn chỗ TRƯỚC khi đặt xe xuống, kẻo bước vật lý kế tiếp xe rơi trúng đầu xe khác (mỗi xe bọc 1 lần)
+  onVehicleChange(car, ctx) {
+    const T = ctx.map.trafficNT;
+    if (!T || car._clearsTraffic) return;
+    car._clearsTraffic = true;
+    const tp = car.teleport;
+    car.teleport = function (x, y, z, ...r) { T.clearAround(x, z, 14); return tp.call(this, x, y, z, ...r); };
   },
   onPresetChange(name, ctx) { ctx.map.trafficNT?.setLevel(LEVEL[name] ?? 1); },
   fixedStep(dt, ctx) {

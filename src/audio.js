@@ -9,6 +9,7 @@
 // Hiệu năng: mọi nút âm thanh tạo một lần lúc khởi động; mỗi khung hình chỉ đổi tham số (setTargetAtTime).
 // Chỉ bắt đầu sau thao tác đầu tiên của người chơi (chính sách tự phát âm thanh của trình duyệt): main.js gọi init().
 import { assetUrl } from './core/asset_versions.js';
+import { Flat6Engine } from './audio_flat6.js';
 const WORKLET_URL = new URL(assetUrl('./src/engine-worklet.js'), document.baseURI);
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -29,6 +30,27 @@ export class VehicleAudio {
     this.windowOpen2 = 0;  // kính bên phụ
     this.volume = 1;
     this._ready = [];
+    this.engineKind = 'vios'; // 'vios' | 'flat6'
+    this.flat6 = null;
+  }
+
+  // đổi xe: chọn tiếng máy và quên trạng thái sự kiện của xe cũ (không phát tiếng va / chết máy giả)
+  setEngine(kind) {
+    this.engineKind = kind;
+    this._crashSeq = this._stallSeq = this._wasOn = this._absSeq = this._shiftSeq = undefined;
+    this._rundown = null;
+    this._wasCrank = false;
+    if (this.started) this._applyEngine();
+  }
+
+  _applyEngine() {
+    const flat = this.engineKind === 'flat6';
+    if (flat && !this.flat6) this.flat6 = new Flat6Engine(this.ctx, this._send);
+    const t = this.ctx.currentTime;
+    if (this.engEx) for (const [g, v] of [[this.engEx, 1], [this.engIn, 1], [this.engM, 4]]) g.gain.setTargetAtTime(flat ? 0 : v, t, 0.02);
+    if (this.flat6) this.flat6.out.gain.setTargetAtTime(flat ? 1 : 0, t, 0.02);
+    if (!flat && this.flat6?.p) this.flat6.p.run.value = 0;
+    this._lastApplied = this.engineKind;
   }
 
   // fn(audio) chạy ngay khi đồ thị âm thanh đã dựng (trình duyệt chỉ cho phát tiếng sau thao tác đầu tiên)
@@ -278,6 +300,10 @@ export class VehicleAudio {
     this._wasCrank = false;
     this._rundown = null;
     this._lastT = ctx.currentTime;
+    if (this.engineKind === 'flat6') {
+      this._applyEngine();
+      this._engineReady = Promise.all([this._engineReady, this.flat6.ready]);
+    }
     for (const fn of this._ready) fn(this);
     this._ready.length = 0;
   }
@@ -379,7 +405,16 @@ export class VehicleAudio {
     this._lastRpm = rpm;
     const load = on && !state.fuelCut ? clamp(state.engLoad !== undefined ? state.engLoad : state.throttle || 0, 0, 1) : 0;
     const thr = on ? clamp(state.throttle || 0, 0, 1) : 0;
-    if (this.engine) {
+    if (this.engineKind === 'flat6') {
+      const p = this.flat6?.p;
+      if (p) {
+        this._set(p.rpm, rpm, 0.012);
+        this._set(p.load, load, 0.004);
+        this._set(p.throttle, thr, 0.03);
+        this._set(p.run, on || this._rundown ? 1 : crank ? 0.4 : 0, 0.01);
+      }
+      if (this.eP) { this._set(this.eP.run, 0, 0.01); this._set(this.eP.crank, 0, 0.02); }
+    } else if (this.engine) {
       this._set(this.eP.rpm, rpm, 0.012);
       this._set(this.eP.load, load, 0.004);
       this._set(this.eP.throttle, thr, 0.03);
@@ -496,7 +531,7 @@ export class VehicleAudio {
     else if (state.gear === -1) ratio = C.reverseRatio || 3.2;
     const fd = C.finalDrive || 4.294;
     let fOm = 0, nF = 0;
-    for (const w of wheels) if (w.front) { fOm += Math.abs(w.omega || 0); nF++; }
+    for (const w of wheels) if (w.front !== (C.drive === 'rear')) { fOm += Math.abs(w.omega || 0); nF++; }
     fOm = nF ? fOm / nF : v / R;
     const wheelRps = fOm / (2 * Math.PI);
     const inRps = wheelRps * fd * ratio;
@@ -509,6 +544,15 @@ export class VehicleAudio {
     this._set(this.gearG.gain, teeth ? 0.36 * wl * spd * torq : 0, 0.05);
     if (wheelRps > 0.5) this._set(this.fdOsc.frequency, wheelRps * FD_TEETH_RING, 0.03);
     this._set(this.fdG.gain, 0.024 * clamp(wheelRps / 15, 0, 1) * torq, 0.05);
+
+    // --- ly hợp kép: cạch nhỏ khi sang số, lên số ga lớn thì 'bụp' một tiếng ở ống xả ---
+    const sh = state.shiftSeq || 0;
+    if (this._shiftSeq === undefined) this._shiftSeq = sh;
+    if (sh !== this._shiftSeq) {
+      this._shiftSeq = sh;
+      this._playBuf(this.bufClunk, 0.22, 0.05, this.fxIn, 1.5);
+      if (state.shiftDir > 0 && thr > 0.5) this.flat6?.pop();
+    }
 
     // --- còi ---
     this._set(this.hornGain.gain, state.horn ? 0.26 : 0.0, 0.012);

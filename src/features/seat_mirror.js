@@ -121,4 +121,5 @@ registerFeature({
     window.addEventListener('keydown', (e) => { if (e.code === 'Escape') panel.hidden = true; });
   },
   onCameraModeChange(mode) { if (mode !== 'Cockpit') panel.hidden = true; },
+  onVehicleChange(car, ctx) { apply(ctx); }, // gương của xe mới cũng theo góc đã chỉnh
 });

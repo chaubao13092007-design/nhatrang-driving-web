@@ -395,6 +395,7 @@ registerFeature({
     window.__SIM.infotainment = S;
   },
   update(dt, ctx) {
+    if (ctx.car.specId === 'supercar_gt') { S.dirty = true; return; } // màn hình giữa là của xe Vios
     const car = ctx.car, mode = ctx.map._timeMode || 'dawn';
     if (mode !== S.mode) { S.mode = mode; S.clockBase = HOURS[mode] ?? 12; S.elapsed = 0; }
     if (!ctx.paused) { S.elapsed += dt; if (car.engineOn) S.driveS += dt; }

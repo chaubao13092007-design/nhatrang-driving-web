@@ -50,6 +50,7 @@ function glowMaterial(THREE) {
 
 function build(car, THREE) {
   clear();
+  if (car.specId && car.specId !== 'vios') return; // dựa trên ảnh atlas bánh Vios; xe khác tự làm đĩa đỏ trong vật liệu
   for (const w of car.wheels) {
     const wheelMesh = w.spinNode.children.find((c) => c.isMesh);
     const geo = wheelMesh && discGeometry(THREE, wheelMesh.geometry);

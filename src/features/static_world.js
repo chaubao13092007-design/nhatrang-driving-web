@@ -8,7 +8,8 @@ import { singlePass } from '../core/render_tweaks.js';
 
 const MOVING = /VehicleFleet|People|TramHuong/; // nhóm có vật tự chạy
 const TINY = /^(CanGat|Khoang_)/; // cần gạt, cần số, bàn đạp: cử động và bé tí, bóng không thấy được
-let first = []; // lưới đục của xe
+let first = [], cockpit = false; // lưới đục của xe
+const order = () => { for (const m of first) m.renderOrder = cockpit ? -20 : 0; };
 
 function carParts(car) {
   first = [];
@@ -18,7 +19,7 @@ function carParts(car) {
   });
 }
 function carShadow(car) {
-  if (car._shadowProxy) return;
+  if (car._shadowProxy || !car.modelWrap) return;
   car.carGroup.traverse((o) => { if (TINY.test(o.name)) o.castShadow = false; });
   car._shadowProxy = [...(car.wheels || []).flatMap((w) => addShadowProxy(w.spinNode)), ...addShadowProxy(car.modelWrap, (o) => /Steering|Wheel_/.test(o.name))];
 }
@@ -47,10 +48,10 @@ registerFeature({
     skipWhenHidden(ctx.player?.root);
     carShadow(car); carParts(car);
   },
-  onVehicleChange(car) { carShadow(car); carParts(car); },
+  onVehicleChange(car) { carShadow(car); carParts(car); order(); },
   onCameraModeChange(mode) {
     // Trong khoang lái, táp-lô và cột kính che ~60 % màn hình: vẽ trước thì card khỏi tô phần phố nằm khuất phía sau
-    for (const m of first) m.renderOrder = mode === 'Cockpit' ? -20 : 0;
+    cockpit = mode === 'Cockpit'; order();
   },
   update() { staticTick(); syncSolidPalettes(); },
 });

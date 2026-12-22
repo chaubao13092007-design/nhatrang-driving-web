@@ -93,7 +93,7 @@ async function boot() {
 
     // Load Toyota Vios 1.5E MT GLB & Physics
     setProgress(97, 'Đang lắp ráp xe Toyota Vios 1.5E MT (số sàn 5 cấp)...');
-    const car = new ViosVehicle(RAPIER, world, scene, VIOS_SPEC.config);
+    let car = new ViosVehicle(RAPIER, world, scene, VIOS_SPEC.config);
     const viosGltf = await map.loadGLB(VIOS_SPEC.model); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số + Meshopt -noq + KTX2 UASTC
     car.attachGLB(viosGltf.scene);
     map.prepareAt(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.z); // [HIỆU NĂNG] nạp va chạm quanh điểm xuất phát trước khi đặt xe
@@ -105,13 +105,16 @@ async function boot() {
 
     // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
     // Mắt người lái trong toạ độ mô hình xe = vị trí camera khoang lái bên dưới (-0.34, 1.19, -0.08) đổi trục.
-    const mirrors = new RealMirrorSystem(renderer, scene, car, { eyeModel: VIOS_SPEC.eyeModel });
+    let mirrors = new RealMirrorSystem(renderer, scene, car, { eyeModel: VIOS_SPEC.eyeModel });
     // [MỚI chân thật vật liệu] nhựa đen / crôm / cao su / mâm / biển số tách vật liệu riêng (sau khi gương đã lấy mặt kính)
     car.applyRegionMaterials();
     // hộp bao xe trong toạ độ carGroup (gốc = trọng tâm): TAA dời điểm ảnh trong hộp theo xe nên thân xe không nhoè
     postfx.setDynamicObject(car.carGroup, new THREE.Box3(new THREE.Vector3(-1.02, 0.04 - car.comHeightOffset, -2.3), new THREE.Vector3(1.02, 1.56 - car.comHeightOffset, 2.3)));
     // [MỚI] Đồng hồ sống trên táp-lô (vòng tua, tốc độ, số, đèn báo)
-    const dash = new DashCluster(car);
+    let dash = new DashCluster(car);
+    let carName = 'Toyota Vios';
+    // mắt người lái (toạ độ mô hình) và camera nắp ca-pô (toạ độ carGroup, y từ mặt đường) của xe đang lái
+    let eyeModel = VIOS_SPEC.eyeModel, hoodAt = [0, 1.06, -1.18];
     const audio = new VehicleAudio();
     const hud = new VehicleHUD();
     hud.map = map;
@@ -311,6 +314,7 @@ async function boot() {
     };
     // Sang số: kêu "cạch" khi vào được; số sàn mà không vào được thì kêu rột rột (nghiến bánh răng)
     const shiftResult = (ok) => {
+      if (car.C.dct && ok) return; // tiếng sang số của ly hợp kép phát theo car.shiftSeq
       if (ok) audio.playShiftClunk();
       else if (car.transmission === 'Manual') { audio.playGrind(); gamepad?.pulseGrind?.(); }
     };
@@ -372,7 +376,7 @@ async function boot() {
     };
     const toggleOnFoot = () => {
       if (player.active) {
-        if (leaveOnFoot(false)) hud.showToast('Đã lên xe Toyota Vios');
+        if (leaveOnFoot(false)) hud.showToast(`Đã lên xe ${carName}`);
       } else {
         const res = player.enterOnFoot();
         if (!res.ok) {
@@ -401,6 +405,20 @@ async function boot() {
     };
 
     const toggleTrans = () => {
+      // ly hợp kép: đổi giữa D tự động và sang số tay lúc nào cũng được, giữ nguyên số đang đi
+      if (car.C.dct) {
+        if (car.transmission === 'Auto') {
+          car.gear = car.selector === 'D' ? Math.max(1, car.gear) : car.selector === 'R' ? -1 : 0;
+          car.transmission = 'Manual';
+        } else {
+          car.selector = car.gear < 0 ? 'R' : car.gear === 0 ? 'N' : 'D';
+          car.gear = Math.max(1, car.gear);
+          car.transmission = 'Auto';
+        }
+        syncTransUi();
+        hud.showToast(car.transmission === 'Manual' ? 'Ly hợp kép: sang số TAY (E/Q hoặc nút lên/xuống số)' : 'Ly hợp kép: D tự động (E/Q đổi P-R-N-D)', 3200);
+        return;
+      }
       if (Math.abs(car.speedMS) > 0.8) {
         hud.showToast('Dừng hẳn xe rồi mới đổi kiểu hộp số!');
         return;
@@ -408,14 +426,22 @@ async function boot() {
       car.transmission = car.transmission === 'Manual' ? 'Auto' : 'Manual';
       car.gear = car.transmission === 'Manual' ? 0 : 1;
       car.selector = 'D';
-      if (elBtnTrans) {
-        elBtnTrans.textContent = car.transmission === 'Manual' ? '⚙️ Số sàn 5MT (M/X)' : '⚙️ Số tự động AT (M/X)';
-        elBtnTrans.classList.toggle('active', car.transmission === 'Manual');
-      }
+      syncTransUi();
       hud.showToast(car.transmission === 'Manual' ? 'Đã chuyển sang Hộp số SÀN 5 cấp (có côn)' : 'Đã chuyển sang Hộp số TỰ ĐỘNG (AT)');
     };
 
+    const syncTransUi = () => {
+      const manual = car.transmission === 'Manual';
+      if (elBtnTrans) {
+        elBtnTrans.textContent = car.C.dct
+          ? (manual ? '⚙️ 7 cấp ly hợp kép: TAY (M/X)' : '⚙️ 7 cấp ly hợp kép: D (M/X)')
+          : (manual ? '⚙️ Số sàn 5MT (M/X)' : '⚙️ Số tự động AT (M/X)');
+        elBtnTrans.classList.toggle('active', manual);
+      }
+    };
+
     const toggleAutoClutch = () => {
+      if (car.C.dct) { hud.showToast('Xe ly hợp kép không có bàn đạp côn'); return; }
       car.autoClutch = !car.autoClutch;
       if (elBtnAutoClutch) {
         elBtnAutoClutch.textContent = `🦶 Hỗ trợ côn: ${car.autoClutch ? 'BẬT' : 'TẮT'} (U)`;
@@ -465,7 +491,7 @@ async function boot() {
     const resetCarInPlace = () => {
       if (player.active) {
         leaveOnFoot(true);
-        hud.showToast('Đã quay về ghế lái Toyota Vios');
+        hud.showToast(`Đã quay về ghế lái ${carName}`);
         return;
       }
       const p = car.carGroup.position;
@@ -485,7 +511,7 @@ async function boot() {
       onConnect: (gp) => {
         if (!steerModeChosen) steerMode = 'Pad';
         car.ctl = 'pad';
-        if (car.message.startsWith('Máy đã nổ sẵn')) car.say('Máy đã nổ sẵn (số N) — Kéo cần phải xuống (côn) + bấm nút lên số để vào số 1!');
+        if (!car.C.dct && car.message.startsWith('Máy đã nổ sẵn')) car.say('Máy đã nổ sẵn (số N) — Kéo cần phải xuống (côn) + bấm nút lên số để vào số 1!');
         if (elGpBadge) {
           elGpBadge.textContent = '🎮 Tay cầm: ĐÃ KẾT NỐI';
           elGpBadge.classList.add('active');
@@ -730,6 +756,31 @@ async function boot() {
       minimap, missions, gfx, head, keymap, gamepad, spec: VIOS_SPEC, cityWestLimit: NT_WEST_LIMIT, teleportTo, teleports: TELEPORTS,
       camMode, paused: false, hour: null, seat: { x: 0, y: 0, z: 0, fov: 60 }, frame: 0, time: 0, speedKmh: 0, surface: 'asphalt', input: {},
     };
+    // Đổi sang xe khác đã dựng sẵn (features/garage.js): mọi nơi giữ tham chiếu xe được trỏ lại ở đây
+    ctx.useVehicle = (e) => {
+      car = e.car; mirrors = e.mirrors; dash = e.dash; carName = e.name; eyeModel = e.eye; hoodAt = e.hood;
+      gfx.mirrors = perf.mirrors = mirrors;
+      gfx.glassMesh = e.id === 'vios' ? viosGlass.mesh : null;
+      mirrors.setQuality({ far: gfx.preset.mirrorFar, maxBudget: gfx.preset.mirrorBudget, rtScale: gfx.preset.mirrorScale, samples: gfx.preset.mirrorSamples });
+      if (gfx.glassMesh && gfx.glassLite) gfx.glassMesh.material = gfx.preset.realGlass ? gfx.glassReal : gfx.glassLite;
+      if (elBtnMirrors) mirrors.setEnabled(elBtnMirrors.classList.contains('active'));
+      missions.stop();
+      missions.car = player.car = car;
+      missions._lastCrashSeq = car.crashSeq || 0;
+      lastCrashSeqFX = car.crashSeq || 0;
+      vfx.setCar(car);
+      head.reset?.();
+      postfx.setDynamicObject(car.carGroup, e.taaBox);
+      audio.setEngine(e.id === 'vios' ? 'vios' : 'flat6');
+      Object.assign(ctx, { car, spec: e.spec, mirrors, dash });
+      Object.assign(window.__SIM, { car, mirrors, dash });
+      syncTransUi();
+      car.syncVisuals();
+      rememberSafePose(car.carGroup.position.x, car.carGroup.position.y, car.carGroup.position.z, carYawDeg());
+      snapChaseCam();
+      features?.vehicle(car);
+    };
+    const viosGlass = { mesh: mirrors.windowMesh };
     features = new FeatureHost(ctx);
     await features.initAll();
     features.preset(gfx.name);
@@ -738,10 +789,6 @@ async function boot() {
     // Biên dịch sẵn hiệu ứng ngay ở màn hình nạp (card làm song song), để lúc vào lái không bị khựng từng nhịp
     setProgress(98, 'Đang chuẩn bị hiệu ứng cho card đồ hoạ (lần đầu có thể mất vài chục giây)...');
     await postfx.precompile(45000);
-
-    // Hide loading screen
-    setProgress(100, 'Sẵn sàng!');
-    setTimeout(() => overlayEl?.classList.add('hidden'), 220);
 
     // Main Fixed-Timestep Physics (120 Hz) + Render Loop
     const FIXED_DT = 1 / 120;
@@ -966,7 +1013,7 @@ async function boot() {
         charOrbitDx = 0;
         charOrbitDy = 0;
       } else if (camMode === 'Cockpit') {
-        const eyeLocal = new THREE.Vector3(-0.34, 1.19 - car.comHeightOffset, -0.08).add(head.off).add(ctx.seat); // ctx.seat: chỉnh ghế (F4)
+        const eyeLocal = new THREE.Vector3(-eyeModel.x, eyeModel.y - car.comHeightOffset, -eyeModel.z).add(head.off).add(ctx.seat); // ctx.seat: chỉnh ghế (F4)
         const eyeWorld = eyeLocal.applyMatrix4(car.carGroup.matrixWorld);
         camera.position.copy(eyeWorld);
 
@@ -980,7 +1027,7 @@ async function boot() {
         );
         camera.quaternion.copy(carQuat).multiply(head.compQuat()).multiply(lookQ);
       } else if (camMode === 'Hood') {
-        const hoodLocal = new THREE.Vector3(0, 1.06 - car.comHeightOffset, -1.18).add(head.off.clone().multiplyScalar(0.35));
+        const hoodLocal = new THREE.Vector3(hoodAt[0], hoodAt[1] - car.comHeightOffset, hoodAt[2]).add(head.off.clone().multiplyScalar(0.35));
         camera.position.copy(hoodLocal.applyMatrix4(car.carGroup.matrixWorld));
         const lookQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(lookPitch - 1.5), THREE.MathUtils.degToRad(smoothLookYaw), 0, 'YXZ'));
         camera.quaternion.copy(carQuat).multiply(lookQ);
@@ -1113,6 +1160,13 @@ async function boot() {
       hud.update(car, focusPos, player.active ? -player.yaw : yawRad, steerMode);
       minimap.update(focusPos, player.active ? -player.yaw : yawRad, speedKmh, now);
     }
+
+    await ctx.garage?.restore(); // lái lại xe đã chọn lần trước
+
+    // Hide loading screen
+    setProgress(100, 'Sẵn sàng!');
+    setTimeout(() => overlayEl?.classList.add('hidden'), 220);
+    lastTime = performance.now();
 
     requestAnimationFrame(animate);
 

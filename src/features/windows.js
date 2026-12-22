@@ -67,6 +67,7 @@ registerFeature({
     extract(ctx.car);
     ctx.audio.whenBuilt(buildMotor);
     const toggle = (all) => {
+      if (ctx.car.specId === 'supercar_gt') { ctx.hud.showToast('Xe này kính cố định', 1600); return; }
       const w = win[0], moving = Math.abs(w.open - w.target) > 0.01;
       const to = moving ? w.open : w.open > 0.5 ? 0 : 1; // đang chạy mà bấm thì dừng ngay chỗ đó
       w.target = to; if (all) win[1].target = to;
@@ -92,7 +93,8 @@ registerFeature({
       w.belt.value.z = DROP.y * w.open;
       w.mesh.visible = w.open < 0.995;
     }
-    ctx.audio.windowOpen = win[0].open; ctx.audio.windowOpen2 = win[1].open;
+    const vios = ctx.car.specId !== 'supercar_gt';
+    ctx.audio.windowOpen = vios ? win[0].open : 0; ctx.audio.windowOpen2 = vios ? win[1].open : 0;
     if (motor) {
       ctx.audio._set(motor.g.gain, run ? 0.045 * Math.min(1.6, run) : 0, 0.03);
       if (run) ctx.audio._set(motor.o.frequency, 150 - 18 * run, 0.05);

@@ -178,6 +178,16 @@ export class VehicleVFX {
     this._emitAccum = 0;
   }
 
+  // đổi xe: khói/vệt lốp và chùm đèn đi theo xe mới
+  setCar(car) {
+    this.car = car;
+    const [x, y, z] = car.headPos;
+    this.beamL.position.set(-x - 0.04, y + 0.44, z + 0.02);
+    this.beamR.position.set(x + 0.04, y + 0.44, z + 0.02);
+    car.carGroup.add(this.beamL, this.beamR);
+    this._prevWheelPos.fill(null);
+  }
+
   clear() {
     for (let i = 0; i < SMOKE_MAX; i++) {
       this._sLife[i] = 0;

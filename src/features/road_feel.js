@@ -36,7 +36,7 @@ registerFeature({
     ctx.road.sand = ctx.surface === 'sand';
     hotWarned = Math.max(0, hotWarned - dt);
     const t = Math.max(ctx.car.wheels[0].discT || 0, ctx.car.wheels[1].discT || 0);
-    if (t > HOT_C && hotWarned === 0 && !ctx.paused) {
+    if (t > (ctx.car.C.brakeHotC ?? HOT_C) && hotWarned === 0 && !ctx.paused) {
       hotWarned = 25;
       ctx.hud.showToast(`Phanh đang rất nóng (${Math.round(t / 10) * 10}°C) — về số thấp để hãm bằng động cơ`, 4200);
     }

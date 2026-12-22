@@ -105,12 +105,12 @@ export class RoadSurface {
 const HEAT_CAP = [5.2 * 480, 4.0 * 480]; // J/K [trước, sau]
 export const AMBIENT_C = 30;
 
-export function stepBrakeHeat(w, dt, v) {
+export function stepBrakeHeat(w, dt, v, cap = HEAT_CAP) {
   if (w.discT === undefined) w.discT = AMBIENT_C;
   const power = (w.brakeT || 0) * Math.abs(w.omega || 0); // W; bánh bó cứng thì đĩa không sinh nhiệt
   const over = w.discT - AMBIENT_C;
   const cool = (w.front ? 9 : 6) * (1 + v * 0.16) * over * 0.28 + 1.9e-9 * (Math.pow(w.discT + 273, 4) - 8.43e9); // đối lưu + bức xạ
-  w.discT += ((power - cool) * dt) / HEAT_CAP[w.front ? 0 : 1];
+  w.discT += ((power - cool) * dt) / cap[w.front ? 0 : 1];
   if (w.discT < AMBIENT_C) w.discT = AMBIENT_C;
 }
 // Má phanh thường: giữ nguyên lực tới ~330 °C, rồi giảm dần, còn ~55 % ở 650 °C.
