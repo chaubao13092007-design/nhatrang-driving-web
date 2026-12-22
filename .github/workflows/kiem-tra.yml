@@ -1,0 +1,36 @@
+# Kiểm tra nhanh không cần trình duyệt (dưới 3 phút). Không liên quan tới việc đăng GitHub Pages.
+# Bộ ảnh vàng cần trình duyệt nên chạy tay: xem đầu tệp test/visual/run.ts.
+name: Kiểm tra nhanh
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  kiem-tra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Đóng dấu phiên bản đúng
+        run: python3 tools/stamp_versions.py --check
+      - name: Cú pháp mã nguồn
+        run: |
+          bad=0
+          while IFS= read -r f; do
+            node --input-type=module --check < "$f" || { echo "HỎNG cú pháp: $f"; bad=1; }
+          done < <(find src -name '*.js')
+          exit $bad
+      - name: Vật lý 3 xe trong khoảng hợp lý
+        run: |
+          for car in vios supercar_gt gt_v8; do node test/vehicle_physics.mjs --ci "$car"; done
+      - name: Tua lại giữ đúng trạng thái
+        run: node test/replay_state.mjs
+      - name: Giao thông AI 60 giây
+        run: node test/traffic_sim.mjs -50 -40 60
+        env:
+          CI_CHECK: '1'

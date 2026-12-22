@@ -21,5 +21,12 @@ const cnt = {}; for (const v of sim.cars) cnt[v.k] = (cnt[v.k] || 0) + 1;
 console.log({ xe: sim.cars.length, cnt, 'cặp chạm nhau': pairs.size, 'khung chạm': hits, 'tốc độ tb km/h': (spd / n * 3.6).toFixed(1), 'đứng > 60 s': sim.cars.filter((v) => v.stop > 60).length, 'nhảy vị trí': jerk, 'ms/bước': (ms / (T / dt)).toFixed(3), ...sim.stats });
 const by = {}; for (const p of pairs.values()) { const k = [p.A, p.B].sort().join('+') + (p.e ? ' cùng đoạn' : ''); by[k] = (by[k] || 0) + p.n; }
 console.log(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 14));
+// CI=1: hỏng (mã 1) khi ô tô chồng nhau, xe nhảy vị trí, kẹt quá 60 s hoặc không còn xe chạy
+if (process.env.CI_CHECK) {
+  const cars = [...pairs.values()].filter((p) => !p.A.startsWith('scooter') && !p.B.startsWith('scooter')).length;
+  const bad = cars || jerk || sim.cars.some((v) => v.stop > 60) || sim.cars.length < 100 || pairs.size > 40 || !(spd / n * 3.6 > 10);
+  console.log(bad ? 'HỎNG' : 'đạt', `cặp ô tô chồng nhau: ${cars}, cặp chạm có xe máy: ${pairs.size - cars}`);
+  if (bad) process.exit(1);
+}
 if (process.env.V) for (const v of sim.cars.filter((q) => q.stop > 40).slice(0, 12)) console.log(v.id, v.k, v.turning, v.e.id, v.s.toFixed(1), v.e.t1.toFixed(1), 'adm', v.adm, 'nd', v.e.to, sim.nodes[v.e.to].inside.length, v.stop.toFixed(0), v.x.toFixed(0), v.z.toFixed(0));
 if (process.env.V) for (const [k, p] of [...pairs].sort((a, b) => b[1].n - a[1].n).slice(0, 22)) console.log(k, JSON.stringify(p));

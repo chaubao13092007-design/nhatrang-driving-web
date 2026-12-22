@@ -9,6 +9,7 @@ import {
   saveManifest,
 } from "./lib/manifest.ts";
 import { currentSha, isDirty } from "./lib/git.ts";
+import { runGolden, acceptGolden } from "./lib/golden.ts";
 import type { Scenario } from "./lib/types.ts";
 
 const DEFAULT_THRESHOLD = 0.02; // 2% of pixels
@@ -24,7 +25,7 @@ async function loadScenarios(names: string[]): Promise<Scenario[]> {
     );
     if (names.length === 0 || names.includes(s.name)) all.push(s);
   }
-  return all;
+  return all.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 async function cmdRun(names: string[]) {
@@ -38,6 +39,10 @@ async function cmdRun(names: string[]) {
   let anyPending = false;
 
   for (const scenario of await loadScenarios(names)) {
+    if (scenario.golden) {
+      if (!await runGolden(BASE_URL, scenario)) anyPending = true;
+      continue;
+    }
     const threshold = scenario.threshold ?? DEFAULT_THRESHOLD;
     console.log(
       `\n▶ ${scenario.name} (threshold ${(threshold * 100).toFixed(1)}%)`,
@@ -168,6 +173,7 @@ async function cmdRun(names: string[]) {
 }
 
 async function cmdAccept(scenario: string, keyframe: string) {
+  if (await acceptGolden(scenario, keyframe)) return;
   const manifest = await loadManifest(scenario);
 
   // The "memory" keyframe name is reserved for the scenario-level memory
