@@ -32,6 +32,7 @@ const GradingShader = {
     uImpactPulse: { value: 0.0 },
     uTime: { value: 0.0 },
     uGrain: { value: 0.013 },
+    uUvRect: { value: new THREE.Vector4(1, 1, 0, 0) }, // Photo Mode chụp ghép ô: ô này nằm đâu trong cả ảnh
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -59,11 +60,13 @@ const GradingShader = {
     uniform float uImpactPulse;
     uniform float uTime;
     uniform float uGrain;
+    uniform vec4 uUvRect;
     varying vec2 vUv;
 
     void main() {
-      vec2 toCenter = vUv - vec2(0.5, 0.46);
-      float edgeDist = length(vUv - 0.5);
+      vec2 fullUv = vUv * uUvRect.xy + uUvRect.zw;
+      vec2 toCenter = fullUv - vec2(0.5, 0.46);
+      float edgeDist = length(fullUv - 0.5);
       float edgeMask = smoothstep(0.18, 0.72, edgeDist);
       vec4 c = texture2D(tDiffuse, vUv);
       vec3 baseRgb = c.rgb;
@@ -106,12 +109,19 @@ const GradingShader = {
 
       // Soft directional sun veiling glare + sleek horizontal anamorphic flare streak (golden hour cinema lens)
       if (uSunGlare > 0.001) {
-        vec2 sd = (vUv - uSunScreen);
+        vec2 sd = (fullUv - uSunScreen);
         sd.x *= uAspect;
         float dist = length(sd);
         float halo = exp(-dist * 2.6) * 0.24 + exp(-dist * 9.0) * 0.42;
         float anam = exp(-abs(sd.y) * 28.0) * exp(-abs(sd.x) * 2.2) * 0.28;
         col += uSunColor * (halo + anam) * uSunGlare;
+      }
+
+      // Đèn màu đậm (đèn hậu, đèn tín hiệu, bảng hiệu) quá sáng thì AgX kéo về hồng/trắng: nén riêng phần sáng để giữ màu
+      {
+        float hi = max(col.r, max(col.g, col.b)), lo = min(col.r, min(col.g, col.b));
+        float pure = smoothstep(0.86, 0.97, 1.0 - lo / max(hi, 1e-4));
+        if (pure > 0.0 && hi > 0.4) col *= mix(1.0, 0.4 * (1.0 + 0.3 * log(hi / 0.4)) / hi, pure);
       }
 
       // Film-style saturation, pivot contrast around middle grey (0.18), warm/cool split toning
@@ -122,7 +132,7 @@ const GradingShader = {
       col *= mix(uShadowTint, uHighlightTint, w);
 
       // Gentle optical vignette (subtly tightens on impact / high speed)
-      vec2 d = vUv - 0.5;
+      vec2 d = fullUv - 0.5;
       float vig = uVignette + uSpeedFrac * 0.12 + uImpactPulse * 0.18;
       col *= clamp(1.0 - dot(d, d) * vig * 1.9, 0.0, 1.0);
 

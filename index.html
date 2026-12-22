@@ -13,7 +13,7 @@
       "three/addons/": "./vendor/addons/",
       "@dimforge/rapier3d-compat": "./vendor/rapier.es.js",
       "./src/asset_manager.js": "./src/asset_manager.js?v=9b371734",
-      "./src/atmosphere_pass.js": "./src/atmosphere_pass.js?v=b9f2441f",
+      "./src/atmosphere_pass.js": "./src/atmosphere_pass.js?v=96c66fe3",
       "./src/audio.js": "./src/audio.js?v=1465e256",
       "./src/audio_flat6.js": "./src/audio_flat6.js?v=eda1b5d7",
       "./src/audio_reverb.js": "./src/audio_reverb.js?v=2ed5399f",
@@ -26,7 +26,7 @@
       "./src/cockpitcam.js": "./src/cockpitcam.js?v=93c9c798",
       "./src/core/asset_versions.js": "./src/core/asset_versions.js?v=1533c00c",
       "./src/core/features.js": "./src/core/features.js?v=53f4deb5",
-      "./src/core/keymap.js": "./src/core/keymap.js?v=fc1ca7af",
+      "./src/core/keymap.js": "./src/core/keymap.js?v=bf5f3097",
       "./src/core/merge_solid.js": "./src/core/merge_solid.js?v=6f25753c",
       "./src/core/mesh_parts.js": "./src/core/mesh_parts.js?v=7a125e30",
       "./src/core/net.js": "./src/core/net.js?v=346bae9d",
@@ -48,13 +48,14 @@
       "./src/features/cockpit_rig.js": "./src/features/cockpit_rig.js?v=5d9cb0a2",
       "./src/features/gamepad_settings.js": "./src/features/gamepad_settings.js?v=22f567a8",
       "./src/features/garage.js": "./src/features/garage.js?v=83d9abd0",
-      "./src/features/index.js": "./src/features/index.js?v=4c7ef75b",
+      "./src/features/index.js": "./src/features/index.js?v=1832711b",
       "./src/features/infotainment.js": "./src/features/infotainment.js?v=ee8cfb39",
       "./src/features/lights.js": "./src/features/lights.js?v=ecc3d6ba",
       "./src/features/mark_spot.js": "./src/features/mark_spot.js?v=7cbcd507",
       "./src/features/mountain.js": "./src/features/mountain.js?v=0c948e9f",
       "./src/features/pedestrians.js": "./src/features/pedestrians.js?v=fec63338",
-      "./src/features/replay.js": "./src/features/replay.js?v=d08951be",
+      "./src/features/photo_mode.js": "./src/features/photo_mode.js?v=d21ad7e7",
+      "./src/features/replay.js": "./src/features/replay.js?v=e7594e7d",
       "./src/features/road_feel.js": "./src/features/road_feel.js?v=6f006b64",
       "./src/features/seat_mirror.js": "./src/features/seat_mirror.js?v=e65c83f2",
       "./src/features/soundscape.js": "./src/features/soundscape.js?v=f52f9e61",
@@ -81,7 +82,7 @@
       "./src/lane_rural.js": "./src/lane_rural.js?v=871ae208",
       "./src/lane_sim.js": "./src/lane_sim.js?v=42fbe6a3",
       "./src/light_grid_2d.js": "./src/light_grid_2d.js?v=39978c8a",
-      "./src/main.js": "./src/main.js?v=07edd9bc",
+      "./src/main.js": "./src/main.js?v=96dcd4b3",
       "./src/minimap.js": "./src/minimap.js?v=ca6b2355",
       "./src/mirrors.js": "./src/mirrors.js?v=a6bbc9d7",
       "./src/missions.js": "./src/missions.js?v=964e33e1",
@@ -91,8 +92,9 @@
       "./src/mountain_props.js": "./src/mountain_props.js?v=9316f8cb",
       "./src/people_nt.js": "./src/people_nt.js?v=7a9751f2",
       "./src/perf_bench.js": "./src/perf_bench.js?v=5a30249c",
-      "./src/physics.js": "./src/physics.js?v=a3a39c75",
-      "./src/postfx.js": "./src/postfx.js?v=9e7bba35",
+      "./src/photo_dof.js": "./src/photo_dof.js?v=8ad84c3d",
+      "./src/physics.js": "./src/physics.js?v=a3d9abf1",
+      "./src/postfx.js": "./src/postfx.js?v=f05b5331",
       "./src/road_decals.js": "./src/road_decals.js?v=fc04ef45",
       "./src/road_reflection.js": "./src/road_reflection.js?v=3e2487f5",
       "./src/signal_lights.js": "./src/signal_lights.js?v=f77f25e0",
@@ -168,7 +170,7 @@
       </select>
       <button id="btn-cam" class="ctrl-btn">🎥 Góc nhìn (V)</button>
       <button id="btn-mode" class="ctrl-btn" title="Xuống xe đi bộ / Lên xe (P)">🚶 Đi bộ (P)</button>
-      <button id="btn-cinema" class="ctrl-btn" title="Chế độ chụp ảnh điện ảnh (O)">📷 Ảnh (O)</button>
+      <button id="btn-cinema" class="ctrl-btn" title="Photo Mode: chụp ảnh (O)">📷 Ảnh (O)</button>
       <button id="btn-drawer" class="ctrl-btn" title="Mở bảng dịch chuyển & cài đặt">☰ Tiện ích</button>
     </div>
   </header>
@@ -263,6 +265,7 @@
       <li><kbd>Z/C</kbd> Xi-nhan trái/phải (tự tắt khi trả lái) • <kbd>H</kbd> Khẩn cấp • <kbd>L</kbd> Đèn • <kbd>J</kbd> Pha ↔ cốt • <kbd>Giữ F</kbd> Nháy pha • <kbd>G</kbd> Còi</li>
       <li><kbd>, / .</kbd> Nhìn hai bên (xem gương cửa) • Giữ <kbd>chuột phải</kbd> kéo để quay đầu • <kbd>[ / ]</kbd> Góc nhìn rộng/hẹp • <kbd>1–7</kbd> Dịch chuyển</li>
       <li><kbd>P</kbd> Xuống xe đi bộ / Lên xe (khi đi bộ: <kbd>WASD</kbd> đi, <kbd>Shift</kbd> chạy, <kbd>Space</kbd> nhảy, <kbd>Kéo chuột</kbd> xoay góc nhìn, <kbd>V</kbd> góc nhìn 1/3, <kbd>R</kbd> về xe)</li>
+      <li><kbd>O</kbd> Photo Mode (chụp ảnh): thế giới đứng yên • kéo chuột xoay máy, <kbd>WASD/QE</kbd> bay, lăn chuột tiến/lùi, bấm vào ảnh để lấy nét • tiêu cự, khẩu độ, màn trập, đèn, giờ, thời tiết, tông màu ở bảng bên phải • <kbd>H</kbd> ẩn/hiện bảng • nút <b>Chụp 4K</b> lưu ảnh PNG • <kbd>O</kbd>/<kbd>Esc</kbd> thoát, mọi thứ trở lại như cũ</li>
       <li><kbd>X</kbd> Gạt mưa: ngắt quãng → chậm → nhanh → tắt (lái bằng tay cầm thì tự gạt khi mưa) • <kbd>F2</kbd> Màn hình giữa: bản đồ, camera lùi, chuyến đi • <kbd>F4</kbd> Chỉnh ghế, góc nhìn và gương • <kbd>Y</kbd> Hạ / nâng kính bên lái (giữ: cả hai kính)</li>
       <li><kbd>N</kbd> Hiện/ẩn bảng đồng hồ phụ (khi ngồi trong xe, đồng hồ thật nằm trên táp-lô) • <kbd>/</kbd> Mở/đóng bảng này</li>
       <li><kbd>F3</kbd> Bảng hiệu năng (FPS, ms khung hình, ms vật lý, ms vẽ, lệnh vẽ & tam giác từng lượt vẽ, chế độ đồ hoạ) • Ô <b>Đồ hoạ Thấp/Vừa/Cao</b> ở thanh trên (máy nhớ lựa chọn; nút <b>Tự hạ khi giật</b>: FPS dưới 45 trong 5 giây thì tự hạ một bậc)</li>
@@ -346,6 +349,6 @@
   </div>
   <!-- [MỚI khuôn thành phố] Ghi công dữ liệu OSM (giấy phép ODbL) — nhỏ, góc dưới phải, chỉ hiện ở bản đồ Nha Trang -->
   <div id="osm-attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
-  <script type="module" src="./src/main.js?v=07edd9bc"></script>
+  <script type="module" src="./src/main.js?v=96dcd4b3"></script>
 </body>
 </html>

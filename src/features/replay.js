@@ -166,7 +166,7 @@ const css = `
 #replay-bar button{padding:4px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.3);background:#111a2b;color:inherit;font:inherit;cursor:pointer}
 #replay-bar button.on{border-color:#38bdf8;background:#10283f}
 #rewind-pill[hidden],#replay-bar[hidden]{display:none}
-body.replay-mode>*:not(#canvas-container):not(#replay-bar):not(script){display:none!important}`;
+body.replay-mode:not(.photo-mode)>*:not(#canvas-container):not(#replay-bar):not(script){display:none!important}`;
 
 const CAMS = [['follow', 'Theo xe'], ['orbit', 'Quỹ đạo'], ['road', 'Bên đường'], ['free', 'Tự do']];
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _old = new THREE.Vector3();
@@ -399,7 +399,7 @@ function buildUi(ctx) {
   bar = document.createElement('div');
   bar.id = 'replay-bar'; bar.hidden = true;
   bar.innerHTML = `<div class="row"><button data-act="play"></button><input type="range" min="0" step="0.01" aria-label="Thời điểm"><span></span></div>
-<div class="row">${[0.25, 0.5, 1, 2].map((s) => `<button data-speed="${s}">${s}x</button>`).join('')}<b>|</b>${CAMS.map(([id, t]) => `<button data-cam="${id}">${t}</button>`).join('')}<b>|</b><button data-act="exit">Thoát (Esc)</button></div>`;
+<div class="row">${[0.25, 0.5, 1, 2].map((s) => `<button data-speed="${s}">${s}x</button>`).join('')}<b>|</b>${CAMS.map(([id, t]) => `<button data-cam="${id}">${t}</button>`).join('')}<b>|</b><button data-act="photo">📷 Chụp (O)</button><button data-act="exit">Thoát (Esc)</button></div>`;
   document.body.append(pill, bar);
   ui = {
     slider: bar.querySelector('input'), time: bar.querySelector('span'), play: bar.querySelector('[data-act="play"]'),
@@ -411,14 +411,16 @@ function buildUi(ctx) {
     b.blur();
     if (b.dataset.act === 'play') togglePlay();
     else if (b.dataset.act === 'exit') closeViewer();
+    else if (b.dataset.act === 'photo') ctx.keymap.downFns.get('photo')?.();
     else if (b.dataset.speed) { view.speed = +b.dataset.speed; sync(); } else setCam(b.dataset.cam);
   });
   ui.slider.addEventListener('input', () => { if (view) { view.u = +ui.slider.value; view.playing = false; view.snap = true; sync(); } });
 
   // Đang xem lại thì mọi phím thuộc về trình xem (chặn ở pha bắt, trước bảng phím của game)
   window.addEventListener('keydown', (e) => {
-    if (!view || e.code === 'F3') return;
+    if (!view || e.code === 'F3' || document.body.classList.contains('photo-mode')) return;
     e.stopImmediatePropagation();
+    if (e.code === 'KeyO') { if (!e.repeat) ctx.keymap.downFns.get('photo')?.(); return; } // chụp ngay khung đang xem
     if (e.code === 'Space' || e.code === 'Escape' || e.code === 'F8') {
       e.preventDefault();
       if (e.repeat) return;

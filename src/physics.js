@@ -889,7 +889,11 @@ export class ViosVehicle {
       }
 
       if (obj.name === 'Vios_Lights_Head') this.lightMats.head.push(obj.material);
-      if (obj.name === 'Vios_Lights_TailBrake') this.lightMats.brake.push(obj.material);
+      if (obj.name === 'Vios_Lights_TailBrake') {
+        const m = obj.material;
+        m.emissiveMap = m.map; m.color.setRGB(0.7, 0.3, 0.3); m.needsUpdate = true; // nhựa đỏ sẫm khi tắt, sáng theo vân kính khi bật
+        this.lightMats.brake.push(m);
+      }
       if (obj.name === 'Vios_Lights_Reverse') this.lightMats.rev.push(obj.material);
       if (obj.name === 'Vios_Lights_TurnL') this.lightMats.turnL.push(obj.material);
       if (obj.name === 'Vios_Lights_TurnR') this.lightMats.turnR.push(obj.material);

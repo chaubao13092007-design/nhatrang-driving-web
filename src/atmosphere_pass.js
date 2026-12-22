@@ -15,13 +15,14 @@ export class AtmospherePass extends Pass {
     this.wet = 0; this.sun = null;
     this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tColor: { value: null }, tDepth: { value: null }, tSsr: { value: null }, tVol: { value: null }, uUse: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() } },
+      uniforms: { tColor: { value: null }, tDepth: { value: null }, tSsr: { value: null }, tVol: { value: null }, uUse: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSsrXf: { value: new THREE.Vector4(1, 1, 0, 0) } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
       fragmentShader: /* glsl */ `
         precision highp float;
         varying vec2 vUv;
         uniform sampler2D tColor, tSsr, tVol; uniform highp sampler2D tDepth;
         uniform vec2 uUse, uHalf, uNF; // uHalf: 1 / cỡ ảnh nửa độ phân giải; uNF: hai hệ số đổi độ sâu
+        uniform vec4 uSsrXf; // Photo Mode: tSsr là phản chiếu của cả khung, ô đang vẽ nằm ở xy·uv + zw
         float lin( float d ) { return uNF.y / ( d * 2.0 - 1.0 + uNF.x ); }
         void main() {
           vec4 c = texelFetch( tColor, ivec2( gl_FragCoord.xy ), 0 );
@@ -30,10 +31,11 @@ export class AtmospherePass extends Pass {
           if ( uUse.x > 0.5 && r > 0.01 ) {
             // nhoè dọc nhiều hơn ngang như ánh đèn kéo dài trên nhựa ướt; vũng nước (r lớn) thì nét
             float k = mix( 3.2, 0.7, smoothstep( 0.05, 0.6, r ) );
-            vec4 s = textureLod( tSsr, vUv, 0.0 ) * 0.28;
+            vec2 su = vUv * uSsrXf.xy + uSsrXf.zw, sh = uHalf * uSsrXf.xy;
+            vec4 s = textureLod( tSsr, su, 0.0 ) * 0.28;
             for ( int i = 0; i < 4; i ++ ) {
               float o = ( float( i ) < 1.5 ? -1.0 : 1.0 ) * ( i == 0 || i == 3 ? 2.2 : 1.0 );
-              s += textureLod( tSsr, vUv + vec2( 0.0, o * k ) * uHalf, 0.0 ) * 0.12 + textureLod( tSsr, vUv + vec2( o * k * 0.35, 0.0 ) * uHalf, 0.0 ) * 0.06;
+              s += textureLod( tSsr, su + vec2( 0.0, o * k ) * sh, 0.0 ) * 0.12 + textureLod( tSsr, su + vec2( o * k * 0.35, 0.0 ) * sh, 0.0 ) * 0.06;
             }
             c.rgb = c.rgb * ( 1.0 - r * s.a ) + s.rgb * r;
           }
@@ -74,11 +76,13 @@ export class AtmospherePass extends Pass {
     if (!a && !b) return;
     const u = this.mat.uniforms, ac = renderer.autoClear;
     renderer.autoClear = false;
-    if (a) this.ssr.render(renderer, camera, readBuffer.texture, depth, frame);
+    const fix = this.ssrFix; // { tex, xf }: Photo Mode đưa sẵn phản chiếu của cả khung
+    if (a && !fix) this.ssr.render(renderer, camera, readBuffer.texture, depth, frame);
+    u.uSsrXf.value.set(...(fix ? fix.xf : [1, 1, 0, 0]));
     if (b) this.vol.render(renderer, camera, depth, frame, this.sun);
     const e = camera.projectionMatrix.elements;
     u.uNF.value.set(e[10], e[14]); // khoảng cách = e14 / (ndc + e10)
-    u.tColor.value = readBuffer.texture; u.tDepth.value = depth; u.tSsr.value = this.ssr.rt.texture; u.tVol.value = this.vol.rt.texture;
+    u.tColor.value = readBuffer.texture; u.tDepth.value = depth; u.tSsr.value = fix ? fix.tex : this.ssr.rt.texture; u.tVol.value = this.vol.rt.texture;
     u.uUse.value.set(+a, +b);
     renderer.setRenderTarget(this.rt); this.quad.render(renderer);
     renderer.autoClear = ac;
