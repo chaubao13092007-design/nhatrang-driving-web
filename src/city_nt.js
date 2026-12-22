@@ -1764,6 +1764,18 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
       if (sunDir) ru.uSunDir.value.copy(sunDir);
       if (sunCol) ru.uSunCol.value.copy(sunCol);
     },
+    // Cây của công trình (quảng trường, đồi Tháp Bà): trees [x, z, cỡ, cao độ?], palms [x, z, cỡ]; ẩn/hiện + xa/gần theo ô như cây phố
+    addTrees(trees = [], palms = []) {
+      const by = new Map(), at = (x, z) => { const f = tileOf(x, z); if (!by.has(f)) by.set(f, { t: [], p: [] }); return by.get(f); };
+      trees.forEach((q) => at(q[0], q[1]).t.push(q));
+      palms.forEach((q, i) => at(q[0], q[1]).p.push([...q, i]));
+      for (const [file, b] of by) {
+        const t = getTile(file);
+        if (!t.props) { t.props = new THREE.Group(); t.props.visible = false; props.add(t.props); }
+        t.lod = [...(t.lod || []), buildStreetTrees(kit.trees, t.props, b.t), buildCoconutPalms(kit.trees, t.props, b.p)].filter(Boolean);
+        applyVis(t);
+      }
+    },
     // [HIỆU NĂNG] gọi mỗi khung hình: ẩn/hiện ô theo camera, nạp/gỡ va chạm theo xe
     update(camPos, carPos) {
       if (camPos) { updateVisibility(camPos); fronts.update(camPos); }

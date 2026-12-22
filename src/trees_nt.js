@@ -691,11 +691,11 @@ export function buildStreetTrees(kit, parent, list, { castShadow = true, layer, 
   if (!list.length) return null;
   const d = new THREE.Object3D();
   const tileSpecies = speciesAt(list[0][0], list[0][1]);
-  const items = list.map(([x, z, s]) => {
+  const items = list.map(([x, z, s, y = 0.15]) => {
     const v = oneSpecies ? tileSpecies : speciesAt(x, z);
     const t = hash01(x, z), t2 = hash01(z, x);
     const hy = s * (0.9 + 0.22 * t2);
-    d.position.set(x, 0.15, z);
+    d.position.set(x, y, z);
     d.rotation.set(0, t * 6.283, 0);
     d.scale.set(s, hy, s);
     d.updateMatrix();

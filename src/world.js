@@ -522,6 +522,8 @@ export class OpenWorldMap {
     } catch (e) {
       console.warn('Real landmarks/POIs load skipped:', e);
     }
+    const sq = this.tramHuongSquare, lm = this.realLandmarks;
+    this.city.addTrees([...(sq?.treeSpots || []), ...(lm?.treeSpots || [])], sq?.palmSpots || []);
 
     // Xe máy đỗ vỉa hè, bàn ghế quán cà phê/ăn, cột điện & dây điện phố cũ Nha Trang
     try {

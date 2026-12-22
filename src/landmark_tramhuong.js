@@ -774,102 +774,10 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
 
   const B = makeBatcher();
 
-  // Tán cây nhiệt đới xoè rộng kiểu bàng/me Tây (hoà thành mảng rừng xanh thẫm như ảnh @dinhlove79!)
-  // Thẻ lá botanical alpha-cutout đồng bộ với cây phố city_nt.js (bỏ bánh kếp icosphere!)
-  const makePlazaLeafTex = () => {
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 256;
-    const ctx = cv.getContext('2d');
-    const cols = ['#1e4d22', '#286429', '#35792e', '#458d34'];
-    for (let i = 0; i < 48; i++) {
-      const a = i * 2.39996;
-      const r = Math.sqrt((i + 0.5) / 48) * 90;
-      ctx.save(); ctx.translate(128 + Math.cos(a) * r, 128 + Math.sin(a) * r); ctx.rotate(a + 0.5);
-      ctx.fillStyle = cols[i % 4];
-      ctx.beginPath(); ctx.ellipse(0, 0, 28, 13, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
-    return t;
-  };
-  const matPlazaLeaf = trackMat(new THREE.MeshStandardMaterial({ map: makePlazaLeafTex(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.80 }));
-
-  const addLushTree = (tx, tz, sc = 1.0, seed = 0, castSh = false) => {
-    const th = (2.6 + hash2(seed, 1.4) * 1.15) * sc;
-    B.add(matTrunk, new THREE.CylinderGeometry(0.13 * sc, 0.24 * sc, th, 7), tx, yPlaza + th * 0.5, tz, 0, seed, (hash2(seed, 2.2) - 0.5) * 0.08, 1, 1, 1, castSh);
-    for (let br = 0; br < 3; br++) {
-      const ba = seed * 1.3 + (br / 3) * Math.PI * 2;
-      const bg = new THREE.CylinderGeometry(0.055 * sc, 0.11 * sc, 1.55 * sc, 5);
-      bg.translate(0, 0.775 * sc, 0);
-      B.add(matTrunk, bg, tx, yPlaza + th * 0.78, tz, Math.sin(ba) * 0.46, ba, -Math.cos(ba) * 0.46, 1, 1, 1, false);
-    }
-    for (let k = 0; k < 20; k++) {
-      const phi = k * 2.39996 + seed;
-      const t = (k + 0.5) / 20;
-      const ringR = Math.pow(t, 0.54) * 2.65 * sc;
-      const cx = tx + Math.cos(phi) * ringR;
-      const cz = tz + Math.sin(phi) * ringR;
-      const cy = yPlaza + th + (0.28 + (1.0 - t * 0.58) * 1.55 + Math.sin(k * 2.7 + seed) * 0.18) * sc;
-      const sz = (2.15 + (k % 4) * 0.28) * sc;
-      B.add(matPlazaLeaf, new THREE.PlaneGeometry(sz, sz * 0.86), cx, cy, cz, (k % 2 ? 0.52 : -0.44), phi + (k % 3) * 0.4, (hash2(seed, k) - 0.5) * 0.4, 1, 1, 1, false);
-    }
-  };
-
-  // Cây dừa biển cong nghiêng với 14 tàu lá gấp chữ V (±22°) bớt rũ gãy -> dày dặn mọi góc nhìn!
-  const addLeaningPalm = (px, pz, py, height = 9.8, leanAngle = 0.0, leanAmt = 2.5, seed = 0) => {
-    const segs = 8;
-    const dx = Math.cos(leanAngle), dz = Math.sin(leanAngle);
-    let prevX = px, prevY = py, prevZ = pz;
-    for (let s = 1; s <= segs; s++) {
-      const t = s / segs;
-      const curX = px + dx * leanAmt * (t * t);
-      const curY = py + height * t;
-      const curZ = pz + dz * leanAmt * (t * t);
-      const mx = (prevX + curX) * 0.5, my = (prevY + curY) * 0.5, mz = (prevZ + curZ) * 0.5;
-      const dir = new THREE.Vector3(curX - prevX, curY - prevY, curZ - prevZ);
-      const len = dir.length();
-      const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-      const eul = new THREE.Euler().setFromQuaternion(quat, 'YXZ');
-      const rBot = 0.24 - 0.11 * ((s - 1) / segs);
-      const rTop = 0.24 - 0.11 * t;
-      B.add(s === 1 ? matWhiteWash : matTrunk, new THREE.CylinderGeometry(rTop, rBot, len + 0.08, 7), mx, my, mz, eul.x, eul.y, eul.z, 1, 1, 1, true);
-      prevX = curX; prevY = curY; prevZ = curZ;
-    }
-    const nFronds = 14;
-    for (let f = 0; f < nFronds; f++) {
-      const fa = (f / nFronds) * Math.PI * 2 + seed * 0.7;
-      const pitchBase = f % 3 === 0 ? 0.42 : (f % 3 === 1 ? 0.20 : 0.0);
-      const flen = 3.9 + (f % 3) * 0.42;
-      const segF = 3;
-      let fx = prevX, fy = prevY, fz = prevZ;
-      for (let k = 0; k < segF; k++) {
-        const u0 = k / segF, u1 = (k + 1) / segF;
-        const slen = flen / segF;
-        const elev = pitchBase - (k * 0.28);
-        const nx = fx + Math.cos(fa) * Math.cos(elev) * slen;
-        const ny = fy + Math.sin(elev) * slen;
-        const nz = fz + Math.sin(fa) * Math.cos(elev) * slen;
-        const mx = (fx + nx) * 0.5, my = (fy + ny) * 0.5, mz = (fz + nz) * 0.5;
-        const pitchSeg = Math.atan2(ny - fy, Math.hypot(nx - fx, nz - fz));
-        // Hai nửa lá gập chữ V ±22° tạo khối 3D đầy đặn khi nhìn ngang từ mặt đất!
-        for (const side of [-1, 1]) {
-          const half = new THREE.PlaneGeometry(slen * 1.14, 0.74);
-          half.rotateX(-Math.PI * 0.5);
-          half.translate(0, 0, side * 0.36);
-          half.rotateX(side * 0.38);
-          const uv = half.attributes.uv;
-          for (let vi = 0; vi < uv.count; vi++) {
-            uv.setX(vi, u0 + uv.getX(vi) * (u1 - u0));
-            uv.setY(vi, side > 0 ? 0.5 + uv.getY(vi) * 0.5 : uv.getY(vi) * 0.5);
-          }
-          B.add(matPalmFrond, half, mx, my, mz, 0, -fa, pitchSeg, 1, 1, 1, k < 2);
-        }
-        fx = nx; fy = ny; fz = nz;
-      }
-    }
-  };
+  // Cây và dừa ở quảng trường dùng chung bộ cây của thành phố (trees_nt.js): ở đây chỉ ghi vị trí [x, z, cỡ], world.js giao cho city
+  const treeSpots = [], palmSpots = [];
+  const addLushTree = (tx, tz, sc = 1.0) => treeSpots.push([tx, tz, sc]);
+  const addLeaningPalm = (px, pz, py, height = 9.8) => palmSpots.push([px, pz, height / 9.8]);
 
   // 2) NỀN SÂN THÁP TRẦM HƯƠNG (căn chuẩn tâm tháp, tỉ lệ 45×52 m)
   const towerTerrace = new THREE.Mesh(
@@ -1303,6 +1211,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
 
   let lastFlagTick = -1;
   return {
+    treeSpots, palmSpots,
     group,
     draws: built.draws + 8,
     setNight(isNight) {

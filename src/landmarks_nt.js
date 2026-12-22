@@ -638,21 +638,6 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   const matGlowWarm = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.65, roughness: 0.3 });
   const matParkLawn = new THREE.MeshStandardMaterial({ color: 0x3f6b33, roughness: 0.95 });
   const matFoliage = new THREE.MeshStandardMaterial({ color: 0x264c24, roughness: 0.92, flatShading: true });
-  // Thẻ lá botanical alpha-cutout dùng chung cho cây quanh Tháp Bà Po Nagar (đồng bộ phong cách cây phố!)
-  const makeLmLeafTex = () => makeLmCanvasTex(256, 256, (ctx) => {
-    ctx.clearRect(0, 0, 256, 256);
-    const cols = ['#1f4f20', '#2b6a27', '#3a802d', '#4c9436'];
-    for (let i = 0; i < 42; i++) {
-      const a = i * 2.39996;
-      const r = Math.sqrt((i + 0.5) / 42) * 88;
-      const lx = 128 + Math.cos(a) * r, ly = 128 + Math.sin(a) * r;
-      ctx.save(); ctx.translate(lx, ly); ctx.rotate(a + 0.4);
-      ctx.fillStyle = cols[i % 4];
-      ctx.beginPath(); ctx.ellipse(0, 0, 28, 13, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-  });
-  const matLeafCards = new THREE.MeshStandardMaterial({ map: makeLmLeafTex(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.80 });
   const matTrunk = new THREE.MeshStandardMaterial({ color: 0x4c3626, roughness: 0.95 });
   const matBoatBlue = new THREE.MeshStandardMaterial({ color: 0x1e5c8c, roughness: 0.78 });
   const khTex = makeKhanhHoaMedallionTex();
@@ -660,6 +645,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
 
   const nightMats = [matGlassBlue, matGlassSilver, matGlassBronze, matMtGrid, matPanoGlass, matGlowCyan, matGlowViolet, matGlowRed, matGlowEmerald, matGlowWarm];
   const B = makeBatcher();
+  const treeSpots = []; // [x, z, cỡ, cao độ gốc]
 
   // Danh sách toàn bộ biển hiệu thật: biển POI OSM + biển tên toà nhà biểu tượng
   const signEntries = [];
@@ -930,17 +916,8 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
         const tx = Math.cos(a) * rr * 1.12, tz = Math.sin(a) * rr * 0.86;
         if (Math.abs(a) < 0.35 && tx > 20) continue; // chừa thoáng mặt trước Mandapa
         const sc = 0.88 + (i % 4) * 0.16;
-        addM(matTrunk, new THREE.CylinderGeometry(0.24, 0.38, 4.0 * sc, 7), tx, y0 + 1.4 + 2.0 * sc, tz, 0, 0, 0, 1, 1, 1, false);
-        for (let ci = 0; ci < 12; ci++) {
-          const phi = ci * 2.39996 + i;
-          const ct = (ci + 0.5) / 12;
-          const cr = Math.pow(ct, 0.55) * 2.4 * sc;
-          const cxCard = tx + Math.cos(phi) * cr;
-          const czCard = tz + Math.sin(phi) * cr;
-          const cyCard = y0 + 1.4 + (4.2 + (1 - ct * 0.45) * 1.9) * sc;
-          const cSz = (2.6 + (ci % 3) * 0.4) * sc;
-          addM(matLeafCards, new THREE.PlaneGeometry(cSz, cSz * 0.88), cxCard, cyCard, czCard, (ci % 2 ? 0.55 : -0.45), phi, 0.25, 1, 1, 1, false);
-        }
+        const [wx, wz] = toW(tx, tz);
+        treeSpots.push([wx, wz, sc * 1.15, y0 + 1.4]); // trồng bằng bộ cây chung (trees_nt.js)
       }
       addLocalBoxCollider(RAPIER, world, cx, y0 + 6, cz, 34, 12, 26, yaw);
 
@@ -1591,6 +1568,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
 
   return {
     group,
+    treeSpots,
     nightMats,
     draws: built.draws + (mPoi ? 1 : 0) + (mLm ? 1 : 0),
     poiCount: (data.pois || []).length,

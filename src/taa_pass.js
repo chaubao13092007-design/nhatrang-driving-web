@@ -198,7 +198,12 @@ export class TAAPass extends Pass {
     renderer.setRenderTarget(cur); this.quad.render(renderer);
     this.expandMat.uniforms.tDiffuse.value = cur.texture;
     this.quad.material = this.expandMat;
+    // ảnh đích có thể chính là ảnh đang giữ độ sâu cảnh (kính ướt còn đọc sau đó) → không xoá, không ghi độ sâu
+    const ac = renderer.autoClear;
+    renderer.autoClear = false;
+    this.expandMat.depthTest = this.expandMat.depthWrite = false;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+    renderer.autoClear = ac;
   }
 
   dispose() {
