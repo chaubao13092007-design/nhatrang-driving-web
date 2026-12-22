@@ -217,6 +217,9 @@ export async function buildNhaTrangHeroFacades({ loader, assets = null, parent, 
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
 
+  // Trước đây 679 căn của cả thành phố được vẽ mỗi khung, kể cả sau lưng (~2,8 triệu tam giác tính cả lượt bóng).
+  // Giờ chỉ xếp vào ảnh dữ liệu những căn trong tầm vẽ và trong khung nhìn (vật đổ bóng: thêm căn quanh xe).
+  const parts = [];
   const buildIM = (name, records, mat, opts = {}) => {
     const srcGeo = geoByName.get(name);
     if (!srcGeo || !records.length) return null;
@@ -249,8 +252,12 @@ export async function buildNhaTrangHeroFacades({ loader, assets = null, parent, 
         im.setColorAt(i, col);
       }
     }
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.frustumCulled = false; // tự lọc bên dưới
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const src = [[im.instanceMatrix, im.instanceMatrix.array.slice(), 16]];
+    if (im.instanceColor) src.push([im.instanceColor, im.instanceColor.array.slice(), 3]);
+    for (const k of ['aShopSlot', 'aWinLit']) if (geo.attributes[k]) src.push([geo.attributes[k], geo.attributes[k].array.slice(), 1]);
+    parts.push({ im, src, records, far: opts.far || 1e9, cast: !!opts.cast });
     im.castShadow = !!opts.cast;
     im.receiveShadow = true;
     im.layers.set(LAYER_MAIN_ONLY);
@@ -261,30 +268,58 @@ export async function buildNhaTrangHeroFacades({ loader, assets = null, parent, 
   // Ground Shop (style 0)
   buildIM('GS_ShopFront', instGS, mats.shop, { shopAttr: true, cast: false });
   buildIM('GS_Frame', instGS, mats.stucco, { cast: true });
-  buildIM('GS_Trim', instGS, mats.dark, { cast: false });
+  buildIM('GS_Trim', instGS, mats.dark, { cast: false, far: 140 });
   buildIM('GS_Awning', instGS, mats.awning, { colorMode: 'awning', cast: true });
 
   // Ground Cafe (style 1 & 2)
   buildIM('GC_ShopFront', instGC, mats.shop, { shopAttr: true, cast: false });
   buildIM('GC_Frame', instGC, mats.woodstone, { cast: true });
-  buildIM('GC_Trim', instGC, mats.dark, { cast: false });
+  buildIM('GC_Trim', instGC, mats.dark, { cast: false, far: 140 });
   buildIM('GC_Awning', instGC, mats.awning, { colorMode: 'awning', cast: true });
-  buildIM('GC_Plant', instGC, mats.plant, { cast: false });
+  buildIM('GC_Plant', instGC, mats.plant, { cast: false, far: 60 });
 
   // Upper Shophouse (style 0 & 1)
   buildIM('US_Wall', instUS, mats.upper, { colorMode: 'wall', cast: true });
   buildIM('US_Glass', instUS, mats.glass, { glassAttr: true, cast: false });
-  buildIM('US_Metal', instUS, mats.dark, { cast: false });
-  buildIM('US_AC', instUS, mats.ac, { cast: false });
+  buildIM('US_Metal', instUS, mats.dark, { cast: false, far: 160 });
+  buildIM('US_AC', instUS, mats.ac, { cast: false, far: 120 });
 
   // Upper Coastal Hotel (style 2)
   buildIM('UH_Wall', instUH, mats.upper, { colorMode: 'wall', cast: true });
   buildIM('UH_Glass', instUH, mats.glass, { glassAttr: true, cast: false });
-  buildIM('UH_Balustrade', instUH, mats.balustrade, { cast: false });
-  buildIM('UH_Metal', instUH, mats.silver, { cast: false });
+  buildIM('UH_Balustrade', instUH, mats.balustrade, { cast: false, far: 260 });
+  buildIM('UH_Metal', instUH, mats.silver, { cast: false, far: 160 });
+
+  let range = 380, dirty = true;
+  const last = new THREE.Vector3(1e9, 0, 0), lastDir = new THREE.Vector3(), dir = new THREE.Vector3(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(), sp = new THREE.Sphere(new THREE.Vector3(), 5.5);
+  const NEAR = 75; // m: trong khoảng này giữ cả căn ngoài khung nhìn, vì bóng của nó có thể đổ vào khung hình
+  const update = (cam) => {
+    cam.getWorldDirection(dir);
+    if (!dirty && last.distanceToSquared(cam.position) < 16 && lastDir.dot(dir) > 0.997) return;
+    dirty = false; last.copy(cam.position); lastDir.copy(dir);
+    // nới khung nhìn ~12° mỗi bên để không phải lọc lại liên tục khi xoay nhẹ
+    const e = pv.copy(cam.projectionMatrix).elements; e[0] *= 0.76; e[5] *= 0.76; e[8] = e[9] = 0;
+    fr.setFromProjectionMatrix(pv.multiply(cam.matrixWorldInverse));
+    for (const p of parts) {
+      const R = Math.min(range, p.far), R2 = R * R;
+      let n = 0;
+      for (let i = 0; i < p.records.length; i++) {
+        const r = p.records[i], dx = r.x - cam.position.x, dz = r.z - cam.position.z, d2 = dx * dx + dz * dz;
+        if (d2 > R2) continue;
+        if (!(p.cast && d2 < NEAR * NEAR)) { sp.center.set(r.x, r.y + 2, r.z); if (!fr.intersectsSphere(sp)) continue; }
+        if (n !== i || p.moved) for (const [at, a, k] of p.src) for (let j = 0, o = i * k, q = n * k; j < k; j++) at.array[q + j] = a[o + j];
+        n++;
+      }
+      p.moved = true;
+      p.im.count = n; p.im.visible = n > 0;
+      for (const [at, , k] of p.src) { at.clearUpdateRanges(); at.addUpdateRange(0, n * k); at.needsUpdate = true; }
+    }
+  };
 
   return {
     group,
+    update,
+    setRange(r) { if (r !== range) { range = r; dirty = true; } },
     bays,
     stats: {
       bays: bays.length,

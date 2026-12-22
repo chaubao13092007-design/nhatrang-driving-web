@@ -2,6 +2,7 @@
 import { registerFeature } from '../core/features.js';
 import { EnvProbe } from '../env_probe.js';
 
+let body = [];
 let probe = null, mats = [], on = false, applied = false;
 
 function collect(car) {
@@ -33,7 +34,11 @@ registerFeature({
     probe ||= new EnvProbe(ctx.renderer, ctx.scene);
     const { car, weather, vfx, map, player } = ctx;
     _p.copy(car.carGroup.position); _p.y += 0.6;
-    hide[0] = car.carGroup; hide[1] = car.contactShadow; hide[2] = weather.rainMesh; hide[3] = weather.splashMesh;
+    // ẩn thân xe nhưng GIỮ 2 đèn pha: số đèn trong cảnh đổi là mọi shader phải biên dịch lại một bản riêng (khựng vài giây)
+    if (body.length !== car.carGroup.children.length) body = car.carGroup.children.slice();
+    hide.length = 6;
+    for (const c of body) if (!c.isLight) hide.push(c);
+    hide[0] = null; hide[1] = car.contactShadow; hide[2] = weather.rainMesh; hide[3] = weather.splashMesh;
     hide[4] = vfx.smokePoints; hide[5] = player.active ? null : player.root || null;
     probe.update(dt, _p, `${map._timeMode}|${Math.round(weather.overcast * 12)}|${Math.round(weather.darken * 12)}`, hide, () => map.city?.setRoadReflection?.(null, 0, 1, 1));
     if (!applied && probe.texture && probe.t >= 1) apply(probe.texture);

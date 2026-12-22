@@ -77,6 +77,13 @@ const APPLY = /* glsl */ `
   const C = THREE.ShaderChunk, at = '#if defined( RE_IndirectDiffuse )';
   if (!C.lights_fragment_begin.includes(at)) throw new Error('light_grid: shader three.js đã đổi, cần xem lại light_grid_2d.js');
   C.lights_fragment_begin = C.lights_fragment_begin.replace(at, APPLY + at);
+  // Đèn pha tắt (ban ngày) hoặc điểm nằm ngoài chùm: nhảy qua cả khối tính ánh sáng thay vì nhân với 0
+  const call = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  for (const k of ['getPointLightInfo( pointLight', 'getSpotLightInfo( spotLight']) {
+    const i = C.lights_fragment_begin.indexOf(k), j = C.lights_fragment_begin.indexOf(call, i);
+    if (i < 0 || j < 0) throw new Error('light_grid: shader three.js đã đổi');
+    C.lights_fragment_begin = C.lights_fragment_begin.slice(0, j) + 'if ( directLight.color.r + directLight.color.g + directLight.color.b > 1e-5 ) { ' + call + ' }' + C.lights_fragment_begin.slice(j + call.length);
+  }
   C.lights_pars_begin += LIGHT_GRID_GLSL;
 })();
 

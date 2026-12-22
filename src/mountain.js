@@ -178,7 +178,7 @@ export class Mountain {
         for (const s of [0, 1]) { const b = (i - i0) * K * 2 + s * K; for (let k = 0; k < K - 1; k++) { const p = b + k, q = b + k + K * 2; if (s) si.push(p, q, p + 1, p + 1, q, q + 1); else si.push(p, p + 1, q, p + 1, q + 1, q); } }
       }
     }
-    const mk = (pos, att, name, idx, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (att) g.setAttribute(name, new THREE.Float32BufferAttribute(att, 4)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.position.set(cx, cy, cz); m.updateMatrix(); m.matrixAutoUpdate = false; m.receiveShadow = true; this.group.add(m); return m; };
+    const mk = (pos, att, name, idx, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (att) g.setAttribute(name, new THREE.Float32BufferAttribute(att, 4)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.position.set(cx, cy, cz); m.updateMatrix(); m.matrixAutoUpdate = false; m.receiveShadow = true; this.group.add(m); this.group.updateWorldMatrix(true, false); m.updateMatrixWorld(true); return m; };
     // chiều mặt: pháp tuyến phải hướng lên
     const flip = (id) => { for (let k = 0; k < id.length; k += 3) { const t = id[k]; id[k] = id[k + 1]; id[k + 1] = t; } };
     { const a = ri[0] * 3, b = ri[1] * 3, c = ri[2] * 3, ny = (rp[b + 2] - rp[a + 2]) * (rp[c] - rp[a]) - (rp[b] - rp[a]) * (rp[c + 2] - rp[a + 2]); if (ny < 0) { flip(ri); flip(si); } }

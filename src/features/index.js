@@ -17,3 +17,4 @@ import './pedestrians.js';
 import './windows.js';
 import './soundscape.js';
 import './gamepad_settings.js';
+import './static_world.js';

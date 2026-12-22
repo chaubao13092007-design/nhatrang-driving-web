@@ -6,7 +6,7 @@ import { signalState } from '../core/signals.js';
 import { houseSeed } from '../house_facades.js';
 import { LightGrid } from '../light_grid_2d.js';
 
-const LEVEL = { Thap: 0, Vua: 5, Cao: 8, SieuThuc: 8 }; // số đèn xét mỗi điểm ảnh
+const LEVEL = { Thap: 3, Vua: 5, Cao: 8, SieuThuc: 8 }; // số đèn xét mỗi điểm ảnh
 const DOWN = [0, -1, 0], LAMP = [150, 112, 66], MEDIAN = [115, 86, 50], MAST = [300, 250, 180];
 const WARM = [1, 0.66, 0.36], WHITE = [0.82, 0.9, 1];
 const grid = new LightGrid();
@@ -21,6 +21,7 @@ function streetLamps(ctx) {
     list.push({ x: x - Math.sin(yaw) * 2.04, y: (y ?? 0.15) + 8.42, z: z - Math.cos(yaw) * 2.04, r: 25, c: LAMP, dir: DOWN, cos: 0.36, fog: 1 });
   }
   for (const p of ctx.map.streetLife?.night.medianHeads || []) list.push({ x: p.x, y: p.y - 0.1, z: p.z, r: 23, c: MEDIAN, dir: DOWN, cos: 0.36, fog: 1 });
+  for (const [x, y, z] of ctx.map.towerFloodlights || []) list.push({ x, y, z, r: 42, c: [66, 69, 72], fog: 0.3 }); // đèn hắt chân Tháp Trầm Hương
   for (const [x, z] of ctx.map.tramHuongSquare?.mastPts || []) list.push({ x, y: 15, z, r: 34, c: MAST, dir: DOWN, cos: 0.25, fog: 1 });
   return list;
 }

@@ -191,9 +191,6 @@ export class OpenWorldMap {
     if (this.renderer) this.renderer.toneMappingExposure = P.exposure;
     if (this.skyLayers) this.skyLayers.applyPreset(mode, this.sunDir, this.sunColor);
 
-    this.towerFloodlights.forEach((l) => {
-      l.intensity = isNight ? 9.5 : 0;
-    });
     this._timeMode = mode;
     this._baseFogDensity = P.fog;
     this._isNight = isNight;
@@ -498,10 +495,8 @@ export class OpenWorldMap {
     // 5 đèn pha kiến trúc đối xứng đặt NGOÀI rìa sóng đá (r = 14,5 m, y = 2,8 m) tránh cháy điểm & lọt sáng!
     for (let i = 0; i < 5; i++) {
       const ang = wingOffRad + (i / 5) * Math.PI * 2;
-      const spot = new THREE.PointLight(0xeef6ff, 0, 46, 1.25);
-      spot.position.set(thX + Math.cos(ang) * 14.5, 2.8, thZ + Math.sin(ang) * 14.5);
-      ntGroup.add(spot);
-      this.towerFloodlights.push(spot);
+      // không dùng PointLight: chỉ 5 đèn này mà MỌI điểm ảnh trong game phải tính thêm 5 lần; đưa vào lưới đèn (features/lights.js)
+      this.towerFloodlights.push([thX + Math.cos(ang) * 14.5, 2.8, thZ + Math.sin(ang) * 14.5]);
     }
 
     // Ga Nha Trang (1936, kiến trúc Pháp thuộc + sân ga + đoàn tàu ĐSVN trên ray 1000 mm)
@@ -961,6 +956,8 @@ export class OpenWorldMap {
     if (this.city && q.drawRadius !== undefined) {
       this.city.setQuality({ drawRadius: q.drawRadius, propRadius: q.propRadius, parkTrees: q.parkTrees });
     }
+    this.facadeRange = q.drawRadius >= 1500 ? 700 : q.drawRadius >= 1200 ? 520 : q.drawRadius >= 700 ? 340 : 230;
+    this.heroFacades?.setRange?.(this.facadeRange);
     if (q.shadow) this.csm.configure(q.shadow);
     if (this.skyLayers && this.renderer) {
       this.skyLayers.setPixelRatio(this.renderer.getPixelRatio());
@@ -996,6 +993,7 @@ export class OpenWorldMap {
     const inNhaTrang = carPos.x > NT_WEST_LIMIT;
     if (this.city) this.city.update(inNhaTrang && camera ? camera.position : null, carPos);
     if (this.streetLife?.update && camera) this.streetLife.update(camera.position);
+    if (this.heroFacades?.update && inNhaTrang && camera) this.heroFacades.update(camera);
     if (inNhaTrang && !paused) {
       if (this.city?.updateSignals) this.city.updateSignals(this.trafficNT ? this.trafficNT.clock : timeSec);
       if (this.tramHuongSquare) this.tramHuongSquare.update(timeSec);

@@ -120,6 +120,10 @@ export class VehicleHUD {
   }
 
   update(car, carPos, yawRad, steerMode) {
+    // bảng số liệu trên màn hình: 30 lần/giây là đủ mượt, đỡ một nửa việc cho trình duyệt
+    const tHud = performance.now();
+    if (tHud - (this._tHud || 0) < 30) return;
+    this._tHud = tHud;
     // FPS counter
     this.fpsFrames++;
     const now = performance.now();
