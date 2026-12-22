@@ -1306,6 +1306,27 @@ export function setParkedInstance(mesh, i, matrix, color, seed, near) {
   g.attributes.iState.setXYZW(i, 0, 0, 0, 0);
 }
 
+// ---------------------------------------------------------------- vệt sáng đèn pha trên đường
+function makeBeamPool(count) {
+  const N = 64, data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x + 0.5) / N * 2 - 1, t = (y + 0.5) / N; // t = 0 sát đầu xe, 1 xa nhất
+    const w = 0.28 + 0.62 * Math.sqrt(t), a = Math.exp(-((u / w) ** 2) * 2.6) * Math.min(1, t / 0.10) * Math.pow(1 - t, 1.25) * (1 - smooth(0.8, 1, Math.abs(u)));
+    data.fill(Math.round(255 * Math.min(1, a * 1.15)), (y * N + x) * 4, (y * N + x) * 4 + 4);
+  }
+  const tex = new THREE.DataTexture(data, N, N);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.rotateX(Math.PI / 2); geo.scale(1, -1, 1); // v = 0 ở phía đuôi (−Z), v = 1 phía trước (+Z)
+  const mat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.0, 0.86, 0.66).multiplyScalar(0.16), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  mat.userData.keepBasic = true;
+  const m = new THREE.InstancedMesh(geo, mat, count);
+  m.name = 'NT_HeadlightPool'; m.renderOrder = 3; m.count = 0; m.frustumCulled = false; m.visible = false;
+  m.userData.dynamicMotion = true;
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  return m;
+}
+
 // ---------------------------------------------------------------- bóng tiếp xúc dưới gầm
 function makeContactShadow(count) {
   const cv = document.createElement('canvas');
@@ -1450,6 +1471,11 @@ export class VehicleFleet {
     this.shadow.userData.dynamicMotion = true;
     this.shadow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.shadow);
+    // vệt sáng đèn pha trên mặt đường ban đêm (không phải đèn thật nên gần như không tốn gì)
+    this.beam = makeBeamPool(Math.max(1, total));
+    this.beam.layers.set(layer);
+    this.group.add(this.beam);
+    this._nBeam = 0; this._night = 0;
     this._nShadow = 0;
     this._frame = 0;
     this._list = Object.values(this.sets);
@@ -1465,7 +1491,7 @@ export class VehicleFleet {
   begin(camPos) {
     this._cam.copy(camPos);
     for (const s of this._list) s.total = s.nNear = s.nFar = 0;
-    this._nShadow = 0;
+    this._nShadow = this._nBeam = 0;
   }
 
   // v: { x, y, z, yaw, pitch, roll, spin, steer, brake, left, right, color, seed, id, taxi? }
@@ -1506,6 +1532,15 @@ export class VehicleFleet {
     if (nearF > 0) this._put(s.near, s.nNear++, spin, v.steer || 0, v.brake || 0, blink, nearF >= 1 ? 1 : nearF, flags, h2, pl);
     if (nearF < 1) this._put(s.far, s.nFar++, spin, v.steer || 0, v.brake || 0, blink, nearF > 0 ? -nearF : 1 - farCut, flags, h2, pl);
 
+    if (this._night && d < 260) {
+      const e = this._m.elements, a = this.beam.instanceMatrix.array, o = this._nBeam++ * 16, bike = type === 'scooter';
+      const w = bike ? 3.4 : 7.2, l = bike ? 9 : 15, f = s.dim.len / 2 + l / 2 - 0.4;
+      a[o] = e[0] * w; a[o + 1] = e[1] * w; a[o + 2] = e[2] * w; a[o + 3] = 0;
+      a[o + 4] = e[4]; a[o + 5] = e[5]; a[o + 6] = e[6]; a[o + 7] = 0;
+      a[o + 8] = e[8] * l; a[o + 9] = e[9] * l; a[o + 10] = e[10] * l; a[o + 11] = 0;
+      a[o + 12] = e[12] + e[8] * f; a[o + 13] = e[13] + e[9] * f + 0.035; a[o + 14] = e[14] + e[10] * f; a[o + 15] = 1;
+    }
+
     if (d < 160) {
       const i = this._nShadow++;
       const e = this._m.elements, w = s.dim.wid, l = s.dim.len;
@@ -1536,6 +1571,9 @@ export class VehicleFleet {
       flush(s.near, s.nNear);
       flush(s.far, s.nFar);
     }
+    this._night = +night;
+    this.beam.count = this._nBeam; this.beam.visible = this._nBeam > 0;
+    if (this._nBeam) this.beam.instanceMatrix.needsUpdate = true;
     this.shadow.count = this._nShadow;
     this.shadow.visible = this._nShadow > 0;
     if (this._nShadow) this.shadow.instanceMatrix.needsUpdate = true;
