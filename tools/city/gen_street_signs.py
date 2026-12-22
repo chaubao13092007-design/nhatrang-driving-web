@@ -35,7 +35,9 @@ from shapely.strtree import STRtree
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 DATA_JSON = os.path.join(ROOT, 'assets', 'data', 'nt_city.json')
 GEN_BIN = os.path.join(ROOT, 'assets', 'data', 'nt_gen_houses.bin')
-MODELS_DIR = os.path.join(ROOT, 'assets', 'models')
+# Lưới ô trong assets/models đã nén Meshopt, script này không đọc được → trỏ NT_GLB_DIR vào bản chưa nén
+# (kết quả thẳng của build_city.py, hoặc: git archive 41190dd assets/models).
+MODELS_DIR = os.environ.get('NT_GLB_DIR') or os.path.join(ROOT, 'assets', 'models')
 
 OK_HW = {
     'primary', 'secondary', 'tertiary',

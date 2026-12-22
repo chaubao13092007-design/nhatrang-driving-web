@@ -3,3 +3,4 @@ import './road_feel.js';
 import './telemetry.js';
 import './brake_glow.js';
 import './car_probe.js';
+import './speed_limit.js';

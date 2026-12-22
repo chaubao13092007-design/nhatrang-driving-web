@@ -1,3 +1,4 @@
+import { makeTrafficSignKit, buildTrafficSigns } from './traffic_signs.js';
 import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
 import * as THREE from 'three';
 import { addTrimeshCollider } from './world_cities.js';
@@ -1903,12 +1904,18 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   const kit = makePropKit();
   const streetSigns = data.street_signs || [];
   const signAtlas = makeStreetSignAtlas(streetSigns);
-  if (signAtlas) kit.signPlateMat = signAtlas.mat;
+  if (signAtlas) {
+    kit.signPlateMat = signAtlas.mat;
+    signAtlas.mat.onBeforeCompile = (sh) => addHeadlightRetro(sh, 'diffuseColor.rgb * 0.30');
+    signAtlas.mat.customProgramCacheKey = () => 'ntStreetName1';
+  }
+  const trafficSigns = data.traffic_signs || [];
+  const trafficKit = trafficSigns.length ? makeTrafficSignKit(addHeadlightRetro) : null;
   const perTile = new Map();
   const bucket = (x, z) => {
     const f = tileOf(x, z);
     let b = perTile.get(f);
-    if (!b) perTile.set(f, (b = { palms: [], trees: [], park: [], lamps: [], signals: [], busStops: [], signs: [] }));
+    if (!b) perTile.set(f, (b = { palms: [], trees: [], park: [], lamps: [], signals: [], busStops: [], signs: [], traffic: [] }));
     return b;
   };
   data.palms.forEach(([x, z, s], i) => bucket(x, z).palms.push([x, z, s, i]));
@@ -1918,6 +1925,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   data.signals.forEach((s) => { const p = signalPos(s); bucket(p[0], p[1]).signals.push(p); });
   (data.bus_stops || []).forEach((bs) => bucket(bs[0], bs[1]).busStops.push(bs));
   streetSigns.forEach((sg) => bucket(sg[0], sg[1]).signs.push(sg));
+  trafficSigns.forEach((sg) => bucket(sg[0], sg[1]).traffic.push(sg));
   for (const [file, b] of perTile) {
     const t = getTile(file);
     const g = new THREE.Group();
@@ -1929,6 +1937,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     buildLamps(kit, g, b.lamps);
     buildSignals(kit, g, b.signals);
     buildBusStops(kit, g, b.busStops);
+    if (trafficKit) buildTrafficSigns(trafficKit, g, b.traffic, data.heights.ground, LAYER_MAIN_ONLY);
     if (signAtlas && b.signs.length) buildStreetSigns(kit, signAtlas.uvMap, g, b.signs);
     props.add(g);
     t.props = g;
@@ -1948,6 +1957,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   data.signals.forEach((s) => { const [x, z] = signalPos(s); addPost(x, z, 0.11, 5.2); });
   (data.bus_stops || []).forEach(([x, z]) => addPost(x, z, 0.25, 2.2));
   streetSigns.forEach(([x, z]) => addPost(x, z, 0.06, 3.0));
+  trafficSigns.forEach(([x, z]) => addPost(x, z, 0.06, 3.0));
 
   // Thành phố đứng yên: tính ma trận một lần rồi khỏi duyệt lại mỗi khung hình
   group.updateMatrixWorld(true);
@@ -2061,7 +2071,9 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   const segGrid = new Map();
   const cell = 50;
   for (const [name, lines] of Object.entries(data.road_names || {})) {
-    for (const pts of lines) {
+    const rules = data.road_rules?.[name];
+    for (const [li, pts] of lines.entries()) {
+      const [limit, ow] = rules?.[li] || [50, 0];
       for (let i = 0; i < pts.length - 1; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
         const minx = Math.floor(Math.min(ax, bx) / cell) - 1, maxx = Math.floor(Math.max(ax, bx) / cell) + 1;
@@ -2069,24 +2081,32 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
         for (let gx = minx; gx <= maxx; gx++) for (let gz = minz; gz <= maxz; gz++) {
           const key = gx * 100003 + gz;
           if (!segGrid.has(key)) segGrid.set(key, []);
-          segGrid.get(key).push([ax, az, bx, bz, name]);
+          segGrid.get(key).push([ax, az, bx, bz, name, limit, ow]);
         }
       }
     }
   }
-  const nearestRoad = (x, z) => {
+  // Đường gần nhất: { name, limit (km/h), oneway: 1|0|-1 theo chiều nét, dx, dz }. `dirX, dirZ` (hướng xe, đơn vị) giúp chọn
+  // đúng chiều trên đường đôi và đúng đường ở giao lộ.
+  const roadInfo = (x, z, dirX = 0, dirZ = 0) => {
     const segs = segGrid.get(Math.floor(x / cell) * 100003 + Math.floor(z / cell));
     if (!segs) return null;
     let best = null, bd = 30 * 30;
-    for (const [ax, az, bx, bz, name] of segs) {
-      const dx = bx - ax, dz = bz - az;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    for (const s of segs) {
+      const [ax, az, bx, bz] = s;
+      const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
       const ex = ax + dx * t - x, ez = az + dz * t - z;
-      const d2 = ex * ex + ez * ez;
-      if (d2 < bd) { bd = d2; best = name; }
+      let d2 = ex * ex + ez * ez;
+      if (d2 >= 900) continue;
+      if (dirX || dirZ) d2 += 60 * (1 - Math.abs((dx * dirX + dz * dirZ) / Math.sqrt(L2)));
+      if (d2 < bd) { bd = d2; best = s; }
     }
-    return best;
+    if (!best) return null;
+    const L = Math.hypot(best[2] - best[0], best[3] - best[1]) || 1;
+    return { name: best[4], limit: best[5], oneway: best[6], dx: (best[2] - best[0]) / L, dz: (best[3] - best[1]) / L, dist: Math.sqrt(bd) };
   };
+  const nearestRoad = (x, z) => roadInfo(x, z)?.name || null;
 
   const bb = data.bbox;
   return {
@@ -2098,6 +2118,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     // vùng Nha Trang (khung dữ liệu + vành), dùng để bật/tắt núi xa và chú thích OSM
     contains: (x, z) => x > bb.x0 - bb.ring - 4000 && x < bb.x1 + 30000 && z > bb.z0 - bb.ring - 30000 && z < bb.z1 + bb.ring + 30000,
     nearestRoad,
+    roadInfo,
     setNight(isNight) {
       kit.lampHeadMat.emissiveIntensity = isNight ? 2.2 : 0;
       kit.lampPoolMat.opacity = isNight ? 0.54 : 0.0;
