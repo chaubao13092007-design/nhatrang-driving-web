@@ -1,9 +1,10 @@
 // Đồ dọc đèo: biển báo (QCVN 41), tấm mũi tên ở cua gắt, gương cầu lồi, đá lăn chân taluy, bảng tên đèo.
 import * as THREE from 'three';
 import { SHOULDER, DITCH } from './mountain_field.js';
+import { paintOvertake } from './traffic_signs.js';
 
-const S = 256, COLS = 4, ROWS = 3, INK = '#111214', RED = '#c4161c', YEL = '#fcc917', FONT = '"Roboto Condensed","Arial Narrow",Arial,sans-serif';
-const CODES = ['W201a', 'W201b', 'W202', 'W219', 'W220', 'W228', 'P127', 'CHEV', 'NAME', 'NAME2', 'TOP'];
+const S = 256, COLS = 4, ROWS = 4, INK = '#111214', RED = '#c4161c', YEL = '#fcc917', FONT = '"Roboto Condensed","Arial Narrow",Arial,sans-serif';
+const CODES = ['W201a', 'W201b', 'W202', 'W219', 'W220', 'W228', 'P127', 'CHEV', 'NAME', 'NAME2', 'TOP', 'P125', 'DP133', 'BACK'];
 const tri = (c, r) => { const p = [[0, -r * 0.92], [r * 0.98, r * 0.78], [-r * 0.98, r * 0.78]]; c.beginPath(); c.moveTo((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2); for (const i of [1, 2, 0]) c.arcTo(...p[i], ...p[(i + 1) % 3], r * 0.13); c.closePath(); };
 
 function paint(c, code, L) {
@@ -15,6 +16,8 @@ function paint(c, code, L) {
     else if (code === 'W219' || code === 'W220') { c.save(); if (code === 'W220') c.scale(-1, 1); c.beginPath(); c.moveTo(-58, 66); c.lineTo(-58, 18); c.lineTo(58, 66); c.fill(); c.restore(); c.font = `700 40px ${FONT}`; c.textAlign = 'center'; c.fillText(L.pct || '9%', code === 'W219' ? 14 : -12, 22); }
     else { c.beginPath(); c.moveTo(-60, 68); c.lineTo(-46, 4); c.lineTo(-18, 22); c.lineTo(8, 68); c.fill(); for (const [x, y, r] of [[0, 4, 9], [18, 28, 11], [36, 56, 12], [-8, -14, 7]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } }
   } else if (code === 'P127') { c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 118, 0, 7); c.fill(); c.fillStyle = RED; c.beginPath(); c.arc(0, 0, 115, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 86, 0, 7); c.fill(); c.fillStyle = INK; c.font = `700 112px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('40', 0, 7);
+  } else if (code === 'P125' || code === 'DP133') { paintOvertake(c, code);
+  } else if (code === 'BACK') { c.fillStyle = '#8b9094'; c.fillRect(-128, -128, 256, 256);
   } else if (code === 'CHEV') { c.fillStyle = YEL; c.fillRect(-128, -128, 256, 256); c.fillStyle = INK; c.beginPath(); c.moveTo(-70, -100); c.lineTo(5, -100); c.lineTo(80, 0); c.lineTo(5, 100); c.lineTo(-70, 100); c.lineTo(5, 0); c.fill();
   } else { c.fillStyle = '#0a5a34'; c.fillRect(-128, -128, 256, 256); c.strokeStyle = '#fff'; c.lineWidth = 6; c.strokeRect(-118, -118, 236, 236); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; const T = L[code]; T.forEach(([t, s], i) => { c.save(); c.translate(0, -118 + 236 * (i + 0.5) / T.length); c.scale(0.62, 1); c.font = `700 ${s}px ${FONT}`; c.fillText(t, 0, 0, 350); c.restore(); }); }
 }
@@ -55,6 +58,22 @@ export function buildMountainProps(M, addHeadlightRetro, text = {}) {
     }
     i = j;
   }
+  // P.125 / DP.133 đúng hai đầu mỗi đoạn vạch liền, cho cả hai chiều; vướng cọc biển khác thì lùi ra ngoài đoạn
+  let noPass = 0;
+  const overtake = (i, dir, code, out) => {
+    for (let k = 0; k < 16; k++) {
+      const q = Math.max(4, Math.min(n - 5, i + out * k)), lat = dir > 0 ? right(q) : left(q), x = R.x[q] - R.tz[q] * lat, z = R.z[q] + R.tx[q] * lat;
+      if (poles.some((p) => Math.hypot(p[0] - x, p[2] - z) < 6) && k < 15) continue;
+      const b = pos.length / 3; sign(q, lat, code, dir);
+      // lưng biển xám (vật liệu hai mặt: không để người chiều ngược lại đọc thấy hình lật)
+      const u = (CODES.indexOf('BACK') % COLS + 0.5) / COLS, v = 1 - (Math.floor(CODES.indexOf('BACK') / COLS) + 0.5) / ROWS, m = pos.length / 3;
+      for (let j = b; j < b + 4; j++) { pos.push(pos[j * 3] - nor[j * 3] * 0.02, pos[j * 3 + 1], pos[j * 3 + 2] - nor[j * 3 + 2] * 0.02); nor.push(-nor[j * 3], 0, -nor[j * 3 + 2]); uv.push(u, v); }
+      idx.push(m, m + 2, m + 1, m, m + 3, m + 2);
+      noPass++;
+      return;
+    }
+  };
+  for (const [a, b] of R.zones) { overtake(a, 1, 'P125', -1); overtake(b, 1, 'DP133', 1); overtake(b, -1, 'P125', 1); overtake(a, -1, 'DP133', -1); }
   for (let i = 150; i < n - 100; i += 420) { const s = R.hill[i] > 0; sign(i, right(i), 'W228', 1); if (!s) sign(i + 60, left(i + 60), 'W228', -1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
   const plates = new THREE.Mesh(g, plate); plates.receiveShadow = true; plates.name = 'Bien_deo'; group.add(plates);
@@ -78,5 +97,5 @@ export function buildMountainProps(M, addHeadlightRetro, text = {}) {
   rm.castShadow = rm.receiveShadow = true; rm.computeBoundingSphere(); group.add(rm);
   M.group.add(group);
   group.traverse((o) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrixWorld(true); } });
-  return { group, rocks: rocks.length, signs: idx.length / 6, mirrors: mirrors.length };
+  return { group, rocks: rocks.length, signs: idx.length / 6, mirrors: mirrors.length, noPass };
 }

@@ -11,7 +11,8 @@ GLTFPACK="node .../gltfpack/cli.js" tools/city/rebuild_all.sh /tmp/nt_build   # 
 NT_GLB_DIR=/tmp/nt_build/assets/models python3 tools/city/check_roads.py      # soát mọi làn: hụt mặt đường, vật chắn, gãy bậc
 python3 tools/city/plot_layers.py                    # ảnh soát 2D: tools/city/out/layers.png
 # Thứ tự trong rebuild_all.sh: measure_dual → build_city → gen_real_pois → clean_houses → gen_street_signs → build_lane_graph
-#   → gen_traffic_signs → build_walkways → extract_hero_frontages → gltfpack → stamp_versions. Các script đọc lưới CHƯA nén (NT_GLB_DIR).
+#   → gen_traffic_signs
+#   → gen_road_signs (biển chỉ hướng, R.420/R.421) → build_walkways → extract_hero_frontages → gltfpack → stamp_versions. Các script đọc lưới CHƯA nén (NT_GLB_DIR).
 python3 tools/city/dem_land.py                       # (chỉ khi cần) tạo lại data/dem_land.json.gz từ DEM
 ```
 

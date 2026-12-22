@@ -1,6 +1,6 @@
 import { buildSignalLights } from './signal_lights.js';
 import { makeRoadDecals } from './road_decals.js';
-import { makeTrafficSignKit, buildTrafficSigns } from './traffic_signs.js';
+import { makeTrafficSignKit, buildTrafficSigns, makeDirSignKit, buildDirSigns } from './traffic_signs.js';
 import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
 import * as THREE from 'three';
 import { fadeOutsideGrid } from './light_grid_2d.js';
@@ -32,6 +32,27 @@ export function addHeadlightRetro(sh, rl) {
   if (at < 0 || re < 0) { console.warn('[city_nt] không gắn được phản quang đèn pha'); return; }
   const patched = chunk.slice(0, re) + `reflectedLight.directDiffuse += directLight.color * (${rl});\n\t\t` + chunk.slice(re);
   sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', () => patched);
+}
+
+// Tấm vát bê tông áp vào mặt bó vỉa: dốc từ mặt vỉa 15 cm xuống lòng đường trong 0,5 m, rộng 1,8 m, hai cánh xiên.
+// Dùng vật liệu NT_Ground (màu đá bó vỉa) nên khớp vỉa hè. [x, z, yaw], +Z cục bộ quay ra lòng đường.
+function buildCurbRamps(list) {
+  const pos = [], col = [], c = new THREE.Color(0xc9c6be), W = 0.9, F = 0.35, D = 0.5, TOP = 0.153;
+  // đỉnh: a b = mép trên, c d = chân dốc, e f = chân cánh xiên sát bó vỉa
+  const V = { a: [-W, TOP, 0.004], b: [W, TOP, 0.004], c: [W, 0.006, D], d: [-W, 0.006, D], e: [-W - F, 0.004, 0.004], f: [W + F, 0.004, 0.004], g: [-W, TOP, -0.04], h: [W, TOP, -0.04] };
+  for (const [x, z, yaw] of list) {
+    const s = Math.sin(yaw), k = Math.cos(yaw);
+    for (const t of ['adc', 'acb', 'aed', 'bcf', 'gab', 'gbh']) for (const n of t) {
+      const [lx, y, lz] = V[n];
+      pos.push(x + lx * k + lz * s, y, z - lx * s + lz * k);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 // Nhựa đường + vạch sơn trong CÙNG một lưới: vạch được cắt sẵn khỏi mặt nhựa (không chồng hình → không nhấp nháy).
@@ -290,6 +311,7 @@ function makeGroundMaterial() {
         float _gLum = dot(_gc, vec3(0.2126, 0.7152, 0.0722));
         float _wetSand = 0.0;
         float _tileGloss = 0.0;
+        float _chamf = 0.0; // phần vát cạnh trên bó vỉa
         bool _isGrassCol = (_gc.g > _gc.r * 1.05 && _gc.g > _gc.b * 1.05);
         float _zcS = clamp(vGrWPos.z, -2100.0, 1800.0);
         float _waveCoastS = sin(_zcS * 0.022) * 3.8 + cos(_zcS * 0.058) * 1.9;
@@ -341,7 +363,17 @@ function makeGroundMaterial() {
           float _seam = step(fract((vGrWPos.x + vGrWPos.z) / 0.85), 0.04);
           float _gSpeck = (grNoise(vGrWPos.xz * 8.0 + vGrWPos.y * 12.0) - 0.5) * 0.06;
           diffuseColor.rgb *= _curbAO * (1.0 - _seam * 0.26 * _gFade + _gSpeck * _gFade);
+          // cạnh trên vát 3,5 cm (mòn sáng) + đất cát bám chân bó vỉa; mờ dần theo khoảng cách để khỏi nhấp nháy
+          _chamf = smoothstep(0.108, 0.128, vGrWPos.y) * (1.0 - smoothstep(0.155, 0.17, vGrWPos.y)) * (1.0 - smoothstep(18.0, 45.0, _gDist));
+          diffuseColor.rgb *= 1.0 + 0.16 * _chamf;
+          float _grime = (1.0 - smoothstep(0.012, 0.028 + 0.04 * grNoise(vGrWPos.xz * 3.1), vGrWPos.y)) * _gFade;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.058, 0.040), _grime * (0.45 + 0.35 * grNoise(vGrWPos.xz * 14.0)));
         }`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        if (_chamf > 0.0) normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.62 * _chamf));`
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -349,7 +381,7 @@ function makeGroundMaterial() {
         roughnessFactor = _isGrassCol ? 0.97 : mix(mix(0.88, 0.66, _tileGloss), 0.18, _wetSand);`
       );
   };
-  m.customProgramCacheKey = () => 'ntGroundTile5';
+  m.customProgramCacheKey = () => 'ntGroundTile6';
   return m;
 }
 
@@ -1520,13 +1552,15 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     signAtlas.mat.onBeforeCompile = (sh) => addHeadlightRetro(sh, 'diffuseColor.rgb * 0.30');
     signAtlas.mat.customProgramCacheKey = () => 'ntStreetName1';
   }
-  const trafficSigns = data.traffic_signs || [];
+  const trafficSigns = [...(data.traffic_signs || []), ...(data.extra_signs || [])];
+  const dirSigns = data.dir_signs || [];
+  const dirKit = dirSigns.length ? makeDirSignKit(dirSigns, addHeadlightRetro) : null;
   const trafficKit = trafficSigns.length ? makeTrafficSignKit(addHeadlightRetro) : null;
   const perTile = new Map();
   const bucket = (x, z) => {
     const f = tileOf(x, z);
     let b = perTile.get(f);
-    if (!b) perTile.set(f, (b = { palms: [], trees: [], park: [], lamps: [], signals: [], busStops: [], signs: [], traffic: [] }));
+    if (!b) perTile.set(f, (b = { palms: [], trees: [], park: [], lamps: [], signals: [], busStops: [], signs: [], traffic: [], dir: [] }));
     return b;
   };
   data.palms.forEach(([x, z, s], i) => bucket(x, z).palms.push([x, z, s, i]));
@@ -1537,6 +1571,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   (data.bus_stops || []).forEach((bs) => bucket(bs[0], bs[1]).busStops.push(bs));
   streetSigns.forEach((sg) => bucket(sg[0], sg[1]).signs.push(sg));
   trafficSigns.forEach((sg) => bucket(sg[0], sg[1]).traffic.push(sg));
+  dirSigns.forEach((sg) => bucket(sg[0], sg[1]).dir.push(sg));
   const decals = makeRoadDecals({ roadNames: data.road_names, bridges: data.bridges, tileOf, roadUniforms: mats.NT_Road.userData.roadUniforms, addHeadlightRetro, layer: LAYER_MAIN_ONLY });
   for (const [file, b] of perTile) {
     const t = getTile(file);
@@ -1554,10 +1589,21 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     buildBusStops(kit, g, b.busStops);
     decals.build(file, g);
     if (trafficKit) buildTrafficSigns(trafficKit, g, b.traffic, data.heights.ground, LAYER_MAIN_ONLY);
+    if (dirKit) buildDirSigns(dirKit, g, b.dir, data.heights.ground, LAYER_MAIN_ONLY);
     if (signAtlas && b.signs.length) buildStreetSigns(kit, signAtlas.uvMap, g, b.signs);
     props.add(g);
     t.props = g;
   }
+  // ram dốc ở đầu vạch sang đường (chỉ để nhìn, không va chạm)
+  const rampsByTile = new Map();
+  for (const r of data.curb_ramps || []) { const f = tileOf(r[0], r[1]); if (!rampsByTile.has(f)) rampsByTile.set(f, []); rampsByTile.get(f).push(r); }
+  for (const [file, list] of rampsByTile) {
+    const t = getTile(file), o = new THREE.Mesh(buildCurbRamps(list), mats.NT_Ground);
+    o.name = 'NT_CurbRamps'; o.receiveShadow = true; o.layers.set(LAYER_MAIN_ONLY);
+    if (!t.props) { t.props = new THREE.Group(); t.props.visible = false; props.add(t.props); }
+    t.props.add(o);
+  }
+
   // va chạm thân cây/cột đèn (trụ tròn tĩnh): chỉ ghi danh sách theo ô 125 m, tạo khi xe tới gần (xem streamPhysics)
   const postCells = new Map();
   const addPost = (x, z, r, h) => {
@@ -1574,6 +1620,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   (data.bus_stops || []).forEach(([x, z]) => addPost(x, z, 0.25, 2.2));
   streetSigns.forEach(([x, z]) => addPost(x, z, 0.06, 3.0));
   trafficSigns.forEach(([x, z]) => addPost(x, z, 0.06, 3.0));
+  for (const [x, z, yaw, w] of dirSigns) for (const k of [-0.32, 0.32]) addPost(x + k * w * Math.cos(yaw), z - k * w * Math.sin(yaw), 0.07, 3.0);
 
   // Thành phố đứng yên: tính ma trận một lần rồi khỏi duyệt lại mỗi khung hình
   group.updateMatrixWorld(true);

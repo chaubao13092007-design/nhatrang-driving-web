@@ -4,7 +4,7 @@ export const ASSET_VERSIONS = {
   "assets/data/mt_honba.json": 'b2807d5a',
   "assets/data/mt_khanhle.bin": '11c283c7',
   "assets/data/mt_khanhle.json": 'b4c7e85d',
-  "assets/data/nt_city.json": '793f3e88',
+  "assets/data/nt_city.json": 'ac7b530e',
   "assets/data/nt_gen_houses.bin": '03582a4b',
   "assets/data/nt_hero_facades.json": 'd4f99976',
   "assets/data/nt_lane_graph.json": '91800777',
