@@ -96,3 +96,15 @@ export class SSR {
     renderer.setRenderTarget(this.rt); this.quad.render(renderer);
   }
 }
+
+// Kính xe thật (transmission, mức Siêu thực) lấy ảnh cảnh phía sau làm nền; alpha > 1 của mặt đường phải kẹp lại, không thì
+// phép hoà màu ra số âm và kính lốm đốm đen.
+{
+  const C = THREE.ShaderChunk, a = 'material.transmissionAlpha, transmitted.a,';
+  if (!C.transmission_fragment.includes(a)) console.warn('[ssr] shader kính của three.js đã đổi');
+  C.transmission_fragment = C.transmission_fragment.replace(a, 'material.transmissionAlpha, min( transmitted.a, 1.0 ),');
+}
+
+// Chặn điểm ảnh hỏng (NaN / vô cực) ngay khi vật liệu xuất màu: một điểm lọt vào ảnh nền của kính thật là thành cả ô đen 16 × 16,
+// lọt vào lớp toả sáng là loang khắp màn hình.
+THREE.ShaderChunk.opaque_fragment += '\nif ( any( isnan( gl_FragColor.rgb ) ) || any( isinf( gl_FragColor.rgb ) ) ) gl_FragColor.rgb = vec3( 0.0 );\n';

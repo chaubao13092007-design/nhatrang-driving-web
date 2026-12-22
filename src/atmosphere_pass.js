@@ -38,13 +38,13 @@ export class AtmospherePass extends Pass {
             c.rgb = c.rgb * ( 1.0 - r * s.a ) + s.rgb * r;
           }
           if ( uUse.y > 0.5 ) {
-            // phóng lên có xét độ sâu: sương sau lưng cột đèn/xe không lem ra mép
+            // phóng lên 3 × 3 có xét độ sâu: vừa làm mịn hạt nhiễu, vừa không để sương sau lưng cột đèn/xe lem ra mép
             float z = lin( texture2D( tDepth, vUv ).r );
-            vec2 p = vUv / uHalf - 0.5, b = floor( p ), f = p - b; vec4 v = vec4( 0.0 ); float w = 0.0;
-            for ( int i = 0; i < 4; i ++ ) {
-              vec2 o = vec2( float( i & 1 ), float( i >> 1 ) ), t = ( b + o + 0.5 ) * uHalf;
-              vec2 g = mix( 1.0 - f, f, o );
-              float zz = lin( textureLod( tDepth, t, 0.0 ).r ), k = ( g.x * g.y + 0.02 ) / ( 0.02 + abs( zz - z ) / z );
+            vec2 p = vUv / uHalf, b = floor( p ); vec4 v = vec4( 0.0 ); float w = 0.0;
+            for ( int i = 0; i < 9; i ++ ) {
+              vec2 q = b + vec2( float( i % 3 ), float( i / 3 ) ) - 0.5, t = q * uHalf;
+              vec2 g = 1.6 - abs( q - p );
+              float zz = lin( textureLod( tDepth, t, 0.0 ).r ), k = g.x * g.y / ( 0.03 + abs( zz - z ) / z );
               v += textureLod( tVol, t, 0.0 ) * k; w += k;
             }
             v /= w;
