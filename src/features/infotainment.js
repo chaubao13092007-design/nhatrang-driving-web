@@ -11,7 +11,8 @@ const PAGES = ['map', 'cam', 'info'];
 const PHOTO = { u0: 0.0007, u1: 0.2493, v0: 0.251, v1: 0.4982 }; // ô ảnh màn hình trong atlas
 const CAM_POS = new THREE.Vector3(0, 0.93, -2.235); // nắp cốp, ngay trên biển số sau (toạ độ mô hình)
 const CAM_PITCH = 35, CAM_HFOV = 125;
-const BUMPER_Z = -2.25, HALF_W = 0.9, RANGE = 2.5;
+let bumperZ = -2.25;
+const HALF_W = 0.9, RANGE = 2.5;
 const HOURS = { dawn: 6, noon: 12, sunset: 17.5, night: 21 };
 
 const VERT = /* glsl */ `
@@ -78,6 +79,26 @@ function buildScreen(ctx) {
   screen = new THREE.Mesh(sg, mat);
   screen.name = 'Infotainment_Screen';
   parent.add(screen);
+}
+
+// Xe khác Vios: mô hình cho sẵn khung màn hình phẳng (dims.screen) → dán cùng mặt màn hình sống lên đó
+const screens = new Map();
+function useScreen(car) {
+  let e = screens.get(car);
+  if (!e && car.screenFace) {
+    const f = car.screenFace, n = f.normal.clone().normalize(), u = f.up.clone().addScaledVector(n, -f.up.dot(n)).normalize();
+    const w = Math.min(f.w, f.h * (W / H)), m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * (H / W)), mat);
+    m.name = 'Infotainment_Screen';
+    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(u, n), u, n));
+    m.position.copy(f.pos).addScaledVector(n, 0.004);
+    car.modelWrap.add(m);
+    e = { screen: m, cam: new THREE.Vector3(0, 0.62, f.zMin - 0.02), bumper: f.zMin };
+    screens.set(car, e);
+  }
+  if (!e) return false;
+  screen = e.screen; bumperZ = e.bumper; modelCam.position.copy(e.cam); modelCam.updateMatrixWorld();
+  S.dirty = true;
+  return true;
 }
 
 // ---------------- dữ liệu đường (dùng lại dữ liệu của minimap) ----------------
@@ -232,7 +253,7 @@ function guidePath(car, side) {
   let x = 0, z = zr, h = 0;
   const ds = 0.1;
   for (let i = 0; i <= 25; i++) {
-    const b = side * HALF_W, o = BUMPER_Z - zr;
+    const b = side * HALF_W, o = bumperZ - zr;
     out.push([x + b * Math.cos(h) + o * Math.sin(h), z - b * Math.sin(h) + o * Math.cos(h)]);
     h -= ds * k; // lùi
     x -= ds * Math.sin(h); z -= ds * Math.cos(h);
@@ -337,7 +358,7 @@ function sense(ctx) {
   ray ||= new ctx.RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
   _d.set(0, 0, -1).transformDirection(m);
   [0.6, 0, -0.6].forEach((x, i) => { // +X mô hình = bên trái
-    _o.set(x, 0.55, BUMPER_Z).applyMatrix4(m);
+    _o.set(x, 0.55, bumperZ).applyMatrix4(m);
     ray.origin.x = _o.x; ray.origin.y = _o.y; ray.origin.z = _o.z;
     ray.dir.x = _d.x; ray.dir.y = _d.y; ray.dir.z = _d.z;
     const hit = ctx.world.castRay(ray, RANGE, true, undefined, undefined, ctx.car.chassisCollider, ctx.car.body);
@@ -390,12 +411,14 @@ registerFeature({
       S.dirty = true;
       if (ctx.camMode !== 'Cockpit') ctx.hud.showToast('Màn hình giữa nằm trong khoang lái — bấm V để vào');
     });
+    screens.set(ctx.car, { screen, cam: CAM_POS, bumper: bumperZ });
     ctx.infotainment = S;
     S.canvas = canvas; // cho công cụ kiểm tra chụp lại
     window.__SIM.infotainment = S;
   },
+  onVehicleChange(car) { useScreen(car); },
   update(dt, ctx) {
-    if (ctx.car.specId === 'supercar_gt') { S.dirty = true; return; } // màn hình giữa là của xe Vios
+    if (!screens.has(ctx.car)) { S.dirty = true; return; } // xe không có màn hình giữa
     const car = ctx.car, mode = ctx.map._timeMode || 'dawn';
     if (mode !== S.mode) { S.mode = mode; S.clockBase = HOURS[mode] ?? 12; S.elapsed = 0; }
     if (!ctx.paused) { S.elapsed += dt; if (car.engineOn) S.driveS += dt; }

@@ -148,7 +148,7 @@ export const SUPERCAR_SPEC = validateVehicleSpec({
   eyeModel: new THREE.Vector3(0.34, 1.05, -0.18), // mắt người lái trong toạ độ mô hình (mô hình có eyeModel thì dùng của nó)
   config: SUPERCAR_CONFIG,
   cluster: { pos: [0.34, 0.83, 0.5], width: 0.3, tilt: -0.12 }, // đồng hồ canvas (toạ độ mô hình)
-  hoodCam: [0, 0.95, -1.05], // toạ độ carGroup, y tính từ mặt đường
+  hoodCam: [0, 1.0, -1.3], // toạ độ carGroup, y tính từ mặt đường
   steeringTilt: 20,
   body: { halfW: 1.06, height: 1.2, halfL: 2.3 }, // hộp bao cho TAA
 });

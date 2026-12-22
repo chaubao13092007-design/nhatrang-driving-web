@@ -55,6 +55,7 @@ async function buildEntry(ctx, id) {
   car.road = ctx.road;
   car.attachVisual(vis);
   car.setActive(false);
+  if (vis.dims.screen) car.screenFace = { ...vis.dims.screen, zMin: vis.dims.zMin };
   const eye = vis.eyeModel || spec.eyeModel;
   const mirrors = new RealMirrorSystem(ctx.renderer, ctx.scene, car, { eyeModel: eye, glass: {
     left: vis.mirrorGlass?.L, right: vis.mirrorGlass?.R, center: vis.mirrorGlass?.C } });

@@ -126,7 +126,7 @@ function makeCarbon(THREE, aoMap) {
 function makeSurf(THREE, src, { cabin, heat }) {
   const m = new THREE.MeshStandardMaterial({
     name: cabin ? 'SC_Cabin' : 'SC_Surf', vertexColors: true, normalMap: src.normalMap, aoMap: src.aoMap,
-    aoMapIntensity: src.aoMapIntensity ?? 1, side: THREE.DoubleSide,
+    aoMapIntensity: (src.aoMapIntensity ?? 1) * (cabin ? 0.45 : 1), side: THREE.DoubleSide,
   });
   const U = { uSurf: { value: SURF.map((s) => new THREE.Vector2(s[0], s[1])) }, uBrakeHeat: heat };
   m.onBeforeCompile = (shader) => {
@@ -138,10 +138,12 @@ uniform vec2 uSurf[${SURF.length}];
 uniform float uBrakeHeat;`)
       // alpha của màu đỉnh là mã bề mặt, không phải độ trong
       .replace('#include <color_fragment>', `
-  diffuseColor.rgb *= vColor.rgb;
+  diffuseColor.rgb *= ${cabin ? 'max( vColor.rgb, vec3( 0.035, 0.036, 0.039 ) )' : 'vColor.rgb'}; // nhựa/da đen thật vẫn hắt lại ~3–4 % ánh sáng
   int scClass = int(vColor.a * 15.0 + 0.5);
   float scGrain = 1.0 - smoothstep(0.5, 1.6, length(fwidth(vScPos * 420.0)));
   float scNoise = (scHash(floor(vScPos * 420.0)) - 0.5) * scGrain;
+  if (scClass == 6 || scClass == 12) diffuseColor.rgb = vec3(0.022, 0.022, 0.024); // cao su trung tính, không ngả nâu
+  if (scClass == 3) diffuseColor.rgb *= 0.5; // titan xỉn, không trắng loá
   if (scClass == 10) diffuseColor.rgb *= 1.0 + scNoise * 0.9;
   float scHole = 0.0;
   if (scClass == 7) {
@@ -162,7 +164,7 @@ uniform float uBrakeHeat;`)
     if (cabin) {
       // như xe Vios: mui và cửa che bớt ánh sáng trời trong khoang lái, nắng thẳng qua kính vẫn đủ
       fs = fs.replace('#include <aomap_fragment>',
-        '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.6;\n\treflectedLight.indirectSpecular *= 0.45;');
+        '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.95;\n\treflectedLight.indirectSpecular *= 0.45;');
     }
     shader.fragmentShader = fs;
   };

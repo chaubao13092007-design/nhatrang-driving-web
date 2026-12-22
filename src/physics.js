@@ -1045,6 +1045,8 @@ export class ViosVehicle {
 
   // Đưa xe vào / rút xe khỏi thế giới (xe không dùng: tắt thân vật lý, ẩn hình)
   setActive(on) {
+    // cất hẳn khỏi chỗ đậu: khối va chạm còn sống thêm 1 bước sau khi tắt, đủ để hất nảy chiếc vừa thế chỗ
+    if (!on) this.body.setTranslation({ x: this.body.translation().x, y: -400, z: this.body.translation().z }, false);
     this.body.setEnabled(on);
     this.carGroup.visible = on;
     if (this.contactShadow) this.contactShadow.visible = on;
@@ -1168,7 +1170,7 @@ export class ViosVehicle {
     let yUse = y;
     const rideH = this.wheels.reduce((a, w) => a + (this.C.wheelRadius + w.rest - w.staticComp - w.tyreDefl0 - w.mount.y), 0) / this.wheels.length;
     if (typeof this.world.updateSceneQueries === 'function') this.world.updateSceneQueries(); // mặt đất mới tạo cũng dò được
-    const hit = this.world.castRay(new this.RAPIER.Ray({ x, y: y + 0.5, z }, { x: 0, y: -1, z: 0 }), 6.5, true, undefined, undefined, this.chassisCollider, this.body);
+    const hit = this.world.castRay(new this.RAPIER.Ray({ x, y: y + 0.5, z }, { x: 0, y: -1, z: 0 }), 6.5, true, this.RAPIER.QueryFilterFlags?.ONLY_FIXED, undefined, this.chassisCollider, this.body, (c) => !c.parent()?.isDynamic() && c.isEnabled()); // chỉ tính mặt đất, không đậu lên nóc xe khác
     if (hit) yUse = Math.max(y + 0.5 - hit.timeOfImpact + rideH + 0.01, y - 6);
     this.body.setTranslation({ x, y: yUse, z }, true);
     this.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
