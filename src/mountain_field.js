@@ -45,9 +45,15 @@ export class MountainField {
       const ak = Math.abs(S.k[i]);
       S.w[i] = this.halfW + clamp((ak - 0.008) * 34, 0, this.halfW < 3.5 ? 1.7 : 1.15);          // cua gắt thì nới rộng mặt đường
       S.bank[i] = clamp(-S.k[i] * 1.5, -0.055, 0.055);              // siêu cao: nghiêng vào phía trong cua (lat dương = bên phải)
-      S.solid[i] = ak > 0.009 ? 1 : 0;
     }
-    for (let i = 0; i < n; i++) if (S.solid[i]) for (let j = Math.max(0, i - 10); j < Math.min(n, i + 10); j++) S.solid[j] ||= 2;
+    // vạch tim liền = đoạn cấm vượt: cua R < 111 m (cách mép ~4 m thì nhìn xa < 60 m), kéo thêm 40 m mỗi đầu,
+    // đoạn đứt ngắn hơn 120 m giữa hai cua thì nối liền. S.zones: [[đầu, cuối], ...] theo chỉ số (biển P.125 đọc ở đây)
+    const zones = this.S.zones = [];
+    for (let i = 0; i < n; i++) if (Math.abs(S.k[i]) > 0.009) {
+      const a = Math.max(0, i - 10), b = Math.min(n - 1, i + 10), z = zones[zones.length - 1];
+      if (z && a - z[1] < 30) z[1] = b; else zones.push([a, b]);
+    }
+    for (const [a, b] of zones) S.solid.fill(1, a, b + 1);
     S.len = (n - 1) * ds;
     // phía núi: so độ cao tự nhiên hai bên
     for (let i = 0; i < n; i++) { const px = -S.tz[i], pz = S.tx[i]; S.hill[i] = this.dem(S.x[i] + px * 12, S.z[i] + pz * 12) - this.dem(S.x[i] - px * 12, S.z[i] - pz * 12); }

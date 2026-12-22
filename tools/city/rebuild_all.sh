@@ -12,7 +12,7 @@ fi
 cp "$OUT/assets/data/nt_city.json" "$OUT/assets/data/nt_gen_houses.bin" assets/data/
 export NT_GLB_DIR="$OUT/assets/models"
 python3 tools/city/gen_real_pois.py
-for s in clean_houses gen_street_signs build_lane_graph gen_traffic_signs build_walkways extract_hero_frontages; do
+for s in clean_houses gen_street_signs build_lane_graph gen_traffic_signs gen_road_signs build_walkways extract_hero_frontages; do
   echo "== $s"; python3 tools/city/$s.py
 done
 for f in "$NT_GLB_DIR"/nt_city_*.glb; do
