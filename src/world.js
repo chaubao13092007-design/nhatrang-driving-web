@@ -12,12 +12,16 @@ import {
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js';
+import { addHeadlightRetro, buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js';
 import { buildGaNhaTrang } from './landmark_ga.js';
 import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js';
 import { buildTramHuongSquare } from './landmark_tramhuong.js';
 import { buildNhaTrangStreetLife } from './street_life.js';
 import { buildNhaTrangHeroFacades } from './facades_nt.js';
+import { loadMountain } from './mountain_field.js';
+import { Mountain } from './mountain.js';
+import { buildMountainProps } from './mountain_props.js';
+import { loadGroundTextures } from './mountain_materials.js';
 import { roadArea } from './core/road_area.js';
 import { buildNhaTrangTraffic } from './traffic_nt.js';
 import { SkyLayers } from './sky_clouds.js';
@@ -32,6 +36,8 @@ const STUD = 0.28; // 1 Roblox stud = 0.28 meters
 export const OTHER_MAPS_OFFSET = { x: -12000, z: 0 };
 // Ranh giới: x < NT_WEST_LIMIT là vùng 3 bản đồ kia, ngược lại là Nha Trang
 export const NT_WEST_LIMIT = -7000;
+// Khu đèo (tâm khu, src/mountain.js): cách 3 bản đồ kia 12 km về phía nam
+export const MOUNTAIN_OFFSET = { x: -12000, z: 12000 };
 const H_PLAZA = 0.15; // mặt quảng trường/vỉa hè của khuôn phố OSM (lòng đường ở 0)
 // [MỚI khuôn thành phố] nt_vista.glb là địa hình thật vùng Nha Trang (khớp DEM Copernicus GLO-30: chồng khít 90 % đường bờ,
 // không xoay, tâm trùng gốc) nhưng trước đây bị thu nhỏ 2,28 lần (STUD × 3,5). Tỉ lệ thật = STUD × 3,5 × 2,28 ≈ 2,234 m/đơn vị.
@@ -330,8 +336,7 @@ export class OpenWorldMap {
     try {
       this.buildOldJunctionPad();
 
-      onProgress(62, 'Đang dựng Đèo Khánh Lê QL.27C (cua tay áo & rừng thông)...');
-      this.buildKhanhLeMountainPass(asphaltMat);
+      this.buildDaLatApproach(asphaltMat);
 
       onProgress(76, 'Đang dựng TP. Đà Lạt (Hồ Xuân Hương cong, Lâm Viên, Chợ & Nhà thờ Con Gà)...');
       buildDaLatCity(this.RAPIER, this.world, this.otherRegion, asphaltMat, this.pbr, this.waterMaterials, this.sunDir);
@@ -341,6 +346,18 @@ export class OpenWorldMap {
       buildHaNoiCity(this.RAPIER, this.world, this.otherRegion, asphaltMat, this.pbr, this.waterMaterials, this.sunDir);
     } finally {
       delete this.world.createCollider; // bỏ hàm bọc → dùng lại hàm gốc của Rapier
+    }
+
+    // Đèo Khánh Lê: địa hình vệ tinh thật 1:1, đường 9,6 km (tools/biome/build_mountain.py)
+    onProgress(92, 'Đang dựng đèo Khánh Lê từ dữ liệu độ cao thật...');
+    try {
+      const field = await loadMountain('./assets/data/mt_khanhle', assetUrl);
+      this.mountain = new Mountain({ field, parent: this.scene, RAPIER: this.RAPIER, world: this.world, offset: MOUNTAIN_OFFSET, asphaltMat });
+      buildMountainProps(this.mountain, addHeadlightRetro);
+      this.mountain.group.visible = false;
+      loadGroundTextures(this.mountain.uniforms, assetUrl, this.renderer).catch((e) => console.warn('Chưa có ảnh đất rừng, dùng màu trơn:', e.message));
+    } catch (e) {
+      console.warn('Không dựng được khu đèo:', e);
     }
 
     // [SỬA] Biển hiệu, vạch kẻ, dây cáp... dùng vật liệu "không nhận ánh sáng" nên tự sáng cả ban đêm
@@ -659,31 +676,16 @@ export class OpenWorldMap {
     ntGroup.add(this.vistaGroup);
   }
 
-  // Zone 2: REAL Winding Đèo Khánh Lê QL.27C with 3 Sweeping Hairpin Bends + Continuous Mountain Skirt!
-  buildKhanhLeMountainPass(asphaltMat) {
+  // Đường dẫn vào Đà Lạt từ phía đèo
+  buildDaLatApproach(asphaltMat) {
     const passGroup = new THREE.Group();
     passGroup.name = 'Route_DaLat_Pass';
     this.otherRegion.add(passGroup); // [MỚI khuôn thành phố] nằm trong nhóm 3 bản đồ đã dời
 
-    // Starts right at West end of Lê Thánh Tôn (-160.4, 0.04, -121.0) and climbs via 3 scenic switchbacks to Đà Lạt East Gate (-794, 46.04, -170)
+    // Đèo thật nằm ở khu riêng (src/mountain.js). Ở đây chỉ còn ~150 m đường dẫn vào Cổng Đông Đà Lạt; đi ra tới đầu kia thì
+    // sang đỉnh đèo (src/features/mountain.js).
     const passPts = [
-      [-156.0, 0.04, -118.0],
-      [-182.0, 0.5,  -135.0],
-      [-235.0, 3.8,  -168.0],
-      // Hairpin 1 (South bend, elevation +10.5m)
-      [-295.0, 8.2,  -185.0],
-      [-335.0, 12.0, -135.0],
-      // [SỬA] Điểm cũ [-318, 15.8, -82] làm khúc cua gắt bán kính chỉ ~8 m (đường rộng 12,5 m nên mép trong bị gập).
-      // Tách thành 2 điểm để khúc cua tròn hơn (bán kính nhỏ nhất ~19 m, dốc tối đa ~10%).
-      [-335.0, 14.6, -105.0],
-      [-340.0, 16.8, -80.0],
-      [-365.0, 19.5, -66.0],
-      // Hairpin 2 (North climb, elevation +27m)
-      [-445.0, 24.5, -118.0],
-      [-495.0, 29.0, -212.0],
-      [-555.0, 33.2, -230.0],
-      // Hairpin 3 (Final ridge sweep up to Lâm Viên Plateau +46.0m)
-      [-615.0, 37.5, -165.0],
+      [-655.0, 40.6, -126.0],
       [-675.0, 41.8, -118.0],
       [-738.0, 44.8, -158.0],
       [-794.0, 46.04, -170.0],
@@ -827,46 +829,6 @@ export class OpenWorldMap {
         passGroup.add(g);
       });
     }
-
-    // 3 Convex Safety Mirrors & Distance Signs at Hairpin Apexes
-    const mirrorIndices = [
-      Math.floor(built.samples.length * 0.24),
-      Math.floor(built.samples.length * 0.54),
-      Math.floor(built.samples.length * 0.78),
-    ];
-    mirrorIndices.forEach((mi, k) => {
-      const s = built.samples[mi];
-      if (!s) return;
-      const p = s.pt.clone().addScaledVector(s.right, -7.2);
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.08, 3.0, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf59e0b })
-      );
-      pole.position.set(p.x, p.y + 1.5, p.z);
-      const dish = new THREE.Mesh(
-        new THREE.SphereGeometry(0.55, 16, 12),
-        new THREE.MeshPhysicalMaterial({ color: 0xdbeafe, metalness: 0.92, roughness: 0.08 })
-      );
-      dish.scale.set(1, 1, 0.25);
-      dish.position.set(p.x, p.y + 2.85, p.z);
-      dish.lookAt(s.pt.clone().addScaledVector(s.tan, -12));
-
-      const distLeft = Math.round((1 - mi / built.samples.length) * built.totalLen);
-      const kmSign = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.6, 1.3),
-        new THREE.MeshBasicMaterial({
-          map: makeSignTexture([
-            'ĐÈO KHÁNH LÊ (QL.27C)',
-            `ĐÀ LẠT ${distLeft} m • CAO +${Math.round(s.pt.y)} m`,
-          ]),
-          side: THREE.DoubleSide,
-        })
-      );
-      const sp = s.pt.clone().addScaledVector(s.right, 7.6);
-      kmSign.position.set(sp.x, sp.y + 2.1, sp.z);
-      kmSign.lookAt(sp.clone().sub(s.tan));
-      passGroup.add(pole, dish, kmSign);
-    });
   }
 
   // Zone 4 Entry: Cable-Stayed Cầu Trần Phú over Sông Cái -> QL.1A -> Hà Nội South Gate
@@ -985,11 +947,13 @@ export class OpenWorldMap {
   // [HIỆU NĂNG] Nạp sẵn va chạm + lưới gần quanh điểm (x, z) trước khi đặt xe tới đó (dịch chuyển, cứu xe)
   prepareAt(x, z) {
     if (this.city) this.city.prepareAt(x, z);
+    this.mountain?.prepareAt(x, z);
   }
 
   // [HIỆU NĂNG] Nạp/gỡ va chạm theo vị trí (bộ thử tự động gọi mỗi bước vật lý)
   streamPhysics(pos, budget = 1) {
     if (this.city) this.city.streamPhysics(pos, budget);
+    this.mountain?.streamPhysics(pos, budget);
   }
 
   // [HIỆU NĂNG] Chế độ đồ họa: bán kính vẽ phố/cây, độ phân giải & độ mềm bóng đổ, độ nét sao đêm
@@ -1037,7 +1001,13 @@ export class OpenWorldMap {
       if (this.tramHuongSquare) this.tramHuongSquare.update(timeSec);
     }
     if (this.ntGroup) this.ntGroup.visible = inNhaTrang;
-    if (this.otherRegion) this.otherRegion.visible = !inNhaTrang;
+    const inMountain = this.inMountain = !!this.mountain && this.mountain.contains(carPos.x, carPos.z);
+    if (this.mountain) this.mountain.group.visible = inMountain;
+    if (this.otherRegion) this.otherRegion.visible = !inNhaTrang && !inMountain;
+    // vòm trời, mây, sao đi theo độ cao khi lên đèo
+    const skyY = inMountain && camera ? camera.position.y : 0;
+    if (this.sky) this.sky.position.y = skyY;
+    if (this.skyLayers) for (const o of [this.skyLayers.clouds, this.skyLayers.stars, this.skyLayers.nightDome]) if (o) o.position.y = skyY;
     if (this._osmAttrib === undefined) this._osmAttrib = typeof document !== 'undefined' ? document.getElementById('osm-attrib') : null;
     if (this._osmAttrib) this._osmAttrib.style.display = inNhaTrang ? '' : 'none';
   }

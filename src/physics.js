@@ -1332,6 +1332,10 @@ export class ViosVehicle {
         this.surfaceGripMult = 0.56;
         this.surfaceRollMult = 4.2;
         this.surfaceName = 'sand';
+      } else if (env.surface === 'dirt') { // lề đá dăm, đất rừng
+        this.surfaceGripMult = 0.68 - 0.16 * clamp(env.wetness || 0, 0, 1);
+        this.surfaceRollMult = 2.4;
+        this.surfaceName = 'dirt';
       } else {
         const wet = clamp(env.wetness || 0, 0, 1);
         const wetFactor = clamp((wet - 0.35) / 0.65, 0, 1);

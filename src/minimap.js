@@ -103,6 +103,9 @@ export class GPSMinimap {
     this.ready = true;
   }
 
+  // Bản đồ của khu khác (đèo): off = canvas 1024×1024, bounds theo toạ độ thế giới
+  setAlt(off, bounds) { this.alt = { off, bounds }; }
+
   setRoute(waypoints = null, dest = null) {
     this._route = Array.isArray(waypoints) && waypoints.length ? waypoints : null;
     this._dest = dest || null;
@@ -119,11 +122,13 @@ export class GPSMinimap {
     const ctx = this.ctx;
     const w = this.canvas.width, h = this.canvas.height;
     const r = Math.min(w, h) * 0.5;
-    const b = this.bounds;
+    const cb = this.bounds, alt = this.alt && pos.x > this.alt.bounds.x0 && pos.x < this.alt.bounds.x1 && pos.z > this.alt.bounds.z0 && pos.z < this.alt.bounds.z1 ? this.alt : null;
+    const b = alt ? alt.bounds : cb;
     const pxPerM = this.offSize / (b.x1 - b.x0);
     const pyPerM = this.offSize / (b.z1 - b.z0);
+    const altK = (this.offSize / (cb.x1 - cb.x0)) / pxPerM; // giữ cùng tỉ lệ nhìn thấy với bản đồ thành phố
     const spdZoom = 1.0 - Math.min(0.28, Math.max(0, (speedKmh - 25) / 130) * 0.28);
-    const scale = (this.zoomWide ? 0.42 : 1.15) * spdZoom;
+    const scale = (this.zoomWide ? 0.42 : 1.15) * spdZoom * altK * (alt ? 0.6 : 1);
 
     ctx.clearRect(0, 0, w, h);
     ctx.save();
@@ -131,7 +136,7 @@ export class GPSMinimap {
     ctx.arc(r, r, r - 2, 0, Math.PI * 2);
     ctx.clip();
 
-    ctx.fillStyle = '#0c3048';
+    ctx.fillStyle = alt ? '#0d1a14' : '#0c3048';
     ctx.fillRect(0, 0, w, h);
 
     // Xoay radar hướng về phía trước xe (heading-up!)
@@ -140,7 +145,7 @@ export class GPSMinimap {
     ctx.scale(scale, scale);
     const ux = (pos.x - b.x0) * pxPerM;
     const uy = (pos.z - b.z0) * pyPerM;
-    ctx.drawImage(this.off, -ux, -uy);
+    ctx.drawImage(alt ? alt.off : this.off, -ux, -uy);
 
     // Tuyến dẫn đường GPS phát sáng màu cyan + vòng đích vàng
     if (this._route && this._route.length) {

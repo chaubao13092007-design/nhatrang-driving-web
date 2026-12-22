@@ -437,7 +437,7 @@ export class VehicleAudio {
     let pave = 0, pud = 0;
     for (const w of wheels) if (w.grounded) { if (w.hitPoint && w.hitPoint.y > 0.1 && w.hitPoint.y < 0.3 && state.inCity) pave += 0.25; pud += w.waterDrag || 0; }
     const ks = Math.min(1, dt * 10);
-    this._sand += ((state.surfaceName === 'sand' ? gnd : 0) - this._sand) * ks;
+    this._sand += ((state.surfaceName === 'sand' ? gnd : state.surfaceName === 'dirt' ? gnd * 0.8 : 0) - this._sand) * ks;
     this._pave += ((this._sand > 0.3 ? 0 : pave) - this._pave) * ks;
     this._pud += (clamp(pud / 900, 0, 1) - this._pud) * Math.min(1, dt * 14);
     this._set(this.sandG.gain, 1.1 * this._sand * Math.min(1, v / 9), 0.05);

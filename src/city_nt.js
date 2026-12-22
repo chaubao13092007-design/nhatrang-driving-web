@@ -23,7 +23,7 @@ export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đườ
 // [MỚI chân thật] Mặt đường khô hắt đèn pha NGƯỢC về phía người lái (hạt đá nhám) — tán xạ Lambert ở góc là là
 // tối hơn thực tế ~20 lần. Cộng thêm L = E_đứng · R_L, R_L đo ngoài đời: nhựa khô ~0,02 cd/m²/lx, vạch sơn ~0,12, ướt thì mất gần hết.
 // Chỉ áp cho SpotLight (đèn pha), đèn đường/nắng không đổi. `rl` là biểu thức GLSL.
-function addHeadlightRetro(sh, rl) {
+export function addHeadlightRetro(sh, rl) {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   const at = chunk.indexOf('getSpotLightInfo(');
   const re = chunk.indexOf('RE_Direct( directLight', at);

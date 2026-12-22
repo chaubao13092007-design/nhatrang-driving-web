@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Hệ thống nhiệm vụ & vòng lặp Gameplay AAA cho Nha Trang Driving Web:
 // 1. Taxi / Du lịch Nha Trang (6 tuyến thật bám mạng đường OSM, chấm điểm độ êm G-force, thưởng tiền VNĐ & sao).
 // 2. Sát hạch Bằng B2 số sàn 5MT (4 bài thi tuần tự, chấm điểm thật từ côn/số/xi-nhan/chết máy/va chạm).
-// 3. Time Attack Đèo Khánh Lê QL.27C (6 cổng checkpoint 3D phát sáng dọc 3 khúc cua tay áo lên Đà Lạt, lưu kỷ lục).
+// 3. Time Attack Đèo Khánh Lê QL.27C (6 cổng checkpoint 3D phát sáng dọc 9,6 km đèo theo địa hình thật, lưu kỷ lục).
 
 const STORAGE_KEY = 'nt_career_v1';
 const OFS_X = -12000;
@@ -63,15 +63,15 @@ const TAXI_ROUTES = [
   },
 ];
 
-// 6 cổng Checkpoint dọc Đèo Khánh Lê (tọa độ world đã cộng OFS_X = -12000)
-const PASS_CHECKPOINTS = [
-  { x: -235.0 + OFS_X, y: 3.8, z: -168.0, label: 'Đoạn khởi leo' },
-  { x: -335.0 + OFS_X, y: 12.0, z: -135.0, label: 'Cua tay áo 1' },
-  { x: -365.0 + OFS_X, y: 19.5, z: -66.0, label: 'Vượt dốc đá' },
-  { x: -495.0 + OFS_X, y: 29.0, z: -212.0, label: 'Cua tay áo 2' },
-  { x: -615.0 + OFS_X, y: 37.5, z: -165.0, label: 'Cua tay áo 3' },
-  { x: -794.0 + OFS_X, y: 46.04, z: -170.0, label: 'Cổng Đông Đà Lạt' },
-];
+// 6 cổng dọc đèo Khánh Lê (vị trí lấy theo tim đường thật của khu đèo khi khởi tạo)
+let PASS_CHECKPOINTS = [];
+let PASS_ROUTE = [];
+function buildPassCheckpoints(mountain) {
+  if (!mountain) return;
+  const L = mountain.f.S.len, M = [[0.05, 'Khởi leo'], [0.22, 'Cua tay áo 1'], [0.40, 'Mũi đá'], [0.60, 'Sườn vực'], [0.80, 'Rừng thông'], [0.985, 'Đỉnh đèo']];
+  PASS_CHECKPOINTS = M.map(([t, label]) => { const p = mountain.at(L * t); return { x: p.x, y: p.y, z: p.z, yaw: p.yaw * Math.PI / 180 + Math.PI, label }; });
+  PASS_ROUTE = Array.from({ length: 240 }, (_, i) => { const p = mountain.at(L * i / 239); return [p.x, p.z]; });
+}
 
 function fmtMoney(v) {
   return `${Math.round(v).toLocaleString('vi-VN')} đ`;
@@ -154,6 +154,7 @@ export class MissionManager {
     this.beaconGroup.add(ring, pil);
     scene.add(this.beaconGroup);
 
+    buildPassCheckpoints(this.map?.mountain);
     // 3D Checkpoint Gates for Đèo Khánh Lê Time Attack (cổng Rally thực tế + vạch timing mỏng trên nhựa đường!)
     this.gateGroup = new THREE.Group();
     this.gateGroup.visible = false;
@@ -187,9 +188,7 @@ export class MissionManager {
     };
     for (let i = 0; i < PASS_CHECKPOINTS.length; i++) {
       const cp = PASS_CHECKPOINTS[i];
-      const next = PASS_CHECKPOINTS[Math.min(PASS_CHECKPOINTS.length - 1, i + 1)];
-      const prev = PASS_CHECKPOINTS[Math.max(0, i - 1)];
-      const yaw = Math.atan2(next.x - prev.x, next.z - prev.z);
+      const yaw = cp.yaw;
       const gg = new THREE.Group();
       const bTex = makeRallyBannerTex(i, PASS_CHECKPOINTS.length, cp.label);
       const banMat = new THREE.MeshStandardMaterial({
@@ -320,7 +319,7 @@ export class MissionManager {
       }
       const cp0 = PASS_CHECKPOINTS[0];
       this.dest = { x: cp0.x, y: cp0.y, z: cp0.z };
-      this.waypoints = PASS_CHECKPOINTS.map((p) => [p.x, p.z]);
+      this.waypoints = PASS_ROUTE;
       if (this.minimap?.setRoute) this.minimap.setRoute(this.waypoints, this.dest);
       this.hud?.showToast('⏱️ Time Attack Đèo Khánh Lê (QL.27C) — Vượt 6 cổng lên Đà Lạt!', 3200);
     }
@@ -481,7 +480,7 @@ export class MissionManager {
           this.dest = { x: nxt.x, y: nxt.y, z: nxt.z };
           this.gates[this.cpIdx].userData.mat.opacity = 0.85;
           if (this.minimap?.setRoute) {
-            this.minimap.setRoute(PASS_CHECKPOINTS.slice(this.cpIdx).map((p) => [p.x, p.z]), this.dest);
+            this.minimap.setRoute(PASS_ROUTE, this.dest);
           }
           this.hud?.showToast(`CP ${this.cpIdx}/${PASS_CHECKPOINTS.length} • ${fmtTime(this.elapsed)}`, 1600);
         }
