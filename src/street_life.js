@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAYER_MAIN_ONLY } from './city_nt.js';
+import { buildParkedBikes } from './vehicles_ai.js';
 
 // Đời sống đường phố Nha Trang (tối ưu 60 FPS — đối chiếu ảnh thực tế 2023–2025 baokhanhhoa.vn, dashcam Trần Phú & nội đô):
 // 1. Xe máy đỗ vỉa hè, bàn ghế nhựa cà phê, mái hiên bạt kẻ sọc đặc trưng Việt Nam.
@@ -237,46 +238,10 @@ function makeVerticalShopAtlas() {
   });
 }
 
-function makeMotoGeos() {
-  const frontShield = new THREE.BoxGeometry(0.46, 0.56, 0.24);
-  frontShield.rotateX(-0.18); frontShield.translate(0, 0.66, 0.54);
-  const bodySide = new THREE.BoxGeometry(0.42, 0.34, 0.96);
-  bodySide.translate(0, 0.60, -0.22);
-  const fender = new THREE.BoxGeometry(0.18, 0.14, 0.42);
-  fender.translate(0, 0.44, 0.68);
-  const headCowling = new THREE.BoxGeometry(0.28, 0.18, 0.24);
-  headCowling.translate(0, 1.02, 0.48);
-  const bodyGeo = mergeGeometries([toNI(frontShield), toNI(bodySide), toNI(fender), toNI(headCowling)], false);
-
-  const wFront = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 10);
-  wFront.rotateZ(Math.PI * 0.5); wFront.translate(0, 0.26, 0.62);
-  const wRear = new THREE.CylinderGeometry(0.26, 0.26, 0.13, 10);
-  wRear.rotateZ(Math.PI * 0.5); wRear.translate(0, 0.26, -0.60);
-  const seat = new THREE.BoxGeometry(0.34, 0.13, 0.78);
-  seat.translate(0, 0.80, -0.18);
-  const floorboard = new THREE.BoxGeometry(0.40, 0.08, 0.48);
-  floorboard.translate(0, 0.34, 0.24);
-  const exhaust = new THREE.CylinderGeometry(0.055, 0.065, 0.68, 6);
-  exhaust.rotateX(Math.PI * 0.5 - 0.12); exhaust.translate(0.22, 0.34, -0.45);
-  const darkGeo = mergeGeometries([toNI(wFront), toNI(wRear), toNI(seat), toNI(floorboard), toNI(exhaust)], false);
-
-  const bar = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 6);
-  bar.rotateZ(Math.PI * 0.5); bar.translate(0, 1.00, 0.46);
-  // Gọng gương nối liền từ tay lái tới mặt gương (hết lỗi gương bay lơ lửng!)
-  const stL = new THREE.CylinderGeometry(0.011, 0.011, 0.20, 5); stL.translate(-0.27, 1.09, 0.46);
-  const stR = new THREE.CylinderGeometry(0.011, 0.011, 0.20, 5); stR.translate(0.27, 1.09, 0.46);
-  const mirL = new THREE.BoxGeometry(0.10, 0.065, 0.03); mirL.translate(-0.30, 1.20, 0.46);
-  const mirR = new THREE.BoxGeometry(0.10, 0.065, 0.03); mirR.translate(0.30, 1.20, 0.46);
-  const fork = new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6);
-  fork.rotateX(-0.22); fork.translate(0, 0.62, 0.54);
-  const metalGeo = mergeGeometries([toNI(bar), toNI(stL), toNI(stR), toNI(mirL), toNI(mirR), toNI(fork)], false);
-
-  return { bodyGeo, darkGeo, metalGeo };
-}
-
 function makeCafeSetGeos() {
-  const top = new THREE.BoxGeometry(0.76, 0.045, 0.56);
-  top.translate(0, 0.54, 0);
+  const top = new THREE.CylinderGeometry(0.34, 0.34, 0.035, 14);
+  top.scale(1.12, 1, 0.86);
+  top.translate(0, 0.545, 0);
   const legs = [[-0.32, -0.22], [0.32, -0.22], [-0.32, 0.22], [0.32, 0.22]].map(([lx, lz]) => {
     const g = new THREE.CylinderGeometry(0.02, 0.02, 0.54, 5);
     g.translate(lx, 0.27, lz);
@@ -287,11 +252,15 @@ function makeCafeSetGeos() {
   const stoolParts = [];
   const offsets = [[-0.56, 0.0], [0.56, 0.0], [0.0, 0.46]];
   for (const [sx, sz] of offsets) {
-    const sTop = new THREE.BoxGeometry(0.28, 0.05, 0.28);
-    sTop.translate(sx, 0.30, sz);
-    const sBody = new THREE.CylinderGeometry(0.11, 0.15, 0.28, 4);
-    sBody.rotateY(Math.PI * 0.25); sBody.translate(sx, 0.14, sz);
-    stoolParts.push(toNI(sTop), toNI(sBody));
+    const sTop = new THREE.CylinderGeometry(0.15, 0.165, 0.045, 4, 1);
+    sTop.rotateY(Math.PI * 0.25); sTop.translate(sx, 0.30, sz);
+    stoolParts.push(toNI(sTop));
+    for (const [ax, az] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      // chân xoè ra ngoài
+      const leg = new THREE.CylinderGeometry(0.016, 0.022, 0.30, 4, 1, true);
+      leg.rotateZ(ax * 0.17); leg.rotateX(-az * 0.17); leg.translate(sx + ax * 0.11, 0.145, sz + az * 0.11);
+      stoolParts.push(toNI(leg));
+    }
   }
   const stoolsGeo = mergeGeometries(stoolParts, false);
   return { tableGeo, stoolsGeo };
@@ -653,39 +622,10 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
   const col = new THREE.Color();
   const motoPalette = [0xc62828, 0xf1f5f9, 0x1e293b, 0x1d4ed8, 0x64748b, 0x0f766e, 0xd97706, 0x991b1b];
 
-  // --- Dựng InstancedMesh Xe máy ---
-  if (motoPlacements.length) {
-    const { bodyGeo, darkGeo, metalGeo } = makeMotoGeos();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.35 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.82 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.80 });
-    const n = motoPlacements.length;
-    const mBody = new THREE.InstancedMesh(bodyGeo, bodyMat, n);
-    const mDark = new THREE.InstancedMesh(darkGeo, darkMat, n);
-    const mMetal = new THREE.InstancedMesh(metalGeo, metalMat, n);
-    for (let i = 0; i < n; i++) {
-      const m = motoPlacements[i];
-      dummy.position.set(m.x, yPlaza, m.z);
-      dummy.rotation.set(0, m.yaw, 0.06);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      mBody.setMatrixAt(i, dummy.matrix);
-      mDark.setMatrixAt(i, dummy.matrix);
-      mMetal.setMatrixAt(i, dummy.matrix);
-      col.setHex(motoPalette[Math.floor(h01(m.seed) * motoPalette.length)]);
-      mBody.setColorAt(i, col);
-    }
-    mBody.instanceMatrix.needsUpdate = true;
-    mBody.instanceColor.needsUpdate = true;
-    mDark.instanceMatrix.needsUpdate = true;
-    mMetal.instanceMatrix.needsUpdate = true;
-    for (const im of [mBody, mDark, mMetal]) {
-      im.castShadow = false;
-      im.receiveShadow = true;
-      im.layers.set(LAYER_MAIN_ONLY);
-      group.add(im);
-    }
-  }
+  // --- Xe máy đỗ: tay ga / xe số, chia ô, 2 mức chi tiết (src/vehicles_ai.js) ---
+  const parked = motoPlacements.length
+    ? buildParkedBikes({ parent: group, placements: motoPlacements, y: yPlaza, palette: motoPalette, layer: LAYER_MAIN_ONLY })
+    : null;
 
   // --- Dựng InstancedMesh Bàn ghế nhựa quán cà phê / quán ăn ---
   if (cafePlacements.length) {
@@ -1292,6 +1232,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
 
   return {
     group,
+    update(camPos) { parked?.update(camPos); },
     stats: {
       motos: motoPlacements.length,
       cafeSets: cafePlacements.length,

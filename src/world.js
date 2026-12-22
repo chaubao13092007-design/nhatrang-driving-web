@@ -1035,6 +1035,7 @@ export class OpenWorldMap {
 
     const inNhaTrang = carPos.x > NT_WEST_LIMIT;
     if (this.city) this.city.update(inNhaTrang && camera ? camera.position : null, carPos);
+    if (this.streetLife?.update && camera) this.streetLife.update(camera.position);
     if (inNhaTrang && !paused) {
       if (this.city?.updateSignals) this.city.updateSignals(timeSec);
       if (this.tramHuongSquare) this.tramHuongSquare.update(timeSec);
