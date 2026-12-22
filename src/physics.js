@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { stepBrakeHeat, brakeFade } from './surface_physics.js';
+import { addPanelGaps, tuckCabin } from './vios_panels.js';
 
 // Toyota Vios 1.5E MT (2NR-FE 1.5L + 5-speed manual, FWD).
 // [SỬA 2026-12-17] Thông số chỉnh lại cho giống xe thật: trọng tâm thấp và lệch trước 61/39,
@@ -843,6 +844,7 @@ export class ViosVehicle {
             envMapIntensity: 1.0,
           });
           obj.material.name = 'Vios_Paint';
+          addPanelGaps(obj.material);
         } else {
           obj.material = src.clone();
           if (obj.material.envMapIntensity !== undefined) obj.material.envMapIntensity = 1.0;
@@ -852,6 +854,7 @@ export class ViosVehicle {
       // [MỚI] Kính cửa sổ và kính đèn không chặn nắng: nắng chiếu qua kính vào khoang lái như xe thật
       // (trước đây kính đổ bóng như tấm tôn nên khoang lái chỉ còn ánh sáng trời đều đều, trông bệt và sáng trắng).
       if (obj.name === 'Vios_Glass' || obj.name === 'Vios_LightGlass') obj.castShadow = false;
+      if (obj.name === 'Vios_Interior_Cabin' || obj.name === 'Vios_Interior_Dash') tuckCabin(obj.geometry);
       // [MỚI chân thật va chạm] ngoại thất nén hình tạm thời khi đâm (khoang lái, vô lăng, bánh, gương trong không đổi)
       if (obj.name && !/Interior|Steering|Wheel|Mirror|DashCluster/.test(obj.name)) {
         for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) addCrushShader(m, this.crushU);
