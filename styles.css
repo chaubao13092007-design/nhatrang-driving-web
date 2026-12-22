@@ -821,3 +821,27 @@ body.cinema-mode #help-panel,
 body.cinema-mode #osm-attrib {
   display: none !important;
 }
+
+/* Bảng số liệu lái (src/features/telemetry.js): mép phải, giữa thanh nút trên và đồng hồ */
+#telemetry {
+  position: fixed;
+  top: 60px;
+  right: 14px;
+  z-index: 19;
+  width: 196px;
+  height: 292px;
+  border-radius: 14px;
+  background: rgba(8, 13, 24, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+#telemetry.hidden,
+body.on-foot #telemetry,
+body.cinema-mode #telemetry {
+  display: none;
+}
+/* màn hẹp: thanh nút trên xuống hàng thứ hai */
+@media (max-width: 960px) {
+  #telemetry { top: 94px; }
+}
