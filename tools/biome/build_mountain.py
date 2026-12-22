@@ -21,6 +21,7 @@ URL = 'https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N{a:02d
 SITES = {
     # tâm khu (kinh, vĩ), nửa cạnh lưới gần, đầu đường (thấp), đích (cao)
     'khanhle': dict(lon=108.7690, lat=12.2225, half=3600, start=(108.7815, 12.2215), goal=(108.7425, 12.2075), name='Đèo Khánh Lê'),
+    'honba': dict(lon=108.9880, lat=12.1212, half=5700, start=(109.03132, 12.13023), goal=(108.94493, 12.11251), sg=(1.6, 1.2), rmin=10.5, gmax=0.12, ys=9, halfW=3.0, pad=26, name='Đường lên Hòn Bà'),
 }
 CELL, FAR_CELL, FAR_HALF = 15.0, 150.0, 24000.0
 
@@ -44,14 +45,14 @@ class Dem:
         v = np.arange(n) * cell - half
         X, Z = np.meshgrid(v, v)
         lon, lat = self.lon0 + X / self.kx, self.lat0 - Z / self.kz
-        out = np.zeros_like(X, np.float32)
-        for a in range(int(math.floor(lat.min())), int(math.floor(lat.max())) + 1):
-            for o in range(int(math.floor(lon.min())), int(math.floor(lon.max())) + 1):
-                if (a, o) not in self.t:
-                    self.t[(a, o)] = gaussian_filter(tile(a, o), 0.9)
-                m = (np.floor(lat) == a) & (np.floor(lon) == o)
-                out[m] = map_coordinates(self.t[(a, o)], [(a + 1 - lat[m]) * 3600 - 0.5, (lon[m] - o) * 3600 - 0.5], order=3, mode='nearest')
-        return out
+        # ghép các ô 1° thành một tấm rồi mới làm mượt, để không hở mép ở kinh tuyến / vĩ tuyến chẵn
+        a0, a1, o0, o1 = (int(math.floor(v)) for v in (lat.min(), lat.max(), lon.min(), lon.max()))
+        row0, col0 = int((a1 + 1 - lat.max()) * 3600) - 12, int((lon.min() - o0) * 3600) - 12
+        row1, col1 = int((a1 + 1 - lat.min()) * 3600) + 12, int((lon.max() - o0) * 3600) + 12
+        big = np.concatenate([np.concatenate([tile(a, o) for o in range(o0, o1 + 1)], 1) for a in range(a1, a0 - 1, -1)], 0)
+        row0, col0 = max(0, row0), max(0, col0)
+        big = gaussian_filter(big[row0:row1, col0:col1], 0.9)
+        return map_coordinates(big, [(a1 + 1 - lat) * 3600 - 0.5 - row0, (lon - o0) * 3600 - 0.5 - col0], order=3, mode='nearest').astype(np.float32)
 
     def xz(self, lon, lat):
         return (lon - self.lon0) * self.kx, -(lat - self.lat0) * self.kz
@@ -106,9 +107,9 @@ def radius(P):
     return np.r_[1e4, np.hypot(*a.T) / np.maximum(np.abs(da), 1e-5), 1e4]
 
 
-def smooth_line(P, rmin):
+def smooth_line(P, rmin, sgs=(5.0, 3.0, 2.0)):
     P = resample(P, 4.0); A, B = P[0].copy(), P[-1].copy()
-    for sg in (5.0, 3.0, 2.0):
+    for sg in sgs:
         Q = np.stack([gaussian_filter1d(P[:, i], sg, mode='nearest') for i in (0, 1)], 1); P = resample(Q, 4.0)
     for _ in range(2500):  # chỗ nào còn gắt hơn rmin thì nới riêng chỗ đó
         R = radius(P); bad = R < rmin
@@ -132,7 +133,7 @@ def main():
     at = lambda P, G=H: map_coordinates(G, [(P[:, 1] + S['half']) / CELL, (P[:, 0] + S['half']) / CELL], order=1, mode='nearest')
     if os.path.exists(road_file):
         src = json.load(open(road_file)); P = np.array([dem.xz(*q) for q in src['points']]); source = src.get('source', 'tuyến thật')
-        P = smooth_line(P, 11.0)
+        P = smooth_line(P, S.get('rmin', 11.0), S.get('sg', (5.0, 3.0, 2.0)))
     else:
         step = 20.0; G = dem.grid(S['half'], step)
         mv = [(i, j) for i in range(-3, 4) for j in range(-3, 4) if (i or j) and math.gcd(i, j) == 1 and max(abs(i), abs(j)) >= 2] + [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
@@ -145,10 +146,10 @@ def main():
         P = smooth_line(np.array(pts[::-1], float), 15.0); source = 'tự vạch theo địa hình thật'
     # trắc dọc: nền đường thật cắt qua mũi núi và đắp qua khe, nên làm mượt dài ~100 m rồi khóa dốc.
     # Trung bình của hai bao Lipschitz (trên/dưới) cho dốc ĐÚNG không quá GMAX trên cả tuyến, không cần lặp.
-    g = at(P); y = gaussian_filter1d(g, 24, mode='nearest'); lim = GMAX * 4.0; k = np.arange(len(y)) * lim
+    g = at(P); y = gaussian_filter1d(g, S.get('ys', 24), mode='nearest'); lim = S.get('gmax', GMAX) * 4.0; k = np.arange(len(y)) * lim
     up = np.minimum(np.minimum.accumulate(y - k) + k, np.minimum.accumulate((y + k)[::-1])[::-1] - k)
     dn = np.maximum(np.maximum.accumulate(y + k) - k, np.maximum.accumulate((y - k)[::-1])[::-1] + k)
-    y = gaussian_filter1d((up + dn) / 2, 7, mode='nearest')
+    y = gaussian_filter1d((up + dn) / 2, min(7, S.get('ys', 24) / 2.5), mode='nearest')
     y0 = math.floor(y.min() - 12)
     R = radius(P); grade = np.gradient(y, 4.0)
     ln = (len(P) - 1) * 4.0
@@ -161,9 +162,12 @@ def main():
     with open(out, 'wb') as f:
         f.write(q16(H, lo, hi).tobytes()); f.write(q16(far, flo, fhi).tobytes())
         f.write(np.stack([P[:, 0], y - y0, P[:, 1]], 1).astype('<f4').tobytes())
+    pads = []
+    if 'pad' in S:  # sân bằng ở cuối đường: [x, z, bán kính, cao độ]
+        T = P[-1] - P[-4]; T /= np.hypot(*T); c = P[-1] + T * S['pad']; pads = [[round(float(c[0]), 2), round(float(c[1]), 2), S['pad'] + 6.0, round(float(y[-1] - y0), 2)]]
     meta = dict(version=1, name=S['name'], source=source, attribution='Độ cao: Copernicus DEM GLO-30 © DLR e.V. 2010–2014, © Airbus Defence and Space GmbH 2014–2018, do EU và ESA cung cấp',
                 lon=S['lon'], lat=S['lat'], y0=y0, near=dict(n=n, cell=CELL, half=S['half'], lo=lo, hi=hi), far=dict(n=far.shape[0], cell=FAR_CELL, half=FAR_HALF, lo=flo, hi=fhi),
-                road=dict(n=len(P), ds=round(ln / (len(P) - 1), 4)))
+                road=dict(n=len(P), ds=round(ln / (len(P) - 1), 4), **({'halfW': S['halfW']} if 'halfW' in S else {})), **({'pads': pads} if pads else {}))
     json.dump(meta, open(out.replace('.bin', '.json'), 'w'), ensure_ascii=False)
     print(out, os.path.getsize(out) // 1024, 'KB')
     if a.preview:

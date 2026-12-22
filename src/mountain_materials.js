@@ -135,7 +135,7 @@ export function roadMaterial(base, U) {
   const m = base ? base.clone() : new THREE.MeshStandardMaterial({ color: 0x2a2c2f });
   m.name = 'Mat_duong_deo'; m.side = THREE.FrontSide;
   m.onBeforeCompile = (sh) => {
-    bind(sh, U);
+    bind(sh, U); sh.uniforms.uMark = U.uMark; sh.uniforms.uTrack = U.uTrack;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aR; varying vec4 vR; varying vec3 vMP; uniform vec2 uOff;')
       .replace('#include <uv_vertex>', `vR = aR; vec2 _uv = vec2(aR.x, aR.y) / 3.2;
@@ -149,22 +149,22 @@ export function roadMaterial(base, U) {
           vRoughnessMapUv = _uv;
         #endif`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMP = (modelMatrix * vec4(position, 1.0)).xyz; vMP.xz -= uOff;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}varying vec4 vR;\n${NOISE}`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${HEAD}varying vec4 vR; uniform float uMark, uTrack;\n${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float _rr = 0.86, _pud = 0.0, _lineA = 0.0; vec3 _litN = vec3(0.0); float _lit = 0.0;
         {
           float lat = vR.x, s = vR.y, w = vR.z, e = w - abs(lat);
           float n1 = mtN(vMP.xz * 0.35), n2 = mtN(vMP.xz * 0.07 + 2.0), n3 = mtN(vMP.xz * 2.6), fw = max(fwidth(lat), 1e-4), fs = max(fwidth(s), 1e-4);
           vec3 c = mix(diffuseColor.rgb, vec3(0.062, 0.063, 0.062), 0.45);
-          float tr = exp(-pow((abs(abs(lat) - 1.95) - 0.75) / 0.34, 2.0));
+          float tr = exp(-pow((abs(abs(lat) - uTrack) - 0.75) / 0.34, 2.0));
           c *= 1.0 - 0.16 * tr + 0.14 * (n2 - 0.5);                                              // vệt bánh sẫm, mảng cũ mới
           float mend = smoothstep(0.70, 0.73, mtN(vec2(lat * 0.21, s * 0.075) + 11.0)); c = mix(c, c * 0.68, mend * 0.8);
           float crack = smoothstep(0.018, 0.0, abs(mtN(vec2(lat * 0.9 + n1 * 1.1, s * 0.6)) - 0.5)) * smoothstep(0.58, 0.72, mtN(vec2(lat * 0.13 + 5.0, s * 0.045))); crack *= smoothstep(0.45, 0.6, mtN(vMP.xz * 1.3 + 9.0)); c *= 1.0 - 0.45 * crack * smoothstep(60.0, 10.0, distance(vMP.xz + uOff, cameraPosition.xz));
           // vạch: tim đường vàng (liền ở khúc cua, đứt 3 m cách 5 m ở đoạn thẳng), hai mép trắng; mòn dần
           float wear = smoothstep(0.18, 0.55, n3 * 0.55 + n1 * 0.6);
           float mid = smoothstep(fw, -fw, abs(lat) - 0.075); float ds = mod(s, 8.0); float dash = smoothstep(-fs, fs, ds) * smoothstep(fs, -fs, ds - 3.0);
-          mid *= mix(dash, 1.0, step(0.5, vR.w));
-          float ed = smoothstep(fw, -fw, abs(e - 0.28) - 0.075);
+          mid *= mix(dash, 1.0, step(0.5, vR.w)) * uMark;
+          float ed = smoothstep(fw, -fw, abs(e - 0.28) - 0.075) * uMark;
           c = mix(c, vec3(0.62, 0.38, 0.045), mid * wear * 0.9); c = mix(c, vec3(0.56), ed * wear * 0.82); _lineA = max(mid, ed) * wear;
           // mép đường: bùn đất, rêu, lá rụng gió dồn vào (dùng chính ảnh lá mục của rừng)
           float dirt = smoothstep(0.75, 0.0, e + (n1 - 0.5) * 0.7); c = mix(c, vec3(0.105, 0.075, 0.048), dirt * 0.55);
@@ -188,7 +188,7 @@ export function roadMaterial(base, U) {
     writeReflectivity(sh, '(0.02 + 0.98 * pow(1.0 - max(dot(normalize(vViewPosition), normal), 0.0), 5.0)) * (_pud * 0.96 + smoothstep(0.6, 0.95, uWet) * 0.34 * (1.0 - _lit))');
     addHeadlightRetro(sh, 'vec3(mix(0.020, 0.130, _lineA) * (1.0 - 0.85 * _pud))'); // đèn pha rọi: mặt nhám hắt ngược về phía người lái
   };
-  m.customProgramCacheKey = () => 'mtDuong3';
+  m.customProgramCacheKey = () => 'mtDuong4';
   return m;
 }
 

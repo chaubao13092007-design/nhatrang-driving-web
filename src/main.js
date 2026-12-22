@@ -36,6 +36,7 @@ const TELEPORTS = {
   ga:       { x: -1375.84, y: 0.65, z: -908.55, yaw: 161.6, label: 'Đã dịch chuyển tới Đường Thái Nguyên, trước Ga Nha Trang (1936)' },
   haquang2: { x: -2539.65, y: 0.65, z: -503.40, yaw: -74.6, label: 'Đã dịch chuyển tới Đường Số 7, KĐT Hà Quang 2 (Lê Hồng Phong II)' },
   pass:     { x: -12000, y: 0, z: 12000, yaw: 0, label: 'Đã dịch chuyển tới chân đèo Khánh Lê' }, // toạ độ thật điền sau khi dựng khu đèo (features/mountain.js)
+  honba:    { label: 'Đường lên Hòn Bà (ĐT.657K): 23 km, lên nhà bác sĩ Yersin ở 1.500 m' }, // nạp khi đi tới (features/mountain.js)
   dalat:    { x: -838.0 + OFS.x, y: 46.8, z: -124.0 + OFS.z, yaw: 68, label: 'Đã dịch chuyển lên Đường Trần Quốc Toản & Quảng trường Lâm Viên (Đà Lạt)' },
   hanoi:    { x: -53.26 + OFS.x, y: 0.72, z: -840.0 + OFS.z, yaw: 0, label: 'Đã dịch chuyển ra Cổng Thủ đô Hà Nội (Hồ Hoàn Kiếm & Ba Đình)' },
 };
@@ -468,6 +469,7 @@ async function boot() {
     const teleportTo = (tp, silent = false) => {
       const target = typeof tp === 'string' ? TELEPORTS[tp] : tp;
       if (!target) return;
+      if (target.load) return void target.load().then(() => teleportTo(target, silent), (e) => { console.warn(e); hud.showToast('Không nạp được khu này, kiểm tra mạng rồi thử lại'); });
       if (player.active) leaveOnFoot(true);
       map.prepareAt(target.x, target.z); // [HIỆU NĂNG] nạp ô đích (va chạm + lưới gần) trước khi đặt xe để xe không rơi
       car.teleport(target.x, target.y, target.z, target.yaw);
@@ -601,7 +603,7 @@ async function boot() {
     keymap.on('cinema', () => setCinemaMode(!cinemaMode));
     keymap.on('escape', () => { if (cinemaMode) setCinemaMode(false); });
     keymap.on('help', () => elHelpPanel?.classList.toggle('hidden'));
-    for (const id of ['nhatrang', 'pass', 'dalat', 'hanoi', 'ga', 'haquang2']) keymap.on(`tp-${id}`, () => teleportTo(TELEPORTS[id]));
+    for (const id of ['nhatrang', 'pass', 'dalat', 'hanoi', 'ga', 'haquang2', 'honba']) keymap.on(`tp-${id}`, () => teleportTo(TELEPORTS[id]));
     keymap.on('camera', toggleCam);
     keymap.on('reset', resetCarInPlace);
     keymap.on('jump', () => { charJumpQueued = true; });

@@ -12,18 +12,20 @@ function paint(c, code, L) {
     c.strokeStyle = c.fillStyle = INK; c.lineWidth = 17; c.lineJoin = 'round'; c.lineCap = 'butt';
     if (code.startsWith('W201')) { c.save(); if (code === 'W201a') c.scale(-1, 1); c.beginPath(); c.moveTo(-14, 66); c.lineTo(-14, 26); c.quadraticCurveTo(-14, 0, 12, 0); c.stroke(); c.beginPath(); c.moveTo(8, -20); c.lineTo(38, 0); c.lineTo(8, 20); c.fill(); c.restore(); }
     else if (code === 'W202') { c.beginPath(); c.moveTo(14, 68); c.lineTo(14, 48); c.lineTo(-14, 26); c.lineTo(14, 4); c.lineTo(-2, -14); c.stroke(); c.beginPath(); c.moveTo(-24, -10); c.lineTo(-14, -44); c.lineTo(16, -24); c.fill(); }
-    else if (code === 'W219' || code === 'W220') { c.save(); if (code === 'W220') c.scale(-1, 1); c.beginPath(); c.moveTo(-58, 66); c.lineTo(-58, 18); c.lineTo(58, 66); c.fill(); c.restore(); c.font = `700 40px ${FONT}`; c.textAlign = 'center'; c.fillText('9%', code === 'W219' ? 14 : -12, 22); }
+    else if (code === 'W219' || code === 'W220') { c.save(); if (code === 'W220') c.scale(-1, 1); c.beginPath(); c.moveTo(-58, 66); c.lineTo(-58, 18); c.lineTo(58, 66); c.fill(); c.restore(); c.font = `700 40px ${FONT}`; c.textAlign = 'center'; c.fillText(L.pct || '9%', code === 'W219' ? 14 : -12, 22); }
     else { c.beginPath(); c.moveTo(-60, 68); c.lineTo(-46, 4); c.lineTo(-18, 22); c.lineTo(8, 68); c.fill(); for (const [x, y, r] of [[0, 4, 9], [18, 28, 11], [36, 56, 12], [-8, -14, 7]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } }
   } else if (code === 'P127') { c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 118, 0, 7); c.fill(); c.fillStyle = RED; c.beginPath(); c.arc(0, 0, 115, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 86, 0, 7); c.fill(); c.fillStyle = INK; c.font = `700 112px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('40', 0, 7);
   } else if (code === 'CHEV') { c.fillStyle = YEL; c.fillRect(-128, -128, 256, 256); c.fillStyle = INK; c.beginPath(); c.moveTo(-70, -100); c.lineTo(5, -100); c.lineTo(80, 0); c.lineTo(5, 100); c.lineTo(-70, 100); c.lineTo(5, 0); c.fill();
   } else { c.fillStyle = '#0a5a34'; c.fillRect(-128, -128, 256, 256); c.strokeStyle = '#fff'; c.lineWidth = 6; c.strokeRect(-118, -118, 236, 236); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; const T = L[code]; T.forEach(([t, s], i) => { c.save(); c.translate(0, -118 + 236 * (i + 0.5) / T.length); c.scale(0.62, 1); c.font = `700 ${s}px ${FONT}`; c.fillText(t, 0, 0, 350); c.restore(); }); }
 }
 
-export function buildMountainProps(M, addHeadlightRetro) {
+export function buildMountainProps(M, addHeadlightRetro, text = {}) {
   const f = M.f, R = f.S, group = new THREE.Group(); group.name = 'Do_doc_deo';
   const km = (R.len / 1000).toFixed(1).replace('.', ',');
-  const L = { NAME: [['ĐÈO KHÁNH LÊ', 60], [`dài ${km} km`, 46], ['dốc tới 10 %', 46]], NAME2: [['ĐỈNH ĐÈO', 60], [`cao ${Math.round(R.y[R.n - 1] + f.meta.y0)} m`, 54], ['về Nha Trang', 44]], TOP: [['ĐÀ LẠT', 74], ['đi thẳng', 50]] };
+  const slope = Math.round(Math.max(...Array.from({ length: R.n - 2 }, (_, i) => Math.abs(R.y[i + 2] - R.y[i]))) / (2 * R.ds) * 100), top = Math.round(R.y.reduce((a, b) => Math.max(a, b)) + f.meta.y0);
+  const L = text.L ? text.L({ km, slope, top }) : { NAME: [['ĐÈO KHÁNH LÊ', 60], [`dài ${km} km`, 46], ['dốc tới 10 %', 46]], NAME2: [['ĐỈNH ĐÈO', 60], [`cao ${Math.round(R.y[R.n - 1] + f.meta.y0)} m`, 54], ['về Nha Trang', 44]], TOP: [['ĐÀ LẠT', 74], ['đi thẳng', 50]] };
   const cv = document.createElement('canvas'); cv.width = COLS * S; cv.height = ROWS * S; const c = cv.getContext('2d');
+  L.pct = `${slope || 9}%`;
   CODES.forEach((k, i) => { c.save(); c.translate((i % COLS) * S + S / 2, Math.floor(i / COLS) * S + S / 2); c.beginPath(); c.rect(-S / 2, -S / 2, S, S); c.clip(); paint(c, k, L); c.restore(); });
   const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const plate = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.42, side: THREE.DoubleSide }); plate.name = 'Bien_deo';

@@ -1,5 +1,7 @@
 // TỰ SINH bởi tools/stamp_versions.py — KHÔNG sửa tay.
 export const ASSET_VERSIONS = {
+  "assets/data/mt_honba.bin": '41803bf5',
+  "assets/data/mt_honba.json": 'b2807d5a',
   "assets/data/mt_khanhle.bin": '11c283c7',
   "assets/data/mt_khanhle.json": 'b4c7e85d',
   "assets/data/nt_city.json": '793f3e88',

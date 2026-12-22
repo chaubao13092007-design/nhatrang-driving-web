@@ -154,7 +154,7 @@ export class MissionManager {
     this.beaconGroup.add(ring, pil);
     scene.add(this.beaconGroup);
 
-    buildPassCheckpoints(this.map?.mountain);
+    buildPassCheckpoints(this.map?.mountains?.[0]);
     // 3D Checkpoint Gates for Đèo Khánh Lê Time Attack (cổng Rally thực tế + vạch timing mỏng trên nhựa đường!)
     this.gateGroup = new THREE.Group();
     this.gateGroup.visible = false;

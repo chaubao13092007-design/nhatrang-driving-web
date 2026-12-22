@@ -26,6 +26,7 @@ export class MountainField {
     const dec = (off, n, g) => { const u = new Uint16Array(buf, off, n), o = new Float32Array(n), k = (g.hi - g.lo) / 65535; for (let i = 0; i < n; i++) o[i] = g.lo + u[i] * k - meta.y0; return o; };
     this.H = dec(0, nn, N); this.far = dec(nn * 2, nf, F);
     const off = (nn + nf) * 2, rb = off % 4 ? buf.slice(off) : buf, r = new Float32Array(rb, off % 4 ? 0 : off, meta.road.n * 3);
+    this.halfW = meta.road.halfW || HALF_W; this.half = N.half; this.pads = meta.pads || [];
     this._road(r, meta.road.n, meta.road.ds);
     this._q = { d: 1e9, lat: 0, s: 0, i: 0, y: 0, w: HALF_W, d2: 1e9, y2: 0, lat2: 0, w2: HALF_W, i2: 0, bank: 0, bank2: 0 };
   }
@@ -42,7 +43,7 @@ export class MountainField {
     for (let i = 0; i < n; i++) { let s = 0, m = 0; for (let j = -5; j <= 5; j++) { const q = i + j; if (q >= 0 && q < n) { s += raw[q]; m++; } } S.k[i] = s / m; }
     for (let i = 0; i < n; i++) {
       const ak = Math.abs(S.k[i]);
-      S.w[i] = HALF_W + clamp((ak - 0.008) * 34, 0, 1.15);          // cua gắt thì nới rộng mặt đường
+      S.w[i] = this.halfW + clamp((ak - 0.008) * 34, 0, this.halfW < 3.5 ? 1.7 : 1.15);          // cua gắt thì nới rộng mặt đường
       S.bank[i] = clamp(-S.k[i] * 1.5, -0.055, 0.055);              // siêu cao: nghiêng vào phía trong cua (lat dương = bên phải)
       S.solid[i] = ak > 0.009 ? 1 : 0;
     }
@@ -126,13 +127,18 @@ export class MountainField {
     return t;
   }
 
+  // sân bằng (bãi đỗ cuối đường): 1 = trong sân, 0 = ngoài hẳn
+  padAt(x, z) { let k = 0; for (const p of this.pads) { const d = Math.hypot(x - p[0], z - p[1]); if (d < p[2] + 16) { const t = smooth(p[2] + 16, p[2], d); if (t > k) { k = t; this._padY = p[3] - 0.14; } } } return k; }
+
   // Cao độ mặt đất. cell = cỡ ô lưới đang dựng (ô to thì hạ đất sâu hơn dưới mặt đường để không trồi lên)
   height(x, z, cell = 1) {
     let h = this.dem(x, z);
+    const pad = this.pads.length ? this.padAt(x, z) : 0, padY = this._padY;
     const q = this.near(x, z);
-    if (q.d > REACH) return h + this.detail(x, z);
+    if (q.d > REACH) { h += this.detail(x, z) * (1 - pad); return pad ? h + (padY - h) * pad : h; }
     const damp = smooth(3, 34, q.d - q.w);
-    h += this.detail(x, z) * (0.12 + 0.88 * damp);
+    h += this.detail(x, z) * (0.12 + 0.88 * damp) * (1 - pad);
+    if (pad) h += (padY - h) * pad;
     const S = this.S, jag = vnoise(x * 0.11 + 4.4, z * 0.11) - 0.35 + (vnoise(x * 0.4, z * 0.4) - 0.5) * 0.5;
     const cut = S.hill[q.i] * q.lat > 0;
     this._bounds(q.d, q.w, this.roadY(q), cut, jag);
@@ -146,13 +152,14 @@ export class MountainField {
     h = clamp(h, lo, up);
     // dưới mặt đường và lề: chìm hẳn xuống, phần nhìn thấy do lưới đường lo
     const edge = q.w + SHOULDER + (cut ? DITCH : 0) - 0.15, k = q.d - edge;
-    const pad = 0.65 + (cell > 1 ? cell * 0.75 : 0);
-    if (k < pad) h = Math.min(h, this.roadY(q) - (cut ? 0.62 : 0.55) - (cell > 1 ? cell * 0.3 : 0));
+    const under = 0.65 + (cell > 1 ? cell * 0.75 : 0);
+    if (k < under) h = Math.min(h, this.roadY(q) - (cut ? 0.62 : 0.55) - (cell > 1 ? cell * 0.3 : 0));
     return h;
   }
 
   // Loại đất cho rải cây và âm thanh: 0 rừng, 1 đá / vách, 2 lề đường cỏ thấp, 3 không mọc gì (mặt đường, rãnh)
   kind(x, z, ny) {
+    if (this.pads.length && this.padAt(x, z) > 0.55) return 3;
     const q = this.near(x, z), e = q.d - q.w - SHOULDER;
     if (e < 0.35) return 3;
     const cut = this.S.hill[q.i] * q.lat > 0;

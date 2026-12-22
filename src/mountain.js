@@ -30,11 +30,12 @@ function sharedIndex() {
 }
 
 export class Mountain {
-  constructor({ field, parent, RAPIER, world, offset, asphaltMat, layer }) {
-    this.f = field; this.RAPIER = RAPIER; this.world = world; this.off = offset;
+  constructor({ field, parent, RAPIER, world, offset, asphaltMat, id = 'khanhle', bare = false, forest = {} }) {
+    this.f = field; this.id = id; this.forest = forest; // forest: { pine, bamboo, fern } mức cây theo độ cao
+    this.half = field.half; this.RAPIER = RAPIER; this.world = world; this.off = offset;
     this.group = new THREE.Group(); this.group.name = 'Khu_Deo'; this.group.position.set(offset.x, 0, offset.z);
     parent.add(this.group);
-    this.uniforms = { uWet: { value: 0 }, uNight: { value: 0 }, uOff: { value: new THREE.Vector2(offset.x, offset.z) }, tC: { value: null }, tN: { value: null }, uTex: { value: 0 }, uMeters: { value: new Float32Array([2.2, 2.5, 4, 2, 1.8]) } };
+    this.uniforms = { uWet: { value: 0 }, uNight: { value: 0 }, uOff: { value: new THREE.Vector2(offset.x, offset.z) }, tC: { value: null }, tN: { value: null }, uTex: { value: 0 }, uMeters: { value: new Float32Array([2.2, 2.5, 4, 2, 1.8]) }, uMark: { value: bare ? 0 : 1 }, uTrack: { value: field.halfW < 3.5 ? 1.45 : 1.95 } };
     this.mat = terrainMaterial(this.uniforms);
     this.nodes = new Map(); this.pool = []; this.queue = []; this.want = new Set();
     this._h = new Float32Array((N1 + 2) * (N1 + 2));
@@ -47,7 +48,7 @@ export class Mountain {
   }
 
   toLocal(x, z, o) { o.x = x - this.off.x; o.z = z - this.off.z; return o; }
-  contains(x, z) { return Math.abs(x - this.off.x) < 3900 && Math.abs(z - this.off.z) < 3900; }
+  contains(x, z) { const h = this.half + 300; return Math.abs(x - this.off.x) < h && Math.abs(z - this.off.z) < h; }
 
   // ------------------------------------------------ địa hình
   _build(node) {
@@ -116,7 +117,7 @@ export class Mountain {
     const show = this._show || (this._show = []);
     for (let pass = 0; pass <= budget; pass++) {
       show.length = 0; this.queue.length = 0;
-      const h = 3600, a = Math.floor(-h / ROOT), b = Math.floor(h / ROOT);
+      const h = this.half, a = Math.floor(-h / ROOT), b = Math.floor(h / ROOT);
       for (let i = a; i <= b; i++) for (let j = a; j <= b; j++) this._select(this._node(32, i, j), c, show);
       if (pass === budget || !this.queue.length) break;
       this.queue.sort((p, q) => p[0] - q[0]);
@@ -138,7 +139,7 @@ export class Mountain {
       const m = new THREE.Mesh(g, this.ridgeMat); m.name = 'Nui_xa'; m.matrixAutoUpdate = false; m.layers.set(1); m.frustumCulled = false; this.group.add(m); return m;
     };
     this.ridgeMat = ridgeMaterial(this.uniforms);
-    this.ridge = [ring(9000, 150, 3650), ring(24000, 400, 8800)];
+    this.ridge = [ring(Math.max(9000, Math.ceil((this.half + 4800) / 150) * 150), 150, this.half + 50), ring(24000, 400, Math.max(9000, this.half + 4800) - 200)];
   }
 
   // ------------------------------------------------ đường, lề, rãnh, hộ lan
@@ -243,22 +244,30 @@ export class Mountain {
   // Rải cây cho ForestField (toạ độ thế giới). Ven đường: bụi rậm phủ taluy; vào trong: rừng nhiều tầng; trên cao: thông.
   provider(ci, cj, size, rnd) {
     const f = this.f, ox = this.off.x, oz = this.off.z, out = [], cx = (ci + 0.5) * size - ox, cz = (cj + 0.5) * size - oz;
-    if (Math.max(Math.abs(cx), Math.abs(cz)) > 3560) return out;
+    if (Math.max(Math.abs(cx), Math.abs(cz)) > this.half - 40) return out;
     const nearRoad = f.near(cx, cz).d < 58 || f.near(cx - 20, cz - 20).d < 40 || f.near(cx + 20, cz + 20).d < 40;
-    const bam0 = vnoise(cx / 90 + 9, cz / 90), cy = f.dem(cx, cz), pine0 = smooth(430, 640, cy + (vnoise(cx / 260, cz / 260 + 5) - 0.5) * 260);
+    const F = this.forest, cy = f.dem(cx, cz), alt = cy + (vnoise(cx / 260, cz / 260 + 5) - 0.5) * 260, cloud = F.cloud ? smooth(F.cloud[0], F.cloud[1], alt) : 0; // cloud: rừng mây rêu phong trên cao
+    const bam0 = vnoise(cx / 90 + 9, cz / 90) - cloud, pine0 = F.pine === 0 ? 0 : smooth(430, 640, alt);
     const put = (x, z, k, s, lean = 0.12) => { out.push({ x: x + ox, y: f.height(x, z) - 0.25 * s, z: z + oz, s, yaw: rnd() * 6.283, k, tint: rnd(), lean: (rnd() - 0.5) * lean }); };
     const grid = (step, fn) => { const n = Math.round(size / step); for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const x = (ci + (a + 0.1 + rnd() * 0.8) / n) * size - ox, z = (cj + (b + 0.1 + rnd() * 0.8) / n) * size - oz, r = rnd(); let e = 99, q = null; if (nearRoad) { q = f.near(x, z); e = q.d - q.w - SHOULDER; if (f.S.hill[q.i] * q.lat > 0) e -= DITCH; } fn(x, z, e, r, q); } };
     grid(6.4, (x, z, e, r) => {
       if (e < 4.5) return;
+      if (f.pads.length && f.padAt(x, z) > 0.4) return;
       const s = 0.8 + rnd() * 0.42, pine = rnd() < pine0, bam = bam0 > 0.66 && !pine;
       if (bam && r < 0.55) return put(x, z, 4, s);
       if (pine) return put(x, z, r < 0.72 ? 3 : r < 0.86 ? 1 : 7, s * (r < 0.72 ? 1 : 0.8), 0.06);
       if (e < 9) return put(x, z, r < 0.45 ? 1 : r < 0.72 ? 2 : r < 0.84 ? 5 : 4, s * 0.85, 0.22);
+      if (cloud > rnd()) return put(x, z, r < 0.10 ? 0 : r < 0.60 ? 1 : r < 0.80 ? 2 : 5, s * 0.78, 0.3); // tán thấp, cong queo, nhiều dương xỉ thân gỗ
       put(x, z, r < 0.2 ? 0 : r < 0.88 ? 1 : r < 0.97 ? 2 : 5, s);
     });
-    grid(9, (x, z, e, r) => { if (e < 4) return; if (r < 0.4) put(x, z, 2, 0.6 + rnd() * 0.5); else if (r < 0.75) put(x, z, 7, 0.7 + rnd() * 0.6); else if (r < 0.83) put(x, z, 5, 0.8 + rnd() * 0.4); else if (r < 0.86) put(x, z, 6, 0.7 + rnd() * 0.5); });
+    grid(9, (x, z, e, r) => { if (e < 4 || (f.pads.length && f.padAt(x, z) > 0.4)) return; if (r < 0.4) put(x, z, 2, 0.6 + rnd() * 0.5); else if (r < 0.75) put(x, z, 7, 0.7 + rnd() * 0.6); else if (r < 0.83) put(x, z, 5, 0.8 + rnd() * 0.4); else if (r < 0.86) put(x, z, 6, 0.7 + rnd() * 0.5); });
+    // vườn quanh sân đỉnh núi: bụi thấp, dương xỉ thân gỗ ở vành ngoài
+    if (f.pads.some((p) => Math.hypot(cx - p[0], cz - p[1]) < p[2] + 60)) grid(2.4, (x, z, e, r) => {
+      const p = f.pads[0], d = Math.hypot(x - p[0], z - p[1]); if (d < p[2] - 3 || d > p[2] + 14 || e < 2.5) return;
+      if (r < 0.55) put(x, z, 7, 0.35 + rnd() * 0.45); else if (r < 0.62) put(x, z, 5, 0.55 + rnd() * 0.4);
+    });
     if (nearRoad) grid(2.2, (x, z, e, r, q) => {
-      if (e < 0.9 || e > 15) return;
+      if (e < 0.9 || e > 15 || (f.pads.length && f.padAt(x, z) > 0.1)) return;
       const cut = f.S.hill[q.i] * q.lat > 0, bare = cut ? smooth(0.60, 0.74, vnoise(x * 0.045 + 3, z * 0.045)) : 0; // chừa vách đá, đất lộ
       if (rnd() < bare * 0.8) return;
       if (e < 2.2) { if (rnd() < 0.5) put(x, z, 7, 0.35 + rnd() * 0.3); } else if (r < 0.80) put(x, z, 7, 0.6 + rnd() * 0.65); else if (r < 0.86) put(x, z, 5, 0.6 + rnd() * 0.4); else if (r < 0.91) put(x, z, 2, 0.5 + rnd() * 0.4);
@@ -287,7 +296,7 @@ export class Mountain {
     return { x: S.x[i] - S.tz[i] * lat + this.off.x, y: S.y[i] + lat * S.bank[i], z: S.z[i] + S.tx[i] * lat + this.off.z, yaw: Math.atan2(-S.tx[i] * dir, -S.tz[i] * dir) * 180 / Math.PI, i };
   }
 
-  offRoad(x, z) { const q = this.f.near(x - this.off.x, z - this.off.z); return q.d > q.w + 0.5; }
+  offRoad(x, z) { x -= this.off.x; z -= this.off.z; const q = this.f.near(x, z); return q.d > q.w + 0.5 && !(this.f.pads.length && this.f.padAt(x, z) > 0.95); }
 
   update(cam, { wet = 0, night = false } = {}) {
     this.uniforms.uWet.value = wet; this.uniforms.uNight.value = +night;

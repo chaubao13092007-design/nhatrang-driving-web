@@ -38,6 +38,7 @@ export const OTHER_MAPS_OFFSET = { x: -12000, z: 0 };
 export const NT_WEST_LIMIT = -7000;
 // Khu đèo (tâm khu, src/mountain.js): cách 3 bản đồ kia 12 km về phía nam
 export const MOUNTAIN_OFFSET = { x: -12000, z: 12000 };
+export const HONBA_OFFSET = { x: -12400, z: -13500 }; // Hòn Bà: khu riêng phía bắc, chỉ nạp khi đi tới (loadHonBa)
 const H_PLAZA = 0.15; // mặt quảng trường/vỉa hè của khuôn phố OSM (lòng đường ở 0)
 // [MỚI khuôn thành phố] nt_vista.glb là địa hình thật vùng Nha Trang (khớp DEM Copernicus GLO-30: chồng khít 90 % đường bờ,
 // không xoay, tâm trùng gốc) nhưng trước đây bị thu nhỏ 2,28 lần (STUD × 3,5). Tỉ lệ thật = STUD × 3,5 × 2,28 ≈ 2,234 m/đơn vị.
@@ -349,9 +350,11 @@ export class OpenWorldMap {
     onProgress(92, 'Đang dựng đèo Khánh Lê từ dữ liệu độ cao thật...');
     try {
       const field = await loadMountain('./assets/data/mt_khanhle', assetUrl);
+      this._asphaltMat = asphaltMat;
       this.mountain = new Mountain({ field, parent: this.scene, RAPIER: this.RAPIER, world: this.world, offset: MOUNTAIN_OFFSET, asphaltMat });
       buildMountainProps(this.mountain, addHeadlightRetro);
       this.mountain.group.visible = false;
+      this.mountains = [this.mountain]; // `mountain` luôn là khu núi xe đang ở (hoặc vừa ở)
       loadGroundTextures(this.mountain.uniforms, assetUrl, this.renderer).catch((e) => console.warn('Chưa có ảnh đất rừng, dùng màu trơn:', e.message));
     } catch (e) {
       console.warn('Không dựng được khu đèo:', e);
@@ -939,16 +942,30 @@ export class OpenWorldMap {
     northGroup.add(hnBanner);
   }
 
+  // Đường lên Hòn Bà (ĐT.657K): 23,4 km từ Suối Dầu tới nhà bác sĩ Yersin. ~1,4 MB, nạp lần đầu đi tới.
+  loadHonBa() {
+    return this._honba ||= (async () => {
+      const [{ buildHonBaSite, HONBA_TEXT }, field] = await Promise.all([import('./landmark_honba.js'), loadMountain('./assets/data/mt_honba', assetUrl)]);
+      const M = new Mountain({ id: 'honba', field, parent: this.scene, RAPIER: this.RAPIER, world: this.world, offset: HONBA_OFFSET, asphaltMat: this._asphaltMat, bare: true, forest: { pine: 0, cloud: [900, 1250] } });
+      for (const k of ['tC', 'tN', 'uTex', 'uMeters']) M.uniforms[k] = this.mountains[0].uniforms[k]; // dùng chung ảnh đất rừng (kể cả khi ảnh còn đang tải)
+      buildMountainProps(M, addHeadlightRetro, HONBA_TEXT);
+      buildHonBaSite(M, this.RAPIER, this.world);
+      M.group.visible = false;
+      this.mountains.push(M);
+      return M;
+    })().catch((e) => { this._honba = null; throw e; });
+  }
+
   // [HIỆU NĂNG] Nạp sẵn va chạm + lưới gần quanh điểm (x, z) trước khi đặt xe tới đó (dịch chuyển, cứu xe)
   prepareAt(x, z) {
     if (this.city) this.city.prepareAt(x, z);
-    this.mountain?.prepareAt(x, z);
+    for (const m of this.mountains || []) m.prepareAt(x, z);
   }
 
   // [HIỆU NĂNG] Nạp/gỡ va chạm theo vị trí (bộ thử tự động gọi mỗi bước vật lý)
   streamPhysics(pos, budget = 1) {
     if (this.city) this.city.streamPhysics(pos, budget);
-    this.mountain?.streamPhysics(pos, budget);
+    for (const m of this.mountains || []) m.streamPhysics(pos, budget);
   }
 
   // [HIỆU NĂNG] Chế độ đồ họa: bán kính vẽ phố/cây, độ phân giải & độ mềm bóng đổ, độ nét sao đêm
@@ -999,8 +1016,9 @@ export class OpenWorldMap {
       if (this.tramHuongSquare) this.tramHuongSquare.update(timeSec);
     }
     if (this.ntGroup) this.ntGroup.visible = inNhaTrang;
-    const inMountain = this.inMountain = !!this.mountain && this.mountain.contains(carPos.x, carPos.z);
-    if (this.mountain) this.mountain.group.visible = inMountain;
+    let inMountain = false;
+    for (const m of this.mountains || []) { const on = m.contains(carPos.x, carPos.z); m.group.visible = on; if (on) { inMountain = true; this.mountain = m; } }
+    this.inMountain = inMountain;
     if (this.otherRegion) this.otherRegion.visible = !inNhaTrang && !inMountain;
     // vòm trời, mây, sao đi theo độ cao khi lên đèo
     const skyY = inMountain && camera ? camera.position.y : 0;

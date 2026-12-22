@@ -10,6 +10,8 @@ const TIME = {
   dawn: { haze: 0.00050, sea: 0.0085, top: 330 }, noon: { haze: 0.00016, sea: 0, top: 0 },
   sunset: { haze: 0.00050, sea: 0.0030, top: 210 }, night: { haze: 0.0011, sea: 0.0045, top: 260 },
 };
+// Hòn Bà: tầng mây vắt ngang sườn núi. Chỉ dày lên khi xe lên gần mây (chân núi trời vẫn quang); lên khỏi mây thì nhìn xuống biển mây
+const HONBA = { dawn: [0.0100, 1130], noon: [0.0040, 1000], sunset: [0.0065, 1060], night: [0.0060, 1080] };
 const cur = { haze: 0, low: 0, sea: 0, top: 200 };
 let key = '';
 
@@ -29,7 +31,11 @@ registerFeature({
       sea: mt ? T.sea + rain * 0.005 : 0,
       top: mt ? Math.max(T.top, rain * 420) : 200,
     };
-    const k2 = `${mode}|${!!mt}`, k = k2 !== key ? 1 : 1 - Math.exp(-dt / 4); key = k2; // đổi giờ / đổi khu: đặt ngay; đổi thời tiết: chuyển dần
+    if (mt && mt.id === 'honba') {
+      const [d, top] = HONBA[mode] || HONBA.dawn, h = Math.min(1, Math.max(0, (car.carGroup.position.y - (top - 330)) / 280));
+      want.sea = d * h * h * (3 - 2 * h) * (0.75 + 0.5 * weather.overcast) + rain * 0.004; want.top = top + rain * 120;
+    }
+    const k2 = `${mode}|${mt ? mt.id : 0}`, k = k2 !== key ? 1 : 1 - Math.exp(-dt / 4); key = k2; // đổi giờ / đổi khu: đặt ngay; đổi thời tiết: chuyển dần
     for (const n in cur) cur[n] += (want[n] - cur[n]) * k;
     u.uHaze.value.set(cur.haze, cur.low, mt ? 0.12 : 0.30);
     u.uGround.value = mt ? car.carGroup.position.y - 0.5 : 0;
