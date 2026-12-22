@@ -26,6 +26,10 @@ const registry = [];
 let seqCounter = 0;
 let initialized = false;
 let initCtx = null;
+// Thời gian tối đa chờ init() của MỘT tính năng (ms). Quá hạn thì tắt riêng nó, game vẫn vào được.
+const DEFAULT_INIT_TIMEOUT_MS = 15000;
+let initTimeoutMs = DEFAULT_INIT_TIMEOUT_MS;
+const TIMED_OUT = Symbol('timed-out');
 
 function reportError(feature, hook, err) {
   if (feature.disabled) return;
@@ -78,13 +82,28 @@ export function listFeatures() {
  * Chạy init() của một tính năng (nếu có) rồi đánh dấu sẵn sàng. Không bao giờ ném lỗi ra ngoài.
  * Trước khi xong, runHook bỏ qua tính năng này, nên update()/fixedStep() không thể chạy trước init().
  */
-async function startFeature(f, ctx) {
+async function startFeature(f, ctx, timeoutMs = initTimeoutMs) {
   f.starting = true;
-  try {
-    if (f.init) await f.init(ctx);
-  } catch (err) {
-    reportError(f, 'init', err);
-    return;
+  if (f.init) {
+    const run = Promise.resolve().then(() => f.init(ctx));
+    let timer = null;
+    const timedOut = new Promise((resolve) => { timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs); });
+    let result;
+    try {
+      result = await Promise.race([run, timedOut]);
+    } catch (err) {
+      reportError(f, 'init', err);
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (result === TIMED_OUT) {
+      // init() treo quá lâu: tắt riêng tính năng này để màn hình tải không chờ mãi.
+      // Nếu sau này init() xong thì gọi dispose() để gỡ những gì nó đã kịp dựng.
+      reportError(f, 'init', new Error(`init() chưa xong sau ${timeoutMs / 1000} s`));
+      run.then(() => { try { f.dispose?.(); } catch (_) { /* bỏ qua */ } }, () => {});
+      return;
+    }
   }
   if (!f.disabled && registry.includes(f)) f.ready = true;
 }
@@ -99,9 +118,10 @@ function callHook(f, hook, args) {
   }
 }
 
-/** Gọi init() của mọi tính năng theo thứ tự, rồi onVehicleChange(ctx.car). */
-export async function initFeatures(ctx) {
+/** Gọi init() của mọi tính năng theo thứ tự (mỗi cái chờ tối đa timeoutMs), rồi onVehicleChange(ctx.car). */
+export async function initFeatures(ctx, { timeoutMs = DEFAULT_INIT_TIMEOUT_MS } = {}) {
   initCtx = ctx;
+  initTimeoutMs = timeoutMs;
   // Lặp đến khi hết tính năng chưa khởi động: một tính năng đăng ký trong lúc chờ init()
   // của tính năng khác cũng được khởi động, không bị bỏ sót.
   for (;;) {
@@ -155,4 +175,5 @@ export function disposeFeatures() {
   registry.length = 0;
   initialized = false;
   initCtx = null;
+  initTimeoutMs = DEFAULT_INIT_TIMEOUT_MS;
 }

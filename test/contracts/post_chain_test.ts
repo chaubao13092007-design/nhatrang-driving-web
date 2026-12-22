@@ -65,3 +65,20 @@ Deno.test("validatePass báo lỗi rõ ràng", () => {
   assertEquals(validatePass({ id: "x", order: 200, space: "hdr", render() {} }), []);
   assertEquals(validatePass({ id: "x", order: 2000, space: "hdr", render() {} }).length > 0, true);
 });
+
+Deno.test("tone map ở 650: pass LDR 610 / HDR 660 bị từ chối dù trong khối 600, đăng ký trước hay sau đều vậy", () => {
+  const r = () => {};
+  const a = new PostChain();
+  a.register({ id: "agx", order: 650, space: "hdr->ldr", render: r });
+  assertThrows(() => a.register({ id: "lut", order: 610, space: "ldr", render: r }));
+  assertThrows(() => a.register({ id: "bloom-muon", order: 660, space: "hdr", render: r }));
+  assertThrows(() => a.register({ id: "agx2", order: 690, space: "hdr->ldr", render: r }));
+  a.register({ id: "lut", order: 660, space: "ldr", render: r });
+  assertEquals(a.order(), ["650:agx", "660:lut"]);
+  // pass LDR đăng ký TRƯỚC, tone map đến sau và đứng sau nó → tone map bị từ chối
+  const b = new PostChain();
+  b.register({ id: "lut", order: 610, space: "ldr", render: r });
+  assertThrows(() => b.register({ id: "agx", order: 650, space: "hdr->ldr", render: r }));
+  b.register({ id: "agx", order: 600, space: "hdr->ldr", render: r });
+  assertEquals(b.order(), ["600:agx", "610:lut"]);
+});

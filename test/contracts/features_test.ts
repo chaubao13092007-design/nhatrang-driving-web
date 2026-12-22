@@ -188,3 +188,25 @@ Deno.test("src/features/index.js: mỗi Phase 1–11 có đúng một ô riêng,
   }
   for (let n = 1; n <= 11; n++) assert(seen.has(n), `thiếu ô Phase ${n}`);
 });
+
+Deno.test("init() treo: quá hạn thì tắt riêng tính năng đó, khởi động vẫn xong, cái khác vẫn chạy", async () => {
+  disposeFeatures();
+  const log: string[] = [];
+  let finish: () => void = () => {};
+  registerFeature({ id: "treo", init: () => new Promise<void>((res) => { finish = res; }), update: () => log.push("treo-update"), dispose: () => log.push("treo-dispose") });
+  registerFeature({ id: "tot", init: () => { log.push("tot-init"); }, update: () => log.push("tot-update") });
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    await initFeatures({ car: {} }, { timeoutMs: 30 });
+  } finally {
+    console.error = orig;
+  }
+  updateFeatures(0.016, {});
+  assertEquals(log, ["tot-init", "tot-update"]);
+  assert(listFeatures().find((f) => f.id === "treo")?.disabled);
+  finish();
+  await new Promise((r) => setTimeout(r, 0));
+  assertEquals(log, ["tot-init", "tot-update", "treo-dispose"]);
+  disposeFeatures();
+});

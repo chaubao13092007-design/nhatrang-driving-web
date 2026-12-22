@@ -64,6 +64,23 @@ export class PostChain {
     const problems = validatePass(pass);
     if (problems.length) throw new Error('[post_chain] ' + problems.join('; '));
     if (this.passes.some((p) => p.id === pass.id)) throw new Error(`[post_chain] Trùng id pass "${pass.id}"`);
+    // Kiểm tra theo pass tone map THẬT trong chuỗi (có thể ở bất kỳ đâu trong khối 600–699, vd 650):
+    // chỉ một pass tone map; mọi pass LDR phải chạy SAU nó, mọi pass HDR TRƯỚC nó (cùng order cũng không được).
+    const tm = pass.space === 'hdr->ldr' ? pass : this.passes.find((p) => p.space === 'hdr->ldr');
+    if (pass.space === 'hdr->ldr' && this.passes.some((p) => p.space === 'hdr->ldr')) {
+      throw new Error(`[post_chain] "${pass.id}": chuỗi đã có pass tone map, không thêm cái thứ hai`);
+    }
+    if (tm) {
+      const others = pass.space === 'hdr->ldr' ? this.passes : [pass];
+      for (const p of others) {
+        if (p.space === 'ldr' && !(p.order > tm.order)) {
+          throw new Error(`[post_chain] "${p.id}" (LDR, order ${p.order}) phải chạy sau pass tone map "${tm.id}" (order ${tm.order})`);
+        }
+        if (p.space === 'hdr' && !(p.order < tm.order)) {
+          throw new Error(`[post_chain] "${p.id}" (HDR, order ${p.order}) phải chạy trước pass tone map "${tm.id}" (order ${tm.order})`);
+        }
+      }
+    }
     const p = { enabled: true, ...pass, _seq: this._seq++ };
     this.passes.push(p);
     this.passes.sort((a, b) => (a.order - b.order) || (a._seq - b._seq));
