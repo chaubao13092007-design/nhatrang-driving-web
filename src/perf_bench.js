@@ -10,6 +10,8 @@ const VIEWS = [
   { id: 'khanhle', label: 'Đèo Khánh Lê', tp: 'pass', cam: 'Chase' },
   { id: 'cockpit', label: 'Khoang lái (Trần Phú)', tp: 'nhatrang', cam: 'Cockpit' },
 ];
+let wasHidden = false; // khi ẩn thẻ trình duyệt ngừng vẽ, khung đầu tiên lúc quay lại dài hàng phút
+document.addEventListener('visibilitychange', () => { if (document.hidden) wasHidden = true; });
 const MODES = ['Thap', 'Vua', 'Cao', 'SieuThuc'];
 const MIN_FRAMES = 5;
 
@@ -26,7 +28,7 @@ async function sample(durS) {
   let prev = await nextFrame(), total = 0;
   while (total < durS * 1000 || dts.length < MIN_FRAMES) {
     const t = await nextFrame();
-    if (document.hidden) { dts.length = 0; total = 0; prev = t; continue; } // cửa sổ bị ẩn: đo lại
+    if (document.hidden || wasHidden || t - prev > 3000) { wasHidden = false; dts.length = 0; total = 0; prev = t; continue; } // cửa sổ vừa bị ẩn / máy vừa ngủ: đo lại
     dts.push(t - prev);
     total += t - prev;
     prev = t;
@@ -35,6 +37,7 @@ async function sample(durS) {
   return {
     frames: dts.length,
     fps: +(1000 * dts.length / total).toFixed(1),
+    worstMs: +worst[0].toFixed(1),
     low1: +(1000 * worst.length / worst.reduce((s, v) => s + v, 0)).toFixed(1),
     frameMsAvg: +(total / dts.length).toFixed(2),
   };

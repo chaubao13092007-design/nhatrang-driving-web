@@ -1,0 +1,341 @@
+{
+  "date": "2026-12-22T04:17:07.088Z",
+  "renderer": "ANGLE (AMD, AMD Radeon 780M Graphics (0x00001900) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "software": false,
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  "build": "43279a30",
+  "devicePixelRatio": 2,
+  "window": [
+    1440,
+    812
+  ],
+  "gpuTimer": true,
+  "warmS": 4,
+  "durS": 5,
+  "results": [
+    {
+      "mode": "Thấp",
+      "view": "tranphu",
+      "frames": 24,
+      "fps": 0.2,
+      "low1": 0,
+      "frameMsAvg": 4783.62,
+      "gpuMs": {
+        "gương": 2.548,
+        "chính": 43.792,
+        "bóng đổ": 0.835
+      },
+      "gpuTotalMs": 47.174,
+      "gpuFrames": 27,
+      "drawingBuffer": [
+        1440,
+        812
+      ],
+      "megapixels": 1.17,
+      "pixelRatio": 1,
+      "renderSize": [
+        1440,
+        812
+      ]
+    },
+    {
+      "mode": "Thấp",
+      "view": "khanhle",
+      "frames": 416,
+      "fps": 83.1,
+      "low1": 59.5,
+      "frameMsAvg": 12.04,
+      "gpuMs": {
+        "gương": 0.201,
+        "chính": 7.028,
+        "bóng đổ": 0.175
+      },
+      "gpuTotalMs": 7.404,
+      "gpuFrames": 421,
+      "drawingBuffer": [
+        1440,
+        812
+      ],
+      "megapixels": 1.17,
+      "pixelRatio": 1,
+      "renderSize": [
+        1440,
+        812
+      ]
+    },
+    {
+      "mode": "Thấp",
+      "view": "cockpit",
+      "frames": 357,
+      "fps": 71.3,
+      "low1": 53,
+      "frameMsAvg": 14.03,
+      "gpuMs": {
+        "gương": 0.531,
+        "chính": 8.721,
+        "bóng đổ": 0.647
+      },
+      "gpuTotalMs": 9.899,
+      "gpuFrames": 362,
+      "drawingBuffer": [
+        1440,
+        812
+      ],
+      "megapixels": 1.17,
+      "pixelRatio": 1,
+      "renderSize": [
+        1440,
+        812
+      ]
+    },
+    {
+      "mode": "Vừa",
+      "view": "tranphu",
+      "frames": 370,
+      "fps": 73.9,
+      "low1": 40,
+      "frameMsAvg": 13.54,
+      "gpuMs": {
+        "gương": 0.599,
+        "chính": 5.879,
+        "bóng đổ": 0.877,
+        "hậu kỳ": 2.575,
+        "phóng + nét": 0.599
+      },
+      "gpuTotalMs": 10.529,
+      "gpuFrames": 375,
+      "drawingBuffer": [
+        2160,
+        1218
+      ],
+      "megapixels": 2.63,
+      "pixelRatio": 1.5,
+      "renderSize": [
+        1793,
+        1011
+      ]
+    },
+    {
+      "mode": "Vừa",
+      "view": "khanhle",
+      "frames": 385,
+      "fps": 76.9,
+      "low1": 40,
+      "frameMsAvg": 13.01,
+      "gpuMs": {
+        "gương": 0.223,
+        "chính": 7.091,
+        "bóng đổ": 0.243,
+        "hậu kỳ": 3.013,
+        "phóng + nét": 0.693
+      },
+      "gpuTotalMs": 11.264,
+      "gpuFrames": 387,
+      "drawingBuffer": [
+        2160,
+        1218
+      ],
+      "megapixels": 2.63,
+      "pixelRatio": 1.5,
+      "renderSize": [
+        1793,
+        1011
+      ]
+    },
+    {
+      "mode": "Vừa",
+      "view": "cockpit",
+      "frames": 353,
+      "fps": 70.4,
+      "low1": 43.4,
+      "frameMsAvg": 14.21,
+      "gpuMs": {
+        "gương": 0.757,
+        "chính": 8.158,
+        "bóng đổ": 0.758,
+        "hậu kỳ": 2.543,
+        "phóng + nét": 0.594
+      },
+      "gpuTotalMs": 12.81,
+      "gpuFrames": 356,
+      "drawingBuffer": [
+        2160,
+        1218
+      ],
+      "megapixels": 2.63,
+      "pixelRatio": 1.5,
+      "renderSize": [
+        1793,
+        1011
+      ]
+    },
+    {
+      "mode": "Cao",
+      "view": "tranphu",
+      "frames": 111,
+      "fps": 22.2,
+      "low1": 0.8,
+      "frameMsAvg": 45.12,
+      "gpuMs": {
+        "gương": 1.437,
+        "chính": 19.373,
+        "bóng đổ": 1.958,
+        "GTAO": 3.618,
+        "hậu kỳ": 4.494,
+        "phóng + nét": 1.17
+      },
+      "gpuTotalMs": 32.05,
+      "gpuFrames": 114,
+      "drawingBuffer": [
+        2880,
+        1624
+      ],
+      "megapixels": 4.68,
+      "pixelRatio": 2,
+      "renderSize": [
+        2362,
+        1332
+      ]
+    },
+    {
+      "mode": "Cao",
+      "view": "khanhle",
+      "frames": 204,
+      "fps": 40.7,
+      "low1": 13.3,
+      "frameMsAvg": 24.59,
+      "gpuMs": {
+        "gương": 0.826,
+        "chính": 11.303,
+        "bóng đổ": 0.65,
+        "GTAO": 3.543,
+        "hậu kỳ": 5.012,
+        "phóng + nét": 1.179
+      },
+      "gpuTotalMs": 22.512,
+      "gpuFrames": 206,
+      "drawingBuffer": [
+        2880,
+        1624
+      ],
+      "megapixels": 4.68,
+      "pixelRatio": 2,
+      "renderSize": [
+        2362,
+        1332
+      ]
+    },
+    {
+      "mode": "Cao",
+      "view": "cockpit",
+      "frames": 191,
+      "fps": 38,
+      "low1": 24,
+      "frameMsAvg": 26.31,
+      "gpuMs": {
+        "gương": 0.848,
+        "chính": 12.188,
+        "bóng đổ": 1.352,
+        "GTAO": 4.678,
+        "hậu kỳ": 4.559,
+        "phóng + nét": 1.087
+      },
+      "gpuTotalMs": 24.713,
+      "gpuFrames": 194,
+      "drawingBuffer": [
+        2880,
+        1624
+      ],
+      "megapixels": 4.68,
+      "pixelRatio": 2,
+      "renderSize": [
+        2362,
+        1332
+      ]
+    },
+    {
+      "mode": "Siêu thực",
+      "view": "tranphu",
+      "frames": 97,
+      "fps": 19.2,
+      "low1": 12,
+      "frameMsAvg": 51.97,
+      "gpuMs": {
+        "gương": 1.165,
+        "chính": 25.777,
+        "bóng đổ": 2.694,
+        "GTAO": 13.348,
+        "hậu kỳ": 6.438,
+        "phóng + nét": 0.451
+      },
+      "gpuTotalMs": 49.872,
+      "gpuFrames": 100,
+      "drawingBuffer": [
+        2880,
+        1624
+      ],
+      "megapixels": 4.68,
+      "pixelRatio": 2,
+      "renderSize": [
+        2880,
+        1624
+      ]
+    },
+    {
+      "mode": "Siêu thực",
+      "view": "khanhle",
+      "frames": 110,
+      "fps": 21.8,
+      "low1": 20,
+      "frameMsAvg": 45.91,
+      "gpuMs": {
+        "gương": 0.834,
+        "chính": 19.42,
+        "bóng đổ": 1.751,
+        "GTAO": 14.018,
+        "hậu kỳ": 7.393,
+        "phóng + nét": 0.591
+      },
+      "gpuTotalMs": 44.007,
+      "gpuFrames": 112,
+      "drawingBuffer": [
+        2880,
+        1624
+      ],
+      "megapixels": 4.68,
+      "pixelRatio": 2,
+      "renderSize": [
+        2880,
+        1624
+      ]
+    },
+    {
+      "mode": "Siêu thực",
+      "view": "cockpit",
+      "frames": 44,
+      "fps": 8.8,
+      "low1": 5.2,
+      "frameMsAvg": 114.01,
+      "gpuMs": {
+        "gương": 1.107,
+        "chính": 40.97,
+        "bóng đổ": 2.772,
+        "GTAO": 60.368,
+        "hậu kỳ": 6.782,
+        "phóng + nét": 0.476
+      },
+      "gpuTotalMs": 112.475,
+      "gpuFrames": 47,
+      "drawingBuffer": [
+        2880,
+        1624
+      ],
+      "megapixels": 4.68,
+      "pixelRatio": 2,
+      "renderSize": [
+        2880,
+        1624
+      ]
+    }
+  ]
+}

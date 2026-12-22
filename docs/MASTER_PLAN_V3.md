@@ -35,6 +35,9 @@
   - Chưa nâng three.js khỏi r170: không có tính năng nào đang cần, mà nhiều shader phụ thuộc bản này.
   - TAA bật từ `Vừa` trở lên (thay SMAA). Vật trong suốt bay nhanh phải gọi `markReactive()` trong `src/taa_pass.js`.
 - **Giai đoạn 2: xong phần chính.** `src/csm_shadows.js` (bóng 1–3 tầng + PCSS; bộ số ở `graphics.js`), `src/env_probe.js` + `src/features/car_probe.js` (phản chiếu quanh xe, từ `Cao`), AgX + phơi sáng tự động trong `src/postfx.js`, thời tiết `overcast` và mây che nắng trong `src/weather.js`. Bỏ LUT 3D (chỉnh màu sẵn có đủ dùng) và contact shadow màn hình (PCSS tầng 0 đã sát gầm).
+- **Bỏ việc nâng cao độ cả phố ở Giai đoạn 8** (thay mục 2 của bản vá v3.2): đo từ Copernicus DEM, các trục chính trung tâm dốc dưới ~1 %, phần nhấp nhô còn lại chủ yếu là mái nhà trong dữ liệu 30 m. Chỉ giữ dốc ngang thoát nước.
+- Shader lấy mẫu trong vòng lặp phải dùng `textureLod`/`texelFetch` (trình biên dịch D3D trên Windows bung vòng lặp có đạo hàm, rất chậm).
+- Số đo toàn màn hình trên 780M sau giai đoạn 2: `test/perf/igpu_780m_1440x812_gd2.json` (Vừa 70–77 FPS; mục đầu tiên bị sai do thẻ trình duyệt bị ẩn giữa chừng).
 - `sw.js` lưu tệp game trên máy người chơi theo `?v=`; thư mục `vendor/` không có `?v=` nên đổi thư viện thì phải tăng số `CACHE`.
 - Shader dùng `gl_FragCoord` phải chia cho `postfx.mainSize`, không dùng cỡ màn hình.
 - Số đo mốc: `test/perf/baseline_igpu_780m_nho.json` (card tích hợp Radeon 780M, cửa sổ nhỏ).

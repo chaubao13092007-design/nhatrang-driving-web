@@ -4,6 +4,7 @@ import * as THREE from 'three';
 // 1 đèn, 1 ảnh bóng dạng dải ngang gồm tối đa 3 ô: ô 0 sát xe (~1,4 cm/điểm ảnh), ô 1 cả con phố, ô 2 cao ốc ở xa.
 // Dùng cơ chế nhiều khung nhìn sẵn có của LightShadow (như đèn điểm) nên không thêm đèn, không phải sửa từng vật liệu:
 // chỉ thay 2 đoạn shader chung của three.js. Mọi vật liệu (kể cả vật liệu có onBeforeCompile) tự nhận.
+// Lấy mẫu bằng textureLod (không cần đạo hàm): trình biên dịch D3D trên Windows khỏi bung vòng lặp, vào game không bị khựng.
 // Mép bóng mềm dần theo khoảng cách tới vật che (PCSS) như bóng nắng thật; hạt nhiễu do TAA làm mịn.
 
 const MAX = 3;
@@ -42,22 +43,23 @@ const PARS = /* glsl */ `
     float z = ( p.z - cc.w ) * uCsmInfo[ 0 ].y;
     if ( z >= 1.0 ) return 1.0;
     float texel = 1.0 / ( cc.z * tile.x ); // m
-    float bias = ( 0.008 + texel * ( 0.6 + 0.5 * length( grad ) ) ) * uCsmInfo[ 0 ].y;
+    float bias = ( 0.008 + texel * ( 0.9 + 1.3 * length( grad ) ) ) * uCsmInfo[ 0 ].y;
     vec2 base = ( p.xy - cc.xy ) * cc.z + 0.5;
     vec2 lo = vec2( 1.5 ) / tile, hi = 1.0 - lo;
     float radius = uCsmInfo[ 1 ].y * texel;
     float phi = ign * 6.2831853;
     if ( uCsmInfo[ 1 ].x > 0.0 ) {
-      float sr = max( uCsmInfo[ 1 ].z, 2.0 * texel ), sum = 0.0, hit = 0.0;
-      for ( int i = 0; i < 6; i ++ ) {
-        float r = sqrt( ( float( i ) + 0.5 ) / 6.0 ) * sr, a = float( i ) * 2.3999632 + phi;
+      float wide = min( uCsmInfo[ 1 ].z, 0.0085 / cc.z ); // tầng sát xe dò hẹp thôi, không thì khoang lái bị lấm tấm
+      float sr = max( wide, 2.0 * texel ), sum = 0.0, hit = 0.0;
+      for ( int i = 0; i < 8; i ++ ) {
+        float r = sqrt( ( float( i ) + 0.5 ) / 8.0 ) * sr, a = float( i ) * 2.3999632 + phi;
         vec2 o = vec2( cos( a ), sin( a ) ) * r;
         vec2 uv = clamp( base + o * cc.z, lo, hi );
-        float d = unpackRGBAToDepth( texture2D( map, vec2( ( uv.x + float( c ) ) / uCsmInfo[ 0 ].x, uv.y ) ) );
+        float d = unpackRGBAToDepth( textureLod( map, vec2( ( uv.x + float( c ) ) / uCsmInfo[ 0 ].x, uv.y ), 0.0 ) );
         if ( d < z + dot( o, grad ) * uCsmInfo[ 0 ].y - bias ) { sum += d; hit += 1.0; }
       }
       if ( hit < 0.5 ) return 1.0;
-      radius = clamp( ( z - sum / hit ) / uCsmInfo[ 0 ].y * uCsmInfo[ 1 ].x, radius, uCsmInfo[ 1 ].z );
+      radius = clamp( ( z - sum / hit ) / uCsmInfo[ 0 ].y * uCsmInfo[ 1 ].x, radius, max( wide, radius ) );
     }
     float n = uCsmInfo[ 0 ].z, lit = 0.0;
     for ( int i = 0; i < 16; i ++ ) {
@@ -65,7 +67,7 @@ const PARS = /* glsl */ `
       float r = sqrt( ( float( i ) + 0.5 ) / n ) * radius, a = float( i ) * 2.3999632 + phi;
       vec2 o = vec2( cos( a ), sin( a ) ) * r;
       vec2 uv = clamp( base + o * cc.z, lo, hi );
-      float d = unpackRGBAToDepth( texture2D( map, vec2( ( uv.x + float( c ) ) / uCsmInfo[ 0 ].x, uv.y ) ) );
+      float d = unpackRGBAToDepth( textureLod( map, vec2( ( uv.x + float( c ) ) / uCsmInfo[ 0 ].x, uv.y ), 0.0 ) );
       lit += step( z + dot( o, grad ) * uCsmInfo[ 0 ].y - bias, d );
     }
     lit /= n;

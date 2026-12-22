@@ -731,6 +731,10 @@ async function boot() {
     features.preset(gfx.name);
     window.__SIM.features = features; window.__SIM.keymap = keymap;
 
+    // Biên dịch sẵn hiệu ứng ngay ở màn hình nạp (card làm song song), để lúc vào lái không bị khựng từng nhịp
+    setProgress(98, 'Đang chuẩn bị hiệu ứng cho card đồ hoạ (lần đầu có thể mất vài chục giây)...');
+    await postfx.precompile(45000);
+
     // Hide loading screen
     setProgress(100, 'Sẵn sàng!');
     setTimeout(() => overlayEl?.classList.add('hidden'), 220);

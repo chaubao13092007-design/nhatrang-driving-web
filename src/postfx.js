@@ -239,6 +239,13 @@ export class PostFX {
     // Pháp tuyến dựng lại từ độ sâu của lượt vẽ chính: đúng cả lưới phố không có pháp tuyến, lá cây đục lỗ và cây đung đưa,
     // và bỏ hẳn lượt vẽ cảnh thứ hai của GTAO.
     this.gtao.setGBuffer(rt.depthTexture, undefined);
+    // Vật sát mắt (khoang lái): vùng dò phủ gần hết màn hình làm card đọc bộ nhớ loạn (đo thật: 60 ms) → giới hạn theo khoảng cách
+    const gm = this.gtao.gtaoMaterial;
+    if (!gm.fragmentShader.includes('float radiusToUse = radius;')) throw new Error('GTAO của three.js đã đổi, cần xem lại postfx.js');
+    gm.uniforms.uShift = { value: new THREE.Vector2() }; // đổi nhiễu mỗi khung cho TAA cộng dồn
+    gm.fragmentShader = 'uniform vec2 uShift;\n' + gm.fragmentShader
+      .replace('float radiusToUse = radius;', 'float radiusToUse = min(radius, -viewPos.z * 0.16);')
+      .replace('vec2 noiseUv = vUv * resolution / noiseResolution;', 'vec2 noiseUv = (vUv * resolution + uShift) / noiseResolution;');
     this.gtao.normalRenderTarget.setSize(1, 1);
     this.gtao.updateGtaoMaterial({
       radius: 1.25,
@@ -256,7 +263,7 @@ export class PostFX {
       radius: 6,
       radiusExponent: 1,
       rings: 2,
-      samples: 16,
+      samples: 8, // TAA làm mịn nốt
     });
 
     // Run AO at scaled resolution for smooth high FPS (0.45 on 'high', 0.60 on 'ultra')
@@ -307,6 +314,14 @@ export class PostFX {
     return this._size.set(this.composer.renderTarget1.width, this.composer.renderTarget1.height);
   }
 
+  // Biên dịch trước mọi vật liệu trong cảnh cho đúng đích vẽ đang dùng; quá maxMs thì vào game luôn, phần còn lại card làm nốt
+  async precompile(maxMs = 30000) {
+    this.renderer.setRenderTarget(this.quality === 'low' ? null : this.composer.renderTarget1);
+    let done;
+    try { done = this.renderer.compileAsync(this.scene, this.camera); } finally { this.renderer.setRenderTarget(null); }
+    await Promise.race([done, new Promise((r) => setTimeout(r, maxMs))]).catch((e) => console.warn('biên dịch trước lỗi:', e));
+  }
+
   setRenderScale(scale) {
     if (Math.abs(scale - this.renderScale) < 1e-3) return;
     this.renderScale = scale;
@@ -332,9 +347,9 @@ export class PostFX {
     this.taa.reset = true;
     this.gtao.enabled = q === 'ultra' || q === 'max';
     if (q === 'ultra' || q === 'max') {
-      this._gtaoScale = q === 'max' ? 0.75 : 0.55;
+      this._gtaoScale = 0.5;
       this.gtao.blendIntensity = 0.65;
-      this.gtao.updateGtaoMaterial({ radius: 1.25, distanceExponent: 1.6, thickness: 1.9, scale: 1.0, samples: q === 'max' ? 14 : 8, distanceFallOff: 1.0, screenSpaceRadius: false }); // TAA làm mịn thêm
+      this.gtao.updateGtaoMaterial({ radius: 1.25, distanceExponent: 1.6, thickness: 1.9, scale: 1.0, samples: 9, distanceFallOff: 1.0, screenSpaceRadius: false }); // TAA làm mịn thêm
     }
     this.grading.uniforms.uSharpen.value = 0; // làm nét và hạt phim do FSR1 lo ở bước cuối
     this.grading.uniforms.uGrain.value = 0;
@@ -404,6 +419,8 @@ export class PostFX {
       }
       return;
     }
+    const f8 = this.frame % 8;
+    this.gtao.gtaoMaterial.uniforms.uShift.value.set((f8 * 3) % 5, (f8 * 2) % 5);
     const undo = this.taa.applyJitter(this.frame++);
     this.composer.render(dt);
     undo();
