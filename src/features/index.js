@@ -5,6 +5,7 @@ import './road_feel.js';
 import './telemetry.js';
 import './brake_glow.js';
 import './car_probe.js';
+import './clouds3d.js';
 import './mountain.js';
 import './traffic.js';
 import './speed_limit.js';
