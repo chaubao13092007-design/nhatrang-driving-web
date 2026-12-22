@@ -2,6 +2,7 @@
 import './lights.js';
 import './atmosphere.js';
 import './road_feel.js';
+import './expansion_joints.js';
 import './telemetry.js';
 import './brake_glow.js';
 import './car_probe.js';

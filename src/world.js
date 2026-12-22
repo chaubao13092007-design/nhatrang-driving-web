@@ -546,7 +546,7 @@ export class OpenWorldMap {
     try { laneData = await fetch(assetUrl('./assets/data/nt_lane_graph.json')).then((r) => r.json()); } catch (e) { console.warn('Không tải được đồ thị làn:', e); }
     try {
       this.streetLife = buildNhaTrangStreetLife({
-        inRoad: laneData ? roadArea(laneData) : null,
+        inRoad: (this.inRoad = laneData ? roadArea(laneData) : null),
         parent: ntGroup,
         cityData: this.city.data,
         poiData,

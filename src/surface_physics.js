@@ -42,7 +42,9 @@ export class RoadSurface {
     this.inCity = inCity; // (x) => đang ở lưới đường Nha Trang (nơi có shader vá nhựa + vũng nước)
     this.waterMm = 0; // nước đọng ở chỗ vũng sâu nhất, mm (0 khi trời tạnh)
     this.sand = false;
+    this.loose = null; // lề đất / sỏi (Mountain.groundKind); null = không ở vùng núi
     this.covers = new Map();
+    this.joints = null; // khe co giãn cầu (setJoints)
   }
 
   // Thời tiết: wetness 0,55 (trời mây) chưa có vũng; mưa rào ~5 mm, giông ~6 mm.
@@ -55,6 +57,22 @@ export class RoadSurface {
       if (!this.covers.has(k)) this.covers.set(k, []);
       this.covers.get(k).push({ x: c.x, z: c.z, cos: Math.cos(c.yaw), sin: Math.sin(c.yaw) });
     }
+  }
+
+  // Khe co giãn: mỗi khe là một đoạn thẳng ngang đường { x, z (giữa đoạn), ux, uz (dọc cầu), a, b (hai mép theo phương ngang) }
+  setJoints(list) { this.joints = list?.length ? list : null; }
+
+  _joint(x, z, y) {
+    const J = this.joints;
+    for (let i = 0; i < J.length; i++) {
+      const j = J[i], dx = x - j.x, dz = z - j.z, u = dx * j.ux + dz * j.uz;
+      if (u > 0.2 || u < -0.2) continue;
+      const l = dz * j.ux - dx * j.uz;
+      if (l < j.a || l > j.b || y > 0.5 || y < -0.5) continue;
+      const au = Math.abs(u);
+      return 0.012 * smooth(0.2, 0.13, au) - 0.008 * smooth(0.06, 0.02, au); // hai gờ thép nhô ~12 mm, rãnh cao su giữa
+    }
+    return 0;
   }
 
   _cover(x, z) {
@@ -83,6 +101,15 @@ export class RoadSurface {
       h += tarPatch(x, z) * 0.005;
       if (this.covers.size) h -= this._cover(x, z) * 0.009;
     }
+    if (this.joints) h += this._joint(x, z, y);
+    if (this.loose) {
+      const k = this.loose.groundKind(x, z);
+      if (k === 1 || k === 2) {
+        // đá dăm / đất nện: ổ lõm ~0,9 m + đá lổn nhổn, tổng ±25–45 mm; chuyển êm trong 25 cm đầu tính từ mép nhựa
+        const g = (rdNoise(x * 1.1 + 7, z * 1.1) - 0.5) * 0.062 + (rdNoise(x * 3.1, z * 3.1 + 5) - 0.5) * 0.026;
+        h += (g - h) * this.loose.looseBlend;
+      }
+    }
     return h;
   }
 
@@ -90,6 +117,7 @@ export class RoadSurface {
   // Tốc độ nổi hoàn toàn ≈ 6,35·√(áp suất lốp kPa) ≈ 96 km/h với 230 kPa (công thức NASA); bắt đầu từ ~60 km/h.
   wheel(w, x, z, y, v, width = 0.185) {
     w.waterGrip = 1; w.waterDrag = 0; w.aqua = 0;
+    w.loose = this.loose ? this.loose.groundKind(x, z) : 0; // riêng từng bánh, cho tiếng và rung (kể cả khi tắt mặt đường vật lý)
     if (!this.enabled || this.waterMm < 0.3 || y > 0.07 || !this.inCity(x)) return;
     const mm = puddleMask(x, z) * this.waterMm;
     if (mm < 0.2) return;

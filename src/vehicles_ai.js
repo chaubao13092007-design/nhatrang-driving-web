@@ -1029,7 +1029,7 @@ attribute vec4 aAxis;
 attribute vec2 aInfo;
 attribute vec2 aUv;
 attribute vec3 aCol;
-attribute vec4 iState;  // quay bánh, bẻ lái, phanh, xi-nhan (bit 1 trái, 2 phải)
+attribute vec4 iState;  // quay bánh, bẻ lái, phanh, xi-nhan (bit 1 trái, 2 phải), bit 4: nháy pha
 attribute vec4 iMisc;   // fade LOD, cờ tuỳ chọn, số ngẫu nhiên, số biển
 attribute vec3 iColor;
 flat varying vec4 vState;
@@ -1184,6 +1184,7 @@ vec3 vehEm = vec3(0.0);
     float drl = smoothstep(0.74, 0.8, u.y) * (1.0 - smoothstep(0.9, 0.94, u.y));
     vehAlb = mix(vec3(0.6, 0.64, 0.68) * (1.0 - 0.45 * rib), vec3(0.04, 0.05, 0.06), lens); vehRough = 0.08; vehMetal = 0.75; vehCoat = 1.0;
     vehEm = vec3(1.0, 0.93, 0.8) * (uNight * (1.2 + 7.0 * lens) + drl * (0.55 + uNight));
+    if ((blink & 4) != 0) vehEm += vec3(1.0, 0.96, 0.88) * (5.0 + 9.0 * lens) * (1.0 + 0.6 * uNight); // nháy pha: ngày cũng thấy
   }
   else if (part == 7) {
     // đèn hậu: kính đỏ, dải LED, viền tối
@@ -1344,6 +1345,27 @@ function makeBeamPool(count) {
   return m;
 }
 
+const GLARE_MAX = 32;
+function makeGlare(count) {
+  const N = 64, data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x + 0.5) / N * 2 - 1, t = (y + 0.5) / N * 2 - 1, r = Math.hypot(u, t);
+    const a = (Math.exp(-r * r * 14) + 0.35 * Math.exp(-r * 4) + 0.3 * Math.exp(-Math.abs(t) * 26) * (1 - Math.abs(u))) * (1 - smooth(0.8, 1, r));
+    data.fill(Math.round(255 * Math.min(1, a)), (y * N + x) * 4, (y * N + x) * 4 + 4);
+  }
+  const tex = new THREE.DataTexture(data, N, N);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setDrawRange(0, 0);
+  const mat = new THREE.PointsMaterial({ map: tex, color: new THREE.Color(1.0, 0.95, 0.85).multiplyScalar(3), size: 30, sizeAttenuation: false, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
+  mat.userData.keepBasic = true;
+  const m = new THREE.Points(geo, mat);
+  m.name = 'NT_HeadlightGlare'; m.renderOrder = 4; m.frustumCulled = false; m.visible = false;
+  m.userData.dynamicMotion = true; m.userData.ignoreGTAO = true;
+  return m;
+}
+
 // ---------------------------------------------------------------- bóng tiếp xúc dưới gầm
 function makeContactShadow(count) {
   const cv = document.createElement('canvas');
@@ -1495,6 +1517,10 @@ export class VehicleFleet {
     this.beam.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.beam);
     this._nBeam = 0; this._night = 0;
+    this.glare = makeGlare(GLARE_MAX); // quầng chói khi xe AI nháy pha (đèn xa vài chục mét chỉ còn vài điểm ảnh)
+    this.glare.layers.set(layer);
+    this.group.add(this.glare);
+    this._nGlare = 0;
     this._nShadow = 0;
     this._frame = 0;
     this._list = Object.values(this.sets);
@@ -1510,7 +1536,7 @@ export class VehicleFleet {
   begin(camPos) {
     this._cam.copy(camPos);
     for (const s of this._list) s.total = s.nNear = s.nFar = 0;
-    this._nShadow = this._nBeam = 0;
+    this._nShadow = this._nBeam = this._nGlare = 0;
   }
 
   // v: { x, y, z, yaw, pitch, roll, spin, steer, brake, left, right, color, seed, id, taxi? }
@@ -1543,7 +1569,7 @@ export class VehicleFleet {
       pl = !car || taxi ? 8 + ((h3 * 4) | 0) : (h3 * 8) | 0;
     }
     this._c.set(v.color ?? 0xdddddd);
-    const blink = (v.left ? 1 : 0) | (v.right ? 2 : 0);
+    const blink = (v.left ? 1 : 0) | (v.right ? 2 : 0) | (v.flash ? 4 : 0);
     const spin = (v.spin || 0) % (Math.PI * 2);
 
     const nearF = 1 - smooth(NEAR_A, NEAR_B, d);
@@ -1551,8 +1577,20 @@ export class VehicleFleet {
     if (nearF > 0) this._put(s.near, s.nNear++, spin, v.steer || 0, v.brake || 0, blink, nearF >= 1 ? 1 : nearF, flags, h2, pl);
     if (nearF < 1) this._put(s.far, s.nFar++, spin, v.steer || 0, v.brake || 0, blink, nearF > 0 ? -nearF : 1 - farCut, flags, h2, pl);
 
+    if (v.flash && this._nGlare + 2 <= GLARE_MAX) {
+      const e = this._m.elements;
+      if (e[8] * (this._cam.x - v.x) + e[10] * (this._cam.z - v.z) > 0.35 * d) { // chỉ chói khi mắt ở phía trước mũi xe
+        const bike = type === 'scooter', w = bike ? 0.03 : s.dim.wid * 0.31, h = bike ? 0.95 : type === 'bus' || type === 'truck' ? 1.0 : 0.72, f = s.dim.len / 2 + 0.06;
+        const a = this.glare.geometry.attributes.position.array;
+        for (let side = -1; side <= 1; side += 2) {
+          const o = this._nGlare++ * 3;
+          a[o] = e[12] + e[0] * w * side + e[4] * h + e[8] * f; a[o + 1] = e[13] + e[1] * w * side + e[5] * h + e[9] * f; a[o + 2] = e[14] + e[2] * w * side + e[6] * h + e[10] * f;
+        }
+      }
+    }
+
     if (this._night && d < 260) {
-      this.beam.instanceColor.array.fill(v.lit ? 0.25 : 1, this._nBeam * 3, this._nBeam * 3 + 3); // xe đã có đèn thật thì vệt giả mờ đi
+      this.beam.instanceColor.array.fill(v.flash ? 3.2 : v.lit ? 0.25 : 1, this._nBeam * 3, this._nBeam * 3 + 3); // xe đã có đèn thật thì vệt giả mờ đi
       const e = this._m.elements, a = this.beam.instanceMatrix.array, o = this._nBeam++ * 16, bike = type === 'scooter';
       const w = bike ? 3.4 : 7.2, l = bike ? 9 : 15, f = s.dim.len / 2 + l / 2 - 0.4;
       a[o] = e[0] * w; a[o + 1] = e[1] * w; a[o + 2] = e[2] * w; a[o + 3] = 0;
@@ -1594,6 +1632,9 @@ export class VehicleFleet {
     this._night = +night;
     this.beam.count = this._nBeam; this.beam.visible = this._nBeam > 0;
     if (this._nBeam) this.beam.instanceMatrix.needsUpdate = this.beam.instanceColor.needsUpdate = true;
+    this.glare.geometry.setDrawRange(0, this._nGlare);
+    this.glare.visible = this._nGlare > 0;
+    if (this._nGlare) this.glare.geometry.attributes.position.needsUpdate = true;
     this.shadow.count = this._nShadow;
     this.shadow.visible = this._nShadow > 0;
     if (this._nShadow) this.shadow.instanceMatrix.needsUpdate = true;

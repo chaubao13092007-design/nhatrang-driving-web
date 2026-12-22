@@ -6,7 +6,7 @@ import { TrafficVoices } from '../audio_traffic.js';
 
 const KEY = 'nt_volume';
 const GA = [-1385, -935]; // khu nhà ga, chỗ tàu kéo còi
-let echo = null, voices = null, probe = null, bufs = null, birdT = 3, trainT = 40, cricket = null, hum = null;
+let echo = null, voices = null, probe = null, bufs = null, birdT = 3, trainT = 40, cricket = null, hum = null, forest = null;
 const L = { x: 0, z: 0, rx: 1, rz: 0, vx: 0, vz: 0 }, f = new THREE.Vector3(), NONE = [];
 
 const mk = (ac, dur, fn) => { const sr = ac.sampleRate, n = Math.floor(sr * dur), b = ac.createBuffer(1, n, sr), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = fn(i / sr); return b; };
@@ -25,7 +25,9 @@ function buildBuffers(ac) {
     let y = 0; for (const q of [311, 370, 415, 494, 622]) y += Math.tanh(1.8 * Math.sin(6.2832 * q * t * (1 - 0.012 * Math.exp(-t * 9))));
     return y * 0.13 * e;
   });
-  return { birds, crk, horn };
+  // ve rừng: tiếng rít ~5 kHz phập phồng, vài con lệch nhau
+  const cic = mk(ac, 4, (t) => (Math.sin(6.2832 * 5200 * t) * (0.5 + 0.5 * Math.sin(6.2832 * 190 * t)) * (0.55 + 0.45 * Math.sin(6.2832 * 0.5 * t)) + Math.sin(6.2832 * 4100 * t) * Math.max(0, Math.sin(6.2832 * 0.75 * t)) * (0.5 + 0.5 * Math.sin(6.2832 * 145 * t))) * 0.3);
+  return { birds, crk, horn, cic };
 }
 
 // phát một tiếng tại vị trí trong thế giới (nghe theo hướng và khoảng cách)
@@ -49,6 +51,25 @@ function build(audio) {
   hum = ac.createGain(); hum.gain.value = 0;
   const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260;
   loop(audio.noiseBuf, lp); lp.connect(hum); hum.connect(audio.worldBus);
+  forest = buildForestBed(ac, audio, loop);
+}
+
+// Vùng núi: gió luồn tán cây (ù + xào xạc, từng đợt) và ve / côn trùng ban ngày
+function buildForestBed(ac, audio, loop) {
+  const band = (type, f, Q) => {
+    const fl = ac.createBiquadFilter(), g = ac.createGain(), sway = ac.createGain(); fl.type = type; fl.frequency.value = f; fl.Q.value = Q; g.gain.value = 0;
+    loop(audio.noiseBuf, fl); fl.connect(sway); sway.connect(g); g.connect(audio.worldBus);
+    return { g, sway };
+  };
+  const wind = band('bandpass', 380, 0.5), leaves = band('highpass', 3200, 0.5);
+  // hai dao động chậm lệch chu kỳ làm gió thổi từng cơn
+  for (const [f, depth] of [[0.11, 0.3], [0.27, 0.18]]) {
+    const o = ac.createOscillator(); o.frequency.value = f;
+    for (const t of [wind, leaves]) { const d = ac.createGain(); d.gain.value = depth; o.connect(d); d.connect(t.sway.gain); }
+    o.start();
+  }
+  const cic = ac.createGain(); cic.gain.value = 0; loop(bufs.cic, cic); cic.connect(audio.worldBus);
+  return { wind: wind.g, leaves: leaves.g, cic };
 }
 
 function volumeUI(ctx) {
@@ -91,18 +112,26 @@ registerFeature({
     // camera ngoài xe nghe trái/phải theo hướng nhìn, trong xe theo hướng xe: chỉ đảo khi camera quay ngược đầu xe
     const flip = L.rx * -f.z + L.rz * f.x < -0.3;
     for (let i = 0; i < 4; i++) echo.setWall(flip && i < 2 ? 1 - i : i, probe.walls[i]);
-    echo.setSpace(city ? probe.street : probe.street * 0.4, probe.roof);
+    const mtn = !!ctx.map.inMountain;
+    // bờ biển: cùng đường mép cát như main.js; càng gần cát càng thoáng
+    const coast = 24 + p.z * 0.138 + Math.max(0, p.z - 220) * 0.145 + Math.max(0, -450 - p.z) * 0.04;
+    const sea = city ? Math.max(0, Math.min(1, (p.x - coast + 110) / 100)) : 0;
+    echo.setSpace(mtn ? 0 : city ? probe.street : probe.street * 0.4, probe.roof, mtn ? 0.8 : 0, sea);
 
     const T = ctx.map.traffic; // bên đang chạy: phố hoặc đèo (src/features/traffic.js)
     if (ctx.paused || !T || (!city && !ctx.map.inMountain)) voices.mute(); else voices.update(dt, T.near || NONE, L, 1);
 
     const night = !!ctx.map._isNight, rain = ctx.weather.rainIntensity, mode = ctx.map._timeMode, busy = Math.min(1, (T?.near?.length || 0) / 25);
-    a._set(cricket.gain, city && night && rain < 0.1 && !ctx.paused ? 0.035 * (1 - 0.75 * busy) : 0, 0.8);
+    a._set(cricket.gain, (city || mtn) && night && rain < 0.1 && !ctx.paused ? (mtn ? 0.05 : 0.035) * (1 - 0.75 * busy) : 0, 0.8);
+    const bed = mtn && !ctx.paused ? 1 : 0, gale = 1 + Math.min(1, rain) * 0.8;
+    a._set(forest.wind.gain, bed * 0.11 * gale, 1.2);
+    a._set(forest.leaves.gain, bed * 0.035 * gale, 1.2);
+    a._set(forest.cic.gain, bed && !night && rain < 0.1 ? 0.022 : 0, 1.5);
     a._set(hum.gain, city && !ctx.paused ? (night ? 0.05 : 0.12) * (0.4 + 0.6 * probe.street) : 0, 0.8);
     if (ctx.paused) return;
     if ((birdT -= dt) < 0) {
       const dawn = mode === 'dawn';
-      birdT = (dawn ? 0.8 : 2.2) + Math.random() * (dawn ? 2.5 : 7);
+      birdT = ((dawn ? 0.8 : 2.2) + Math.random() * (dawn ? 2.5 : 7)) * (mtn ? 0.55 : 1); // rừng nhiều chim hơn phố
       if (!night && rain < 0.05) { const an = Math.random() * 6.283, d = 6 + Math.random() * 22; playAt(a, bufs.birds[Math.floor(Math.random() * 5)], L.x + Math.cos(an) * d, L.z + Math.sin(an) * d, 0.20, { rate: 0.9 + Math.random() * 0.35, send: false }); }
     }
     const dg = Math.hypot(L.x - GA[0], L.z - GA[1]);
