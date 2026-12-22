@@ -724,7 +724,7 @@ async function boot() {
     const ctx = {
       THREE, RAPIER, world, scene, camera, renderer, postfx, map, car, player, mirrors, dash, audio, hud, weather, vfx,
       minimap, missions, gfx, head, keymap, gamepad, spec: VIOS_SPEC, cityWestLimit: NT_WEST_LIMIT, teleportTo, teleports: TELEPORTS,
-      camMode, paused: false, frame: 0, time: 0, speedKmh: 0, surface: 'asphalt', input: {},
+      camMode, paused: false, hour: null, seat: { x: 0, y: 0, z: 0, fov: 60 }, frame: 0, time: 0, speedKmh: 0, surface: 'asphalt', input: {},
     };
     features = new FeatureHost(ctx);
     await features.initAll();
@@ -959,7 +959,7 @@ async function boot() {
         charOrbitDx = 0;
         charOrbitDy = 0;
       } else if (camMode === 'Cockpit') {
-        const eyeLocal = new THREE.Vector3(-0.34, 1.19 - car.comHeightOffset, -0.08).add(head.off);
+        const eyeLocal = new THREE.Vector3(-0.34, 1.19 - car.comHeightOffset, -0.08).add(head.off).add(ctx.seat); // ctx.seat: chỉnh ghế (F4)
         const eyeWorld = eyeLocal.applyMatrix4(car.carGroup.matrixWorld);
         camera.position.copy(eyeWorld);
 
@@ -1033,7 +1033,7 @@ async function boot() {
       // Dynamic speed-reactive FOV (+11° in Chase / +4° in Cockpit)
       const spdFracFov = THREE.MathUtils.clamp((speedKmh - 45) / 110, 0, 1);
       const dynFovChase = spdFracFov * spdFracFov * (3 - 2 * spdFracFov) * 11.0;
-      const baseFov = camMode === 'Cockpit' ? 60 + head.fovAdd : (camMode === 'Hood' ? 64 + dynFovChase * 0.7 : (camMode === 'ChaseFar' ? 64 + dynFovChase : 62 + dynFovChase));
+      const baseFov = camMode === 'Cockpit' ? ctx.seat.fov + head.fovAdd : (camMode === 'Hood' ? 64 + dynFovChase * 0.7 : (camMode === 'ChaseFar' ? 64 + dynFovChase : 62 + dynFovChase));
       const fovWant = (player.active || cinemaMode) ? 60 : (baseFov + fovOffset);
       if (Math.abs(camera.fov - fovWant) > 0.02) { camera.fov = fovWant; camera.updateProjectionMatrix(); }
 
@@ -1059,12 +1059,14 @@ async function boot() {
       }
       if (!player.active) dash.update(frameDt);
       ctx.speedKmh = speedKmh;
+      ctx.hour = autoTimeCycle ? cycleHour : null; // giờ trong game cho màn hình giữa
       features.update(frameDt);
       const tDraw0 = performance.now();
       gpu.beginFrame();
-      if (!player.active && !cinemaMode) {
+      {
         const t = gpu.begin('gương');
-        mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
+        // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính; ngoài khoang lái thì gương tắt (kính tối)
+        mirrors.update(camera, !player.active && !cinemaMode && camMode === 'Cockpit');
         gpu.end(t);
       }
       // Phản chiếu gương mặt phẳng trên đường ướt Trần Phú (chỉ chạy khi đường ướt & đồ hoạ >= Vừa!)

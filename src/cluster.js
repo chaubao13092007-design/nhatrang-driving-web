@@ -261,6 +261,7 @@ export class DashCluster {
     this._needle = { rpm: 0, kmh: 0 };
     this._vel = { rpm: 0, kmh: 0 };
     this._key = '';
+    this._absHold = 0; // giữ đèn ABS thêm chút để mắt kịp thấy
 
     this.face = makeCanvas();
     drawFace(this.face.getContext('2d'), false);
@@ -391,8 +392,12 @@ export class DashCluster {
       lamps.push({ x: 594, y: 470, t: 'OIL', c: '#ff3b3b', s: 22 });
       lamps.push({ x: 512, y: 112, t: 'CHECK', c: '#ffb020', s: 22 });
     }
-    if (!car.abs) lamps.push({ x: 420, y: 112, t: 'ABS', c: '#ffb020', s: 22 });
-    if (!car.tcs) lamps.push({ x: 604, y: 112, t: 'TRC OFF', c: '#ffb020', s: 18 });
+    if (car.absActive) this._absHold = now + 600;
+    if (!car.abs || (now < this._absHold && blink)) lamps.push({ x: 420, y: 112, t: 'ABS', c: '#ffb020', s: 22 });
+    if (!car.tcs) {
+      lamps.push({ x: 604, y: 112, t: 'TRC OFF', c: '#ffb020', s: 18 });
+      lamps.push({ x: 512, y: 204, t: 'VSC OFF', c: '#ffb020', s: 18 });
+    }
     if ((car.tcsActive || car.vscActive) && blink) lamps.push({ x: 512, y: 112, t: '≋', c: '#ffb020', s: 26 });
     return lamps;
   }

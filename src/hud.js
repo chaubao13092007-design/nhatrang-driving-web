@@ -196,7 +196,7 @@ export class VehicleHUD {
     }
 
     // Compass & Region detection (world units = meters; -Z North, +X East, -X West, +Z South)
-    const deg = (((-yawRad * 180) / Math.PI) % 360 + 360) % 360;
+    const deg = (((yawRad * 180) / Math.PI) % 360 + 360) % 360;
     const dirs = ['BẮC', 'ĐÔNG BẮC', 'ĐÔNG', 'ĐÔNG NAM', 'NAM', 'TÂY NAM', 'TÂY', 'TÂY BẮC'];
     const dirName = dirs[Math.round(deg / 45) % 8];
     if (this.elCompass) this.elCompass.textContent = `${dirName} ${Math.round(deg)}°`;

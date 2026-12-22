@@ -109,7 +109,9 @@ export class GPSMinimap {
     this.hasRoute = !!(this._route && this._dest);
   }
 
-  update(pos, yawRad, speedKmh = 0, nowMs = performance.now()) {
+  // heading: hướng mũi xe, rad, thuận chiều kim đồng hồ từ hướng bắc
+  update(pos, heading, speedKmh = 0, nowMs = performance.now()) {
+    const yawRad = -heading; // góc xoay bản đồ để mũi xe luôn chỉ lên trên
     if (!this.ready || !this.ctx || !pos) return;
     if (nowMs - this._lastDraw < 33) return; // 30 Hz mượt & nhẹ CPU
     this._lastDraw = nowMs;

@@ -5,3 +5,6 @@ import './brake_glow.js';
 import './car_probe.js';
 import './speed_limit.js';
 import './wipers.js';
+import './infotainment.js';
+import './seat_mirror.js';
+import './cockpit_rig.js';

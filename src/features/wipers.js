@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { registerFeature } from '../core/features.js';
 import { ORDER } from '../core/post_chain.js';
+import { components, materialAt, removeTriangles } from '../core/mesh_parts.js';
 import { RainGlass, glassPoint, toGlass } from '../windshield.js';
 
 const MODES = [
@@ -21,22 +22,6 @@ const SPEC = [
 
 let glass = null, blades = [], mode = 0, phase = 0, angle01 = 0, wait = 0, hinted = false, swish = null, sky = new THREE.Color();
 
-// Các mảnh rời (nối nhau qua đỉnh trùng vị trí) của lưới, theo thứ tự tam giác
-function components(P, I) {
-  const id = new Map(), par = [], find = (a) => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; };
-  const node = new Int32Array(I.count);
-  for (let i = 0; i < I.count; i++) {
-    const k = I.getX(i), key = `${Math.round(P.getX(k) * 1e4)},${Math.round(P.getY(k) * 1e4)},${Math.round(P.getZ(k) * 1e4)}`;
-    let n = id.get(key);
-    if (n === undefined) { n = par.length; par.push(n); id.set(key, n); }
-    node[i] = n;
-  }
-  for (let i = 0; i < I.count; i += 3) { const a = find(node[i]); par[find(node[i + 1])] = a; par[find(node[i + 2])] = a; }
-  const out = new Map();
-  for (let i = 0; i < I.count; i += 3) { const r = find(node[i]); if (!out.has(r)) out.set(r, []); out.get(r).push(i); }
-  return [...out.values()];
-}
-
 function extractWipers(car) {
   const wrap = car.modelWrap;
   wrap.updateWorldMatrix(true, true);
@@ -44,8 +29,6 @@ function extractWipers(car) {
   wrap.traverse((o) => { if (o.name === 'Vios_Exterior_Trim') trim = o; });
   const g = trim.geometry, P = g.attributes.position, N = g.attributes.normal, UV = g.attributes.uv, I = g.index;
   const M = wrap.matrixWorld.clone().invert().multiply(trim.matrixWorld), NM = new THREE.Matrix3().getNormalMatrix(M), p = new THREE.Vector3(), q = new THREE.Vector3();
-  const groups = g.groups.length ? g.groups : [{ start: 0, count: I.count, materialIndex: 0 }];
-  const matAt = (t) => (Array.isArray(trim.material) ? trim.material[groups.find((q) => t >= q.start && t < q.start + q.count)?.materialIndex ?? 0] : trim.material);
   const parts = [];
   for (const tris of components(P, I)) {
     const lo = [9, 9, 9], hi = [-9, -9, -9];
@@ -95,22 +78,13 @@ function extractWipers(car) {
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const mesh = new THREE.Mesh(geo, matAt(list[0]));
+    const mesh = new THREE.Mesh(geo, materialAt(trim, list[0]));
     mesh.name = `CanGat_${spec.id}`; mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
     mesh.userData.noFarShadow = true;
     wrap.add(mesh);
     return { spec, loc, nor, mesh, a: rel(a), b: rel(b), ang: -1 };
   });
-  // bỏ các tam giác đó khỏi lưới thân xe, giữ nguyên nhóm vật liệu
-  const keep = [], ng = g.clone();
-  ng.clearGroups();
-  for (const gr of groups) {
-    const start = keep.length;
-    for (let t = gr.start; t < Math.min(gr.start + gr.count, I.count); t += 3) if (!taken.has(t)) keep.push(I.getX(t), I.getX(t + 1), I.getX(t + 2));
-    if (Array.isArray(trim.material)) ng.addGroup(start, keep.length - start, gr.materialIndex);
-  }
-  ng.setIndex(P.count > 65535 ? new THREE.Uint32BufferAttribute(keep, 1) : new THREE.Uint16BufferAttribute(keep, 1));
-  trim.geometry = ng;
+  removeTriangles(trim, taken);
   return out;
 }
 

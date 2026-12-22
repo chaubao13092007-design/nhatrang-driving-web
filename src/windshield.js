@@ -253,12 +253,12 @@ export class RainGlass {
   }
 }
 
-// Vẽ thẳng lên ảnh đang có (needsSwap = false): chép ảnh ra một bản riêng để khúc xạ, rồi vẽ kính đè lên. Không dùng cặp
-// ảnh đổi vai của composer, vì ảnh kia đang giữ độ sâu cảnh mà shader này phải đọc.
+// Composer có hai ảnh đổi vai, mỗi ảnh kèm độ sâu riêng; không được đọc độ sâu của chính ảnh đang vẽ. Nên:
+//  - ảnh đang có KHÔNG giữ độ sâu cảnh → chép ra bản riêng rồi vẽ kính đè ngay lên nó (không đổi vai);
+//  - ngược lại → chép sang ảnh kia, vẽ ở đó rồi đổi vai.
 class WetGlassPass extends Pass {
   constructor(owner) {
     super();
-    this.needsSwap = false;
     this.o = owner;
     this.tmp = null;
     this.copy = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false,
@@ -266,10 +266,13 @@ class WetGlassPass extends Pass {
   }
   render(renderer, writeBuffer, readBuffer) {
     const o = this.o, cam = o.postfx.camera, j = o.postfx.taa.jitterUv, w = readBuffer.width, h = readBuffer.height;
-    this.tmp ||= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
-    if (this.tmp.width !== w || this.tmp.height !== h) this.tmp.setSize(w, h);
+    this.needsSwap = readBuffer.depthTexture === o.postfx.taa.sceneDepth;
+    if (!this.needsSwap) {
+      this.tmp ||= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
+      if (this.tmp.width !== w || this.tmp.height !== h) this.tmp.setSize(w, h);
+    }
     this.copy.material.uniforms.t.value = readBuffer.texture;
-    renderer.setRenderTarget(this.tmp);
+    renderer.setRenderTarget(this.needsSwap ? writeBuffer : this.tmp);
     this.copy.render(renderer);
     // camera không lệch TAA, nếu không giọt nước sẽ run
     o.cam.projectionMatrix.copy(cam.projectionMatrix);
@@ -277,12 +280,11 @@ class WetGlassPass extends Pass {
     o.cam.projectionMatrixInverse.copy(o.cam.projectionMatrix).invert();
     o.cam.matrixWorld.copy(cam.matrixWorld); o.cam.matrixWorldInverse.copy(cam.matrixWorldInverse);
     o.mesh.matrixWorld.copy(o.wrap.matrixWorld);
-    o.uniforms.tScene.value = this.tmp.texture;
+    o.uniforms.tScene.value = (this.needsSwap ? readBuffer : this.tmp).texture;
     o.uniforms.tDepth.value = o.postfx.taa.sceneDepth;
-    if (readBuffer.depthTexture === o.postfx.taa.sceneDepth) return; // không được vừa đọc vừa gắn làm đích
     const ac = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.setRenderTarget(readBuffer);
+    renderer.setRenderTarget(this.needsSwap ? writeBuffer : readBuffer);
     renderer.render(o.scene, o.cam);
     renderer.autoClear = ac;
   }
