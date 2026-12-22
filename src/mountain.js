@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { SHOULDER, DITCH, vnoise } from './mountain_field.js';
 import { terrainMaterial, roadMaterial, sideMaterial, ridgeMaterial, rockMaterial } from './mountain_materials.js';
+import { addHeadlightRetro } from './city_nt.js';
 
 const N = 48, N1 = N + 1, ROOT = N * 32;         // ô lớn nhất 32 m
 const SPLIT = 0.88;                              // chia nhỏ khi gần hơn SPLIT × cạnh tấm
@@ -146,6 +147,7 @@ export class Mountain {
     this.roadMat = roadMaterial(asphaltMat, this.uniforms); this.sideMat = sideMaterial(this.uniforms);
     const steel = new THREE.MeshStandardMaterial({ color: 0xaab1b8, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide }); steel.name = 'Ho_lan';
     const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }); paint.name = 'Coc_tieu';
+    for (const m of [steel, paint]) { m.onBeforeCompile = (sh) => addHeadlightRetro(sh, 'vec3(0.05)'); m.customProgramCacheKey = () => 'mtRetro1'; }
     this.pieces = [];
     // hộ lan ở phía vực khi chênh > 3,2 m; bỏ khúc ngắn hơn 24 m
     const rail = [new Uint8Array(S.n), new Uint8Array(S.n)];

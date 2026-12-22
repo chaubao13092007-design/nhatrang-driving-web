@@ -61,10 +61,10 @@ registerFeature({
       const S = M.f.S, q = M.f.near(p.x - M.off.x, p.z - M.off.z);
       const end = q.d < 12 && !ctx.paused ? (q.s > S.len - 28 ? 1 : q.s < 26 ? -1 : 0) : 0;
       if (!end) armed = true;
-      else if (armed && ctx.car.speedMS > 1) { armed = false; ctx.teleportTo(end > 0 ? { x: -742 + OFS.x, y: 45.7, z: -159 + OFS.z, yaw: 75, label: 'Hết đèo Khánh Lê — vào TP. Đà Lạt' } : ctx.teleports.haquang2); }
+      else if (armed && ctx.car.speedMS > 1) { armed = false; ctx.teleportTo(end > 0 ? { x: -803 + OFS.x, y: 46.7, z: -170 + OFS.z, yaw: 90, label: 'Hết đèo Khánh Lê — vào TP. Đà Lạt' } : ctx.teleports.haquang2); }
     } else if (p.x < ctx.cityWestLimit) {
       // từ Đà Lạt đi ra phía đông, hoặc từ QL.1A rẽ lên đèo
-      const x = p.x - OFS.x, z = p.z - OFS.z, east = Math.hypot(x + 672, z + 120) < 16;
+      const x = p.x - OFS.x, z = p.z - OFS.z, east = Math.hypot(x + 772, z + 168) < 13;
       if (!east) armed = true; else if (armed && ctx.car.speedMS > 1) { armed = false; ctx.teleportTo(ctx.teleports.passTop); }
     } else armed = false;
   },

@@ -1009,6 +1009,10 @@ export class OpenWorldMap {
     if (this.sky) this.sky.position.y = skyY;
     if (this.skyLayers) for (const o of [this.skyLayers.clouds, this.skyLayers.stars, this.skyLayers.nightDome]) if (o) o.position.y = skyY;
     if (this._osmAttrib === undefined) this._osmAttrib = typeof document !== 'undefined' ? document.getElementById('osm-attrib') : null;
-    if (this._osmAttrib) this._osmAttrib.style.display = inNhaTrang ? '' : 'none';
+    if (this._osmAttrib && this._attribAt !== (inMountain ? 2 : +inNhaTrang)) {
+      this._attribAt = inMountain ? 2 : +inNhaTrang; this._attribHtml ??= this._osmAttrib.innerHTML;
+      this._osmAttrib.style.display = inNhaTrang || inMountain ? '' : 'none';
+      if (inMountain) this._osmAttrib.textContent = 'Địa hình: Copernicus DEM © DLR/Airbus, EU, ESA'; else this._osmAttrib.innerHTML = this._attribHtml;
+    }
   }
 }

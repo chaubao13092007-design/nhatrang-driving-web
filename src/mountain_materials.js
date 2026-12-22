@@ -1,6 +1,7 @@
 // Vật liệu khu đèo: đất rừng 5 lớp (mảng ảnh), mặt đường đèo, lề + rãnh, núi xa.
 import * as THREE from 'three';
 import { SHOULDER } from './mountain_field.js';
+import { addHeadlightRetro } from './city_nt.js';
 
 const SHOULDER_STR = SHOULDER.toFixed(2);
 
@@ -84,8 +85,9 @@ export function terrainMaterial(U) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = _rough;')
       .replace('#include <normal_fragment_maps>', BUMP_W)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= _ao; reflectedLight.indirectSpecular *= _ao * (0.35 + 0.65 * step(0.2, 1.0 - _rough));');
+    addHeadlightRetro(sh, 'vec3(0.016 + 0.10 * diffuseColor.rgb)'); // đèn pha rọi: mặt nhám hắt ngược về phía người lái
   };
-  m.customProgramCacheKey = () => 'mtDat1';
+  m.customProgramCacheKey = () => 'mtDat2';
   return m;
 }
 
@@ -107,8 +109,9 @@ export function rockMaterial(U) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.07, 0.022), smoothstep(0.45, 0.9, vMN.y) * smoothstep(0.3, 0.7, vMR + mtN(_u * 3.0) * 0.5 - 0.2) * 0.75);
         float wet = smoothstep(0.35, 0.95, uWet); diffuseColor.rgb *= mix(1.0, 0.58, wet); _rr *= mix(1.0, 0.55, wet);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = _rr;');
+    addHeadlightRetro(sh, 'vec3(0.016 + 0.08 * diffuseColor.rgb)'); // đèn pha rọi: mặt nhám hắt ngược về phía người lái
   };
-  m.customProgramCacheKey = () => 'mtDa1';
+  m.customProgramCacheKey = () => 'mtDa2';
   return m;
 }
 
@@ -181,8 +184,9 @@ export function roadMaterial(base, U) {
           vec2 _t = (texture2D(normalMap, vNormalMapUv).xy * 2.0 - 1.0) * normalScale * (1.0 - _lit) * (1.0 - _pud) * (1.0 - 0.6 * _lineA); _dn += vec3(_t.x, 0.0, -_t.y) * smoothstep(90.0, 15.0, distance(vMP.xz + uOff, cameraPosition.xz)) * 0.6;
         #endif
         ${BUMP_W} }`);
+    addHeadlightRetro(sh, 'vec3(mix(0.020, 0.130, _lineA) * (1.0 - 0.85 * _pud))'); // đèn pha rọi: mặt nhám hắt ngược về phía người lái
   };
-  m.customProgramCacheKey = () => 'mtDuong1';
+  m.customProgramCacheKey = () => 'mtDuong2';
   return m;
 }
 
@@ -208,8 +212,9 @@ export function sideMaterial(U) {
         }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = _rr;')
       .replace('#include <normal_fragment_maps>', `{ vec3 _wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz); ${BUMP_W} }`);
+    addHeadlightRetro(sh, 'vec3(0.016 + 0.08 * diffuseColor.rgb)'); // đèn pha rọi: mặt nhám hắt ngược về phía người lái
   };
-  m.customProgramCacheKey = () => 'mtLe1';
+  m.customProgramCacheKey = () => 'mtLe2';
   return m;
 }
 
