@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stepBrakeHeat, brakeFade } from './surface_physics.js';
 
 // Toyota Vios 1.5E MT (2NR-FE 1.5L + 5-speed manual, FWD).
 // [SỬA 2026-12-17] Thông số chỉnh lại cho giống xe thật: trọng tâm thấp và lệch trước 61/39,
@@ -1474,6 +1475,7 @@ export class ViosVehicle {
       ray: new this.RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }),
     });
     _sc.ray.dir.x = down.x; _sc.ray.dir.y = down.y; _sc.ray.dir.z = down.z;
+    const road = this.road || null; // [3-A] RoadSurface hoặc null (đường phẳng lý tưởng)
     for (const w of this.wheels) {
       w.steer = w.front ? ackermann(this.rackAngle, w.isLeft, C.wheelbase, C.trackFront) : 0;
       const worldMount = _sc.wm.copy(w.mount).applyQuaternion(q).add(pos);
@@ -1485,7 +1487,8 @@ export class ViosVehicle {
         const org = _sc.org.copy(worldMount).addScaledVector(forward, x);
         _sc.ray.origin.x = org.x; _sc.ray.origin.y = org.y; _sc.ray.origin.z = org.z;
         const hit = this.world.castRayAndGetNormal(_sc.ray, maxRay + 0.1, true, undefined, undefined, this.chassisCollider, this.body);
-        const gx = hit ? w.rest + Rw0 - hit.timeOfImpact : -0.5; // mặt đường cao bao nhiêu so với lúc bánh vừa chạm
+        const bump = hit && road ? road.height(org.x + down.x * hit.timeOfImpact, org.z + down.z * hit.timeOfImpact, org.y + down.y * hit.timeOfImpact) : 0; // mấp mô nhỏ, xem surface_physics.js
+        const gx = hit ? w.rest + Rw0 - hit.timeOfImpact + bump : -0.5; // mặt đường cao bao nhiêu so với lúc bánh vừa chạm
         const wx = Math.pow(Math.cos((Math.PI * 0.5 * x) / C.tyreEnvelopeLen), 2);
         gSum += wx * gx; wSum += wx;
         const c = gx - (Rw0 - Math.sqrt(Rw0 * Rw0 - x * x)); // độ nén nếu bánh cứng chạm điểm này
@@ -1604,6 +1607,7 @@ export class ViosVehicle {
       // [SỬA] bám theo tải giống Roblox: (tải / tải tĩnh)^-0,11, nhân thêm mất bám do camber
       const loadRatio = clamp(w.fz / Math.max(w.staticLoad, 500), 0.25, 3.0);
       w.mu = C.grip * (this.surfaceGripMult || 1.0) * (w.front ? C.gripFront : C.gripRear) * Math.pow(loadRatio, -C.loadSensitivity) * w.camberGrip;
+      if (road) { road.wheel(w, w.hitPoint.x, w.hitPoint.z, w.hitPoint.y, Math.abs(w.vx)); w.mu *= w.waterGrip; } // vũng nước dưới riêng bánh này
       w.vRef = Math.max(Math.abs(w.vx), C.lowSpeedRef);
       // [MỚI] góc trượt đỉnh lớn dần theo tải (CorneringLoadExp của Roblox)
       w.ap = Math.tan(THREE.MathUtils.degToRad(w.front ? C.peakSlipAngleDegFront : C.peakSlipAngleDegRear))
@@ -1744,7 +1748,8 @@ export class ViosVehicle {
       const w = this.wheels[i];
       const ch = this.absCh[i < 2 ? i : 2];
       w.absP = pm > 0.02 ? ch.p / pm : 1; // phần áp ABS cho qua (1 = không can thiệp)
-      let brakeF = ch.p * C.brakeForce * (w.front ? C.brakeBias : 1 - C.brakeBias) * 0.5;
+      stepBrakeHeat(w, dt, Math.abs(this.speedMS || 0));
+      let brakeF = ch.p * C.brakeForce * (w.front ? C.brakeBias : 1 - C.brakeBias) * 0.5 * brakeFade(w.discT);
       // [MỚI] EBD: bánh sau càng nhẹ tải (phanh chúi đầu, bánh trong khi cua) càng bớt phanh - như Roblox
       if (C.ebd && !w.front && brakeF > 0) brakeF *= clamp((w.grounded ? w.fz : w.staticLoad) / w.staticLoad, 0.25, 1);
       if (this.hacHoldF > 0) brakeF = Math.max(brakeF, this.hacHoldF); // [MỚI vòng kiểm tra 2] HAC giữ xe
@@ -1963,7 +1968,8 @@ export class ViosVehicle {
       // [SỬA] cản lăn tăng theo tốc độ: Crr·(1 + 0,45·(v / 100 km/h)²) như Roblox
       const vk = (Math.abs(w.vx) * 3.6) / 100;
       // ma sát lăn kiểu Coulomb, không vượt quá mức đủ dừng bánh trong 1 bước (như Roblox) -> xe số N trên đường bằng dừng hẳn
-      const fRoll = -Math.sign(w.vx) * Math.min(C.rollingResistance * (this.surfaceRollMult || 1.0) * (1 + C.rollingResistanceSpeed * vk * vk) * w.fz, (Math.abs(w.vx) * C.mass * 0.25) / dt);
+      const drag = road ? w.waterDrag : 0; // nước cản riêng từng bánh -> xe bị kéo về phía vũng
+      const fRoll = -Math.sign(w.vx) * Math.min(C.rollingResistance * (this.surfaceRollMult || 1.0) * (1 + C.rollingResistanceSpeed * vk * vk) * w.fz + drag, (Math.abs(w.vx) * C.mass * 0.25) / dt);
       // [MỚI] lực ngang không vượt quá mức đủ dừng trượt ngang trong 1 bước (chống rung khi gần đứng yên) - như Roblox
       const stopY = (Math.abs(w.vy) * C.mass * 0.25) / dt;
       const fyUse = clamp(f.fy, -stopY, stopY);
@@ -1976,6 +1982,7 @@ export class ViosVehicle {
         const mzT = fyUse * this.frontTrail(f.s);
         const mzJ = -w.fz * C.kingpinJackLever * Math.sin(w.steer || 0) * roll;
         mzSum += mzT + mzJ;
+        if (road && w.waterDrag > 0) mzSum += (w.isLeft ? 1 : -1) * w.waterDrag * Math.sign(w.vx) * 0.045; // cản nước × bán kính lệch trụ lái: giật vô lăng về phía vũng
         // đỉnh SAT tham chiếu của bánh này (cùng tải, cùng độ bám) để biết SAT đã tụt bao nhiêu; bánh chưa qua đỉnh thì tính
         // chính nó là đỉnh (không tụt)
         mzPkSum += f.s > this.satPeakSlip() ? Math.max(w.mu * w.fz * this._satPeakShape, Math.abs(mzT)) : Math.abs(mzT);

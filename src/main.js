@@ -704,7 +704,7 @@ async function boot() {
     // Các tính năng cắm thêm (src/features/) dùng chung hộp đồ nghề này
     const ctx = {
       THREE, RAPIER, world, scene, camera, renderer, postfx, map, car, player, mirrors, dash, audio, hud, weather, vfx,
-      minimap, missions, gfx, head, keymap, gamepad, spec: VIOS_SPEC, teleportTo, teleports: TELEPORTS,
+      minimap, missions, gfx, head, keymap, gamepad, spec: VIOS_SPEC, cityWestLimit: NT_WEST_LIMIT, teleportTo, teleports: TELEPORTS,
       camMode, paused: false, frame: 0, time: 0, speedKmh: 0, surface: 'asphalt', input: {},
     };
     features = new FeatureHost(ctx);

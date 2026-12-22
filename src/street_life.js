@@ -1304,6 +1304,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
       bayBoats: boatCount,
       medianGrass: grassPts.length,
       stormDrains: drainPts.length,
+      drainPoints: drainPts, // vị trí nắp cống, cho vật lý mặt đường
     },
     setNight(isNight) {
       nightLampHeadMat.emissiveIntensity = isNight ? 2.4 : 0;
