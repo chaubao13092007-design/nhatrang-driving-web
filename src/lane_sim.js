@@ -5,7 +5,8 @@ import { signalState } from './core/signals.js';
 //  - Dọc đường: mô hình người lái IDM (giữ khoảng cách theo tốc độ, phanh êm).
 //  - Ngang đường: ô tô giữ làn, chọn làn theo hướng sắp rẽ; xe máy chạy sát lề phải, luồn khe khi kẹt, dồn lên đầu lúc đèn đỏ.
 //  - Ngã tư: muốn vào phải được "cho phép": đèn xanh, có chỗ trống phía bên kia, không cắt mặt xe đang ở trong hoặc xe ưu tiên
-//    sắp tới. Đường nhỏ nhường đường lớn.
+//    sắp tới. Đường nhỏ nhường đường lớn. Trong nút, mỗi xe có một "vệt" thân xe; ai vào sau dừng trước vệt cắt ngang của
+//    xe vào trước, cùng chiều thì bám đuôi (xem _zone).
 //  - Chỉ có xe trong ~320 m quanh người chơi; ra xa thì thu lại, sinh xe mới ở rìa.
 // Toạ độ ngang `lat`: mét, dương về bên PHẢI chiều đi, tính từ tim đoạn đường.
 
@@ -18,7 +19,7 @@ export const KINDS = {
   bus: { len: 11.6, wid: 2.5, wb: 6.0, a: 0.95, b: 2.0, T: 1.5, s0: 2.5, vf: [0.6, 0.76] },
   scooter: { len: 1.92, wid: 0.78, wb: 1.28, a: 2.4, b: 3.2, T: 0.7, s0: 0.7, vf: [0.6, 0.92] },
 };
-const G = 9.81, LANE = 3.1;
+const G = 9.81, LANE = 3.1, DS = 0.7, RES = 3; // DS: bước lấy mẫu vệt xe trong nút
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 // Hai khung xe chữ nhật có chồng nhau không, nới thêm m mét (m âm: chỉ tính khi lún sâu). p = xe người chơi { x, z, yaw, hl, hw }
@@ -31,7 +32,7 @@ export function boxHit(p, x, z, yaw, hl, hw, m) {
 export class LaneSim {
   constructor(data, seed = 1) {
     this._r = seed >>> 0;
-    this.nodes = data.nodes.map(([x, z, sig, r, off], id) => ({ id, x, z, sig, r, off, ins: 0, inside: [] }));
+    this.nodes = data.nodes.map(([x, z, sig, r, off], id) => ({ id, x, z, sig, r, off, ins: 0, inside: [], zone: [], by: [] }));
     this.edges = [];
     data.segs.forEach(([a, b, ow, hw, spd, rk, moto, ta, tb, flat]) => {
       const n = flat.length / 3, X = new Float64Array(n), Z = new Float64Array(n), Yy = new Float64Array(n), D = new Float64Array(n);
@@ -57,6 +58,9 @@ export class LaneSim {
     // chỗ đường chỉ đổi bề rộng / số làn: chừa ~18 m để xe chuyển làn từ từ
     for (const e of this.edges) if (e) { if (this.nodes[e.to].plain) e.t1 = Math.min(e.t1, e.L - Math.min(9, e.L * 0.3)); if (this.nodes[e.from].plain) e.t0 = Math.max(e.t0, Math.min(9, e.L * 0.3)); }
 
+    // nút sát nhau (đoạn nối ngắn hơn thân xe): xe còn phải tránh THÂN xe đang ở nút bên cạnh
+    for (const e of this.edges) if (e && e.t1 - e.t0 < 12) { const a = this.nodes[e.from], b = this.nodes[e.to]; if (!a.by.includes(b)) a.by.push(b); if (!b.by.includes(a)) b.by.push(a); }
+
     for (const [node, i, di, j, dj] of data.turns) {
       const a = this.edges[i * 2 + (di > 0 ? 0 : 1)], b = this.edges[j * 2 + (dj > 0 ? 0 : 1)];
       if (!a || !b) continue;
@@ -72,6 +76,7 @@ export class LaneSim {
       for (let s = 0; s <= e.L; s += 30) { this._pt(e, Math.min(s, e.L)); const k = this._cell(this.px, this.pz, 80); if (!seen.has(k)) { seen.add(k); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(e); } }
     }
     this.cars = [];
+    this.zones = new Set(); this.seq = 0;
     this.want = { sedan: 0, hatch: 0, suv: 0, van: 0, truck: 0, bus: 0, scooter: 0 };
     this.time = 0;
     this.hash = new Map();
@@ -193,7 +198,7 @@ export class LaneSim {
   // tạo một xe đặt tại s trên đoạn e (chưa đưa vào danh sách)
   _car(k, e, s) {
     const K = KINDS[k];
-    const v = { id: ++this.uid, k, K, e, s, turning: false, r1: this.rand(), r2: this.rand(), v: 0, a: 0, lane: undefined, latT: undefined, lat: 0, yaw: 0, steer: 0, roll: 0, spin: 0, stop: 0, wait: 0, horn: 0, brake: 0, blink: 0, x: 0, y: 0, z: 0, hx: 0, hz: 1, pitch: 0, adm: false, admT: 0, pick: this.rand() };
+    const v = { id: ++this.uid, k, K, e, s, turning: false, r1: this.rand(), r2: this.rand(), v: 0, a: 0, lane: undefined, latT: undefined, lat: 0, yaw: 0, steer: 0, roll: 0, spin: 0, stop: 0, wait: 0, horn: 0, brake: 0, blink: 0, x: 0, y: 0, z: 0, hx: 0, hz: 1, pitch: 0, adm: false, pick: this.rand(), rec: null, pre: null, zw: null, lo: null, lim: 1e3, hold: 0 };
     v.vf = K.vf[0] + (K.vf[1] - K.vf[0]) * v.r2;
     v.lane = Math.floor(this.rand() * e.nl);
     this._pickOut(v);
@@ -245,37 +250,19 @@ export class LaneSim {
         const rem = v.e.t1 - v.s;
         for (const o of v.out.to.list) { const gap = rem + (v.curve ? v.curve.L : 8) + o.s - v.out.to.t0 - half - o.K.len / 2; if (gap < look && Math.abs(o.lat - (v.lat2 ?? 0)) < (K.wid + o.K.wid) / 2 + mar) take(gap, o.v, o); }
         const nd = this.nodes[v.e.to];
-        if (v.curve) { // hai làn nhập một: đan xen, ai tới trước đi trước
-          const me = rem + v.curve.L;
-          const zip = (o, ro) => { if (Math.abs(o.lat2 - v.lat2) < (K.wid + o.K.wid) / 2 + mar && (ro < me || (ro === me && o.id < v.id))) { const gap = me - ro - half - o.K.len / 2; if (gap < look) take(Math.max(0.3, gap), o.v, o); } };
-          for (const o of nd.inside) if (o !== v && o.turning && o.out.to === v.out.to) zip(o, o.curve.L - o.s);
-          for (const o of v.e.list) if (o !== v && o.curve && o.out === v.out && o.s > v.s) zip(o, v.e.t1 - o.s + o.curve.L);
-        }
         for (const o of nd.inside) if (o !== v && o.turning && o.prevE === v.e && (o.out === v.out || o.s < K.len + 3)) { const gap = rem + o.s - half - o.K.len / 2; if (gap > -half && Math.abs(o.prevLat - lat) < (K.wid + o.K.wid) / 2 + mar) take(Math.max(0.05, gap), o.v, o); }
       }
     } else {
       const rem = v.curve.L - v.s;
       for (const o of v.out.to.list) { const gap = rem + o.s - v.out.to.t0 - half - o.K.len / 2; if (gap > -half && gap < look && Math.abs(o.lat - v.lat2) < (K.wid + o.K.wid) / 2 + mar) take(Math.max(0.05, gap), o.v, o); }
-      for (const o of this.nodes[v.prevE.to].inside) {
-        if (o === v || !o.turning) continue;
-        if (o.out.to === v.out.to && Math.abs(o.lat2 - v.lat2) < (K.wid + o.K.wid) / 2 + mar) {
-          const ro = o.curve.L - o.s;
-          if (ro < rem || (ro === rem && o.id < v.id)) { take(Math.max(0.05, rem - ro - half - o.K.len / 2), o.v, o); }
-        } else if (o.prevE === v.prevE ? o.s > v.s || (o.s === v.s && o.id < v.id) : o.admT < v.admT || o.v < 0.3) this._sweep(v, o, Math.min(look, 14), take);
-      }
+      const n = v.out.to, run = n.t1 - n.t0; // đoạn ra ngắn: xe trước đã rời đoạn đó sang nút kế, đuôi còn trên đoạn
+      if (run < 30) for (const o of this.nodes[n.to].inside) if (o.turning && o.prevE === n && o.s < o.K.len / 2 + 1) { const gap = rem + run + o.s - half - o.K.len / 2; if (gap > -half && gap < look && Math.abs(o.prevLat - v.lat2) < (K.wid + o.K.wid) / 2 + mar) take(Math.max(0.05, gap), o.v, o); }
     }
     // người chơi, người đi bộ: dò theo đúng đường sẽ đi
     const p = this.player;
     if (p && Math.abs(p.x - v.x) < look + 6 && Math.abs(p.z - v.z) < look + 6) this._sweepBox(v, p, look, take);
     for (const o of this.obstacles) if (Math.abs(o.x - v.x) < look && Math.abs(o.z - v.z) < look) this._sweepDot(v, o, Math.min(look, 28), take);
     return g;
-  }
-  _sweep(v, o, look, take) {
-    const w = (v.K.wid + o.K.wid) / 2 + 0.25, half = v.K.len / 2, q = this._q || (this._q = {}), ol = Math.max(0, o.K.len / 2 - o.K.wid / 2);
-    for (let d = half; d < half + look; d += 1.2) {
-      this.ahead(v, d, q);
-      for (let k = -1; k <= 1; k++) { const x = o.x + o.hx * ol * k - q.x, z = o.z + o.hz * ol * k - q.z; if (x * x + z * z < w * w) { take(Math.max(0.05, d - half - 0.6), Math.max(0, (o.hx * q.hx + o.hz * q.hz) * o.v), o); return; } }
-    }
   }
   _sweepBox(v, p, look, take) {
     const half = v.K.len / 2, q = this._q || (this._q = {}), c = Math.cos(p.yaw), s = Math.sin(p.yaw), m = v.K.wid / 2 + 0.3;
@@ -291,6 +278,99 @@ export class LaneSim {
       this.ahead(v, d, q);
       const t = Math.min(1.6, (d - half) / Math.max(2, v.v));
       for (const tt of [0, t]) { const x = o.x + (o.vx || 0) * tt - q.x, z = o.z + (o.vz || 0) * tt - q.z; if (x * x + z * z < w * w) { take(Math.max(0.05, d - half - 1.0), 0, o); return; } }
+    }
+  }
+
+  // ---------------------------------------------------------------- vùng nút: giữ khoảng cách thật khi quỹ đạo cắt / nhập nhau
+  // Xe được cho phép vào nút có một "vệt" cố định (tư thế thân xe lấy mẫu dọc đường đi, giống hệt _move). Ai vào sau phải dừng
+  // trước phần còn lại của vệt xe vào trước (quỹ đạo cắt), hoặc bám đuôi (cùng chiều). Thứ tự vào là thứ tự ưu tiên nên không
+  // khoá vòng. Bảng chạm của mỗi cặp chỉ tính một lần.
+  _u(r) { // quãng đường đã đi theo vệt: âm = chưa tới vạch; null = xe đã rời nút
+    const v = r.v;
+    if (v.dead) return null;
+    if (v.curve === r.curve) return v.turning ? v.s : v.s - r.e.t1;
+    if (v.prevC === r.curve && !v.turning && v.e === r.to) { const u = r.curve.L + v.s - r.to.t0; return u < r.end ? u : null; }
+    return null;
+  }
+  _rec(v, stopOnly) {
+    const K = v.K, L = v.curve.L, r = { v, e: v.e, curve: v.curve, to: v.out.to, lat: v.curveLat, lat2: v.lat2, seq: Infinity, u: v.s - v.e.t1, u0: v.s - v.e.t1, end: L + K.len / 2 + 2, tab: new Map(), stopOnly };
+    const last = stopOnly ? -K.len / 2 : r.end + 2, n = Math.max(2, Math.ceil((last - r.u0) / DS) + 1), h = K.wb / 2, f = {}, b = {};
+    const pt = (u, o) => (u < 0 ? this.at(r.e, r.e.t1 + u, r.lat, o) : u <= L ? this._onCurve(r.curve, u, o) : this.at(r.to, r.to.t0 + u - L, r.lat2, o));
+    r.n = n; r.p = new Float64Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const u = r.u0 + i * DS; pt(u + h, f); pt(u - h, b);
+      const dx = f.x - b.x, dz = f.z - b.z, l = Math.hypot(dx, dz) || 1;
+      r.p[i * 4] = (f.x + b.x) / 2; r.p[i * 4 + 1] = (f.z + b.z) / 2; r.p[i * 4 + 2] = dx / l; r.p[i * 4 + 3] = dz / l;
+    }
+    return r;
+  }
+  _table(a, b) { // với mỗi mẫu i của a: khoảng mẫu j của b mà hai thân xe chạm nhau, tách loại cắt ngang / cùng chiều
+    const A = a.v.K, B = b.v.K, bikes = A.wid < 1 && B.wid < 1, m = bikes ? 0.07 : 0.14;
+    const al = A.len / 2 + 0.15, aw = A.wid / 2 + m, bl = B.len / 2 + 0.15, bw = B.wid / 2 + m, far = (Math.hypot(al, aw) + Math.hypot(bl, bw)) ** 2;
+    const t = new Int16Array(a.n * 4).fill(-1), P = a.p, Q = b.p;
+    let any = false;
+    for (let i = 0; i < a.n; i++) {
+      const x = P[i * 4], z = P[i * 4 + 1], s = P[i * 4 + 2], c = P[i * 4 + 3];
+      for (let j = 0; j < b.n; j++) {
+        const dx = Q[j * 4] - x, dz = Q[j * 4 + 1] - z;
+        if (dx * dx + dz * dz > far) continue;
+        const u = Q[j * 4 + 2], w = Q[j * 4 + 3], dot = s * u + c * w, C = Math.abs(dot), S = Math.abs(s * w - c * u);
+        if (Math.abs(dx * s + dz * c) > al + bl * C + bw * S || Math.abs(dx * c - dz * s) > aw + bl * S + bw * C
+          || Math.abs(dx * u + dz * w) > bl + al * C + aw * S || Math.abs(dx * w - dz * u) > bw + al * S + aw * C) continue;
+        const k = i * 4 + (dot < 0.75 ? 0 : 2);
+        if (t[k] < 0) t[k] = j;
+        t[k + 1] = j; any = true;
+      }
+    }
+    return any ? t : null;
+  }
+  // khoảng cách tới chỗ phải dừng vì các vệt khác trong nút; this.zlv, this.zo = tốc độ và xe gây ra
+  _zone(v, r, look) {
+    const nd = this.nodes[r.e.to], iv = Math.max(0, Math.round((r.u - r.u0) / DS)), end = Math.min(r.n, iv + Math.ceil(look / DS) + 1);
+    let best = end;
+    this.zo = null; this.zlv = 0;
+    for (let n = -1; n < nd.by.length; n++) for (const o of n < 0 ? nd.zone : nd.by[n].zone) {
+      if (o.v === v || (n >= 0 && true)) continue;
+      let t = r.tab.get(o);
+      if (t === undefined) r.tab.set(o, (t = this._table(r, o)));
+      if (!t) continue;
+      const first = n < 0 && o.seq < r.seq, jo = Math.max(0, Math.round((o.u - o.u0) / DS));
+      const waits = o.v.zw === v || o.v.lo === v; // nó đang đợi mình: mình chỉ tránh chỗ nó đang đứng
+      if (waits) { // đợi lẫn nhau: xe đứng sau (hoặc ngang hàng mà được ưu tiên) không phải chờ, xe trước đi
+        const ov = (o.v.x - v.x) * v.hx + (o.v.z - v.z) * v.hz, vo = (v.x - o.v.x) * o.v.hx + (v.z - o.v.z) * o.v.hz;
+        if (ov < 0.6 && (vo > ov || !first)) continue;
+      }
+      const jf = first && !waits ? jo + Math.ceil((RES + o.v.v * 1.1) / DS) : jo; // nhường trước cả đoạn nó sắp tới
+      for (let i = iv + (waits || !first ? 1 : 0); i < best; i++) {
+        const k = i * 4;
+        const cross = t[k] >= 0 && (first && !waits ? t[k + 1] >= jo : t[k] <= jo && t[k + 1] >= jo);
+        const follow = t[k + 2] >= 0 && t[k + 2] <= jf && t[k + 3] >= jo;
+        if (!cross && !follow) continue;
+        best = i; this.zo = o.v; this.zlv = cross ? 0 : o.v.v * Math.max(0, r.p[k + 2] * o.v.hx + r.p[k + 3] * o.v.hz);
+        break;
+      }
+    }
+    return this.zo ? Math.max(0, (best - iv - 1) * DS) : 1e3;
+  }
+  _standing(v, r) { // có xe chưa vào nút đang đứng ngay trên vệt mình sắp đi (kể cả xe đứng chếch phía trước cùng nhánh)
+    const nd = this.nodes[v.e.to];
+    for (const o of this._near(nd.x, nd.z, nd.r + 16)) {
+      if (o === v || o.rec || (!o.turning && o.e === v.e ? o.s <= v.s : o.v > 1.5) || Math.abs(o.y - v.y) > 3) continue;
+      if (this._table(r, { v: o, n: 1, p: [o.x, o.z, o.hx, o.hz] })) return true;
+    }
+    return false;
+  }
+  _enterZone(v, r) {
+    const nd = this.nodes[v.e.to];
+    r.seq = ++this.seq;
+    nd.zone.push(r); v.rec = r; this.zones.add(nd.zone);
+  }
+  _tidyZones() {
+    for (const z of this.zones) {
+      let n = 0;
+      for (const r of z) { const u = this._u(r); if (u !== null) { r.u = u; z[n++] = r; } else r.tab.clear(); } // xoá bảng kẻo vệt cũ níu nhau mãi trong bộ nhớ
+      z.length = n;
+      if (!n) this.zones.delete(z);
     }
   }
 
@@ -359,6 +439,7 @@ export class LaneSim {
     this.events.length = 0;
     this.hash.clear();
     for (const v of this.cars) { const k = this._cell(v.x, v.z, 24); const l = this.hash.get(k); if (l) l.push(v); else this.hash.set(k, [v]); }
+    this._tidyZones();
     for (const v of this.cars) this._drive(v, dt);
     for (const v of this.cars) this._move(v, dt);
     if (this.tick % 64 === 0) this.stats.stuck = this.cars.filter((v) => v.stop > 60).length;
@@ -381,8 +462,10 @@ export class LaneSim {
       g = this._gap(v, v.latT, look); lv = this.lv; lo = this.lo;
       if (v.out) {
         if (!v.adm && dist < Math.max(6, v.v * v.v / (2 * K.b) + 7)) {
-          if (g + half > dist - 1 || g > dist) { // không còn ai chắn giữa mình và vạch
-            if (this._mayEnter(v, Math.max(0, dist))) { v.adm = true; v.admT = this.time + v.id * 1e-7; const nd = this.nodes[e.to]; nd.inside.push(v); v.node = nd; }
+          const behind = lo && lo.K && !lo.turning && lo.e === e && !lo.adm; // xe trước chưa được vào thì mình không được vào (kẻo khoá nhau)
+          if (!behind && (g + half > dist - 1 || g > dist)) { // không còn ai chắn giữa mình và vạch
+            const rec = this._mayEnter(v, Math.max(0, dist)) ? this._rec(v, false) : null;
+            if (rec && (v.wait > 12 || !this._standing(v, rec))) { v.adm = true; const nd = this.nodes[e.to]; nd.inside.push(v); v.node = nd; this._enterZone(v, rec); }
           }
         }
         if (!v.adm && dist < look && dist < g) { g = Math.max(0.05, dist); lv = 0; lo = 'stop'; }
@@ -390,13 +473,30 @@ export class LaneSim {
     } else {
       v0 = Math.min(v0 * 0.9, Math.sqrt((moto ? 2.8 : 2.1) * Math.max(3, v.curve.R)));
       g = this._gap(v, v.lat, Math.min(look, 30)); lv = this.lv; lo = this.lo;
-      if (v.stop > 6 && lo && lo.K && lo.turning && lo.prevE !== v.prevE) { v.ghost = 2.0; } // kẹt chéo nhau trong ngã tư: cho nhích qua
-      if (v.ghost > 0) { v.ghost -= dt; if (lo && lo.K) { g = Math.max(g, 6); lv = 2; } }
     }
+    // vệt trong nút
+    let r = v.rec, zg = 1e3;
+    if (r && (r.u = this._u(r)) === null) r = v.rec = null;
+    v.zw = null; v.lim = 1e3;
+    if (!r && !v.turning && v.out && v.curve && (this.nodes[e.to].zone.length || this.nodes[e.to].by.length) && e.t1 - v.s - half < 14) { // chưa được vào: đừng chờ lấn vào vệt người khác
+      r = v.pre;
+      if (!r || r.curve !== v.curve) r = v.pre = this._rec(v, true);
+      r.u = v.s - e.t1;
+    }
+    if (r) {
+      zg = this._zone(v, r, Math.min(look, 30));
+      if (this.zo) { v.zw = this.zo; v.lim = zg; if (zg + 0.4 < g) { g = zg + 0.4; lv = this.zlv; lo = 'zone'; } }
+    }
+    // kẹt vòng tròn (hiếm): xe đợi lâu nhất nhích qua
+    if (v.ghost > 0) { v.ghost -= dt; v.lim = 1e3; v.zw = null; if (lo === 'zone' || (lo && lo.K)) { g = Math.max(g, 6); lv = 2; } }
+    else if (v.stop > 10 && lo && lo.K && g < 0) v.ghost = 1.5; // đã lỡ sát sườn nhau: nhích ra
+    else if (v.hold > 6 && v.zw) { let o = v.zw; for (let i = 0; i < 8 && o && o !== v; i++) o = o.zw || o.lo; if (o === v || (v.hold > 30 && v.zw.hold > 15)) { v.ghost = 1.5; this.stats.ghost = (this.stats.ghost || 0) + 1; } }
+    v.lo = lo && lo.K ? lo : null;
+    v.hold = v.v > 1.5 ? 0 : v.zw || v.lo ? v.hold + dt : v.hold; // nhích từng chút vẫn tính là đang bị giữ
     // IDM
-    const s0 = lo === 'stop' ? 0.35 : K.s0, dv = v.v - lv, ss = s0 + Math.max(0, v.v * K.T + (v.v * dv) / (2 * Math.sqrt(K.a * K.b)));
+    const s0 = lo === 'stop' ? 0.35 : lo === 'zone' ? 0.4 : K.s0, dv = v.v - lv, ss = s0 + Math.max(0, v.v * K.T + (v.v * dv) / (2 * Math.sqrt(K.a * K.b)));
     let a = K.a * (1 - (v.v / Math.max(0.5, v0)) ** 4 - (ss / Math.max(0.12, g)) ** 2);
-    if (lo && lo.K === undefined && lo !== 'stop' && lo !== 'end' && g < 3) a = Math.min(a, -6 * (1 - g / 6)); // người, xe người chơi sát mũi: phanh gấp
+    if (lo && lo.K === undefined && typeof lo !== 'string' && g < 3) a = Math.min(a, -6 * (1 - g / 6)); // người, xe người chơi sát mũi: phanh gấp
     a = clamp(a, -7.5, K.a);
     if (g < s0 * 0.6 && v.v < 0.4) a = -4;
     v.a += (a - v.a) * Math.min(1, dt * (a < v.a ? 9 : 4));
@@ -445,6 +545,7 @@ export class LaneSim {
     const K = v.K, moto = v.k === 'scooter', s0 = v.s, lat0 = v.lat, turn0 = v.turning, x0 = v.x, z0 = v.z, yaw0 = v.yaw;
     v.v = Math.max(0, v.v + v.a * dt);
     if (v.creep > 0) { v.creep -= dt; v.v = Math.max(v.v, 0.7); }
+    if (v.v * dt > v.lim) v.v = v.lim / dt; // không bao giờ lấn vào vệt xe khác
     if (v.v < 0.05 && v.a <= 0) v.v = 0;
     v.stop = v.v < 0.4 ? v.stop + dt : 0;
     if (!v.adm && !v.turning && v.v < 1.5) v.wait += dt;
@@ -462,7 +563,7 @@ export class LaneSim {
     if (v.turning && v.s >= v.curve.L) {
       const nd = v.node; if (nd) { const i = nd.inside.indexOf(v); if (i >= 0) nd.inside.splice(i, 1); v.node = null; }
       v.prevC = v.curve; v.prevOut = v.out.to;
-      v.s = v.out.to.t0 + v.s - v.curve.L; v.e = v.out.to; v.turning = false; v.lat = v.lat2; v.latT = undefined; v.ghost = 0;
+      v.s = v.out.to.t0 + v.s - v.curve.L; v.e = v.out.to; v.turning = false; v.lat = v.lat2; v.latT = undefined;
       v.blink = 0;
       v.e.list.push(v);
       this._pickOut(v);
