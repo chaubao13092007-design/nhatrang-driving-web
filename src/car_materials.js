@@ -10,7 +10,7 @@
 //   lights    {head,brake,rev,turnL,turnR}: mảng vật liệu, bật/tắt bằng emissiveIntensity
 //   mirrorGlass {L,R,C}: lưới mặt gương
 //   eyeModel  mắt người lái (ghế trái), toạ độ mô hình
-//   dims      số đo (mét); dims.cluster {pos,normal,up,w,h} là mặt đồng hồ phẳng
+//   dims      số đo (mét); dims.cluster {pos,normal,up,w,h} là mặt đồng hồ phẳng, dims.screen là màn hình giữa
 // setPaint(root, màu): màu là số/chuỗi màu hoặc id trong SUPERCAR_PAINTS.
 // =====================================================================================
 
@@ -147,10 +147,10 @@ uniform float uBrakeHeat;`)
   if (scClass == 7) {
     // đĩa phanh khoan lỗ + vết mài tròn (trục bánh = X)
     float r = length(vScPos.yz);
-    float a = atan(vScPos.z, vScPos.y) * 3.8197 + step(0.152, r) * 0.5; // 24 lỗ mỗi vòng
-    float ring = min(abs(r - 0.137), abs(r - 0.167));
+    float a = atan(vScPos.z, vScPos.y) * 3.8197 + step(0.165, r) * 0.5; // 24 lỗ mỗi vòng
+    float ring = min(abs(r - 0.150), abs(r - 0.180));
     float d = length(vec2(ring, (fract(a) - 0.5) * r / 3.8197));
-    scHole = (1.0 - smoothstep(0.006, 0.0085, d)) * step(0.11, r);
+    scHole = (1.0 - smoothstep(0.006, 0.0085, d)) * step(0.12, r);
     diffuseColor.rgb *= (0.9 + 0.1 * sin(r * 2400.0) * scGrain) * (1.0 - 0.9 * scHole);
   }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = saturate(uSurf[scClass].x + (scClass == 9 ? scNoise * 0.35 : 0.0) + scHole * 0.5);')
@@ -162,7 +162,7 @@ uniform float uBrakeHeat;`)
     if (cabin) {
       // như xe Vios: mui và cửa che bớt ánh sáng trời trong khoang lái, nắng thẳng qua kính vẫn đủ
       fs = fs.replace('#include <aomap_fragment>',
-        '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.55;\n\treflectedLight.indirectSpecular *= 0.3;');
+        '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.6;\n\treflectedLight.indirectSpecular *= 0.45;');
     }
     shader.fragmentShader = fs;
   };
@@ -220,6 +220,7 @@ export function buildSupercarVisual(gltfScene, { THREE }) {
     ...dimsRaw,
     lightPos: vec(dimsRaw.lightPos),
     cluster: { ...dimsRaw.cluster, pos: vec(dimsRaw.cluster.pos), normal: vec(dimsRaw.cluster.normal), up: vec(dimsRaw.cluster.up) },
+    screen: { ...dimsRaw.screen, pos: vec(dimsRaw.screen.pos), normal: vec(dimsRaw.screen.normal), up: vec(dimsRaw.screen.up) },
   };
 
   // Gom lưới dưới mỗi nút thành 1 Group có gốc đúng tâm, bất kể trình nén đã chèn thêm nút con nào.
@@ -297,7 +298,7 @@ export function buildSupercarVisual(gltfScene, { THREE }) {
     return g;
   };
 
-  for (const n of ['GT_Body', 'GT_Glass', 'GT_Interior', 'GT_Interior_Cluster', 'GT_Lights_Head', 'GT_Lights_TailBrake',
+  for (const n of ['GT_Body', 'GT_Glass', 'GT_Interior', 'GT_Interior_Cluster', 'GT_Interior_Trim', 'GT_Lights_Head', 'GT_Lights_TailBrake',
     'GT_Lights_Reverse', 'GT_Lights_TurnL', 'GT_Lights_TurnR']) add(n);
   const mirrorGlass = { L: add('GT_MirrorGlass_L'), R: add('GT_MirrorGlass_R'), C: add('GT_MirrorGlass_C') };
   const wheels = {}, calipers = {};
