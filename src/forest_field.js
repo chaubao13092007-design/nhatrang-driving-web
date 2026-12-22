@@ -80,6 +80,16 @@ export class ForestField {
     this.mid = kit.variants.map((v, i) => this._instanced(v.mid, kit.midMat, v.big ? 1100 : 900, false, `forest_mid${i}`));
     for (const m of this.near) m.renderOrder = 1;
     for (const m of this.mid) m.renderOrder = 2;
+    // lượt chỉ ghi độ sâu, dùng chung dữ liệu cây với bản tô màu
+    const pre = (m, mat, order) => {
+      const p = new THREE.InstancedMesh(m.geometry, mat, 1);
+      p.instanceMatrix = m.instanceMatrix; p.instanceColor = m.instanceColor;
+      p.name = m.name + '_pre'; p.renderOrder = order; p.frustumCulled = false; p.visible = false;
+      p.layers.mask = m.layers.mask; p.userData.ignoreGTAO = true; p.receiveShadow = true;
+      this.group.add(p); m.userData.pre = p;
+    };
+    for (const m of this.near) pre(m, kit.nearPre, -6);
+    for (const m of this.mid) pre(m, kit.midPre, -5);
     // ảnh xa: một lệnh vẽ cho cả cây lẻ lẫn cụm
     const cap = 30000;
     const g = makeImpostorGeometry();
@@ -384,6 +394,7 @@ export class ForestField {
     for (const list of [this.near, this.mid]) {
       for (const m of list) {
         m.visible = m.count > 0;
+        const p = m.userData.pre; p.count = m.count; p.visible = m.visible;
         this._upload(m.instanceMatrix, m.count);
         this._upload(m.instanceColor, m.count);
         if (list === this.near) nn += m.count; else nm += m.count;

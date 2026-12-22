@@ -457,7 +457,7 @@ export class RealMirrorSystem {
     if (!cands.length) return;
     // máy khoẻ (>55 khung/giây): vẽ cả 3 gương mỗi khung; vừa: 2; yếu: 1 (luân phiên)
     // [HIỆU NĂNG] chế độ Vừa/Thấp: tối đa 2 gương/khung → gương giữa mỗi khung, 2 gương cửa luân phiên
-    const budget = Math.min(this.maxBudget, this._avgDt < 1 / 55 ? 3 : this._avgDt < 1 / 38 ? 2 : 1);
+    const budget = Math.min(this.maxBudget, this._avgDt < 1 / 57 ? 3 : this._avgDt < 1 / 47 ? 2 : 1);
     cands.sort((a, b) => b.age * (b.name === 'center' ? 1.3 : 1) - a.age * (a.name === 'center' ? 1.3 : 1));
 
     const r = this.renderer;

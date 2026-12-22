@@ -716,8 +716,11 @@ function baseMat(map) {
 }
 
 // uFade = (bắt đầu hiện, hiện đủ, bắt đầu tắt, tắt hẳn) theo khoảng cách ngang (m)
-function makeTreeMaterial(atlas, U, uFade) {
+// pre = true: bản chỉ ghi độ sâu (không tô màu), vẽ trước cả rừng. Tán lá chồng 5–10 lớp; nhờ biết sẵn lá nào ngoài cùng nên bản tô màu
+// (depthWrite tắt) chỉ phải tính ánh sáng 1 lần mỗi điểm ảnh. Đẩy lùi nhẹ bằng polygonOffset để bản tô luôn lọt qua phép so độ sâu.
+function makeTreeMaterial(atlas, U, uFade, pre = false) {
   const mat = baseMat(atlas);
+  if (pre) { mat.colorWrite = false; mat.polygonOffset = true; mat.polygonOffsetFactor = 1; mat.polygonOffsetUnits = 2; } else mat.depthWrite = false;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uWindTime: U.uWindTime, uWindAmp: U.uWindAmp, uFade: { value: uFade } });
     sh.vertexShader = sh.vertexShader
@@ -756,10 +759,10 @@ function makeTreeMaterial(atlas, U, uFade) {
           vec3 _fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
           if (abs(dot(_fn, normalize(vViewPosition))) < 0.17) discard;
           normal *= faceDirection; // pháp tuyến tán cầu: không lật theo mặt thẻ
-        }`)
+        }${pre ? '\n gl_FragColor = vec4(0.0); return;' : ''}`)
       .replace('#include <lights_fragment_end>', LEAF_LIGHT);
   };
-  mat.customProgramCacheKey = () => 'fkTree1';
+  mat.customProgramCacheKey = () => (pre ? 'fkTree2p' : 'fkTree2');
   return mat;
 }
 
@@ -1033,6 +1036,8 @@ export function makeForestKit() {
     nearFade, midFade, groundRange, litterRange,
     nearMat: makeTreeMaterial(atlas, U, nearFade),
     midMat: makeTreeMaterial(atlas, U, midFade),
+    nearPre: makeTreeMaterial(atlas, U, nearFade, true),
+    midPre: makeTreeMaterial(atlas, U, midFade, true),
     groundMat,
     litterMat: makeGroundMaterial(atlas, U, litterRange),
     impMat: makeImpostorMaterial(U, imp),
@@ -1050,7 +1055,7 @@ export function makeForestKit() {
       for (const v of variants) { v.near.dispose(); v.mid.dispose(); }
       for (const g of clumps) g.dispose();
       for (const g of Object.values(this.ground)) g.dispose();
-      for (const m of [this.nearMat, this.midMat, this.groundMat, this.litterMat, this.impMat]) m.dispose();
+      for (const m of [this.nearMat, this.midMat, this.nearPre, this.midPre, this.groundMat, this.litterMat, this.impMat]) m.dispose();
       for (const rt of this.impRT) rt?.dispose();
     },
   };

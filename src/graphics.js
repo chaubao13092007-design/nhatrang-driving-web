@@ -16,7 +16,7 @@ export const GFX_PRESETS = {
   },
   Vua: {
     label: 'Vừa', drawRadius: 750, propRadius: 380, parkTrees: true,
-    mirrorFar: 190, mirrorBudget: 2, mirrorScale: 0.85, mirrorSamples: 0, 
+    mirrorFar: 160, mirrorBudget: 2, mirrorScale: 0.85, mirrorSamples: 0, 
     shadow: { cascades: [{ half: 15, ahead: 6 }, { half: 85, ahead: 48 }], tile: 1536, samples: 8 }, pixelRatioMax: 1.5, renderScale: 0.83, realGlass: false,
   },
   Cao: {
