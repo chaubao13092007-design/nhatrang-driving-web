@@ -14,11 +14,21 @@ export type Step =
   | { action: "click"; selector: string }
   | { action: "dragOrbit"; dx: number; dy: number }
   | { action: "evaluate"; script: string }
+  // Chờ tới khi biểu thức JS trong trang trả giá trị đúng (hỏi lại mỗi 0,5 s).
+  | { action: "waitFor"; expression: string; timeoutMs?: number }
+  // Chạy đúng `count` khung game (chỉ kịch bản golden, xem golden_init.js).
+  | { action: "frames"; count: number }
+  // Điều kiện đạt/hỏng: biểu thức trả (hoặc hứa trả) { ok: boolean, info?: unknown }.
+  | { action: "check"; script: string }
   | { action: "keyframe"; name: string };
 
 export interface Scenario {
   name: string;
   path: string;
+  // Kịch bản vàng: ngẫu nhiên + đồng hồ cố định, bất kỳ lỗi trang / console.error nào cũng là hỏng, ảnh gốc nằm trong
+  // test/visual/golden/ (được commit) và chỉ so pixel khi cùng card đồ hoạ.
+  golden?: boolean;
+  gfx?: "Thap" | "Vua" | "Cao" | "SieuThuc";
   threshold?: number; // fraction of changed pixels, 0-1. Overrides the global default.
   // Max allowed increase in EITHER geometries OR textures (checked
   // independently, not summed — a geometry leak shouldn't be maskable by

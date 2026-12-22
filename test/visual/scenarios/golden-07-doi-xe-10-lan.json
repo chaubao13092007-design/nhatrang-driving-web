@@ -1,0 +1,31 @@
+{
+  "name": "golden-07-doi-xe-10-lan",
+  "path": "/",
+  "golden": true,
+  "gfx": "Thap",
+  "device": {
+    "viewport": {
+      "width": 960,
+      "height": 540
+    }
+  },
+  "threshold": 0.02,
+  "steps": [
+    {
+      "action": "waitFor",
+      "expression": "window.__golden.ready()"
+    },
+    {
+      "action": "evaluate",
+      "script": "__golden.setup({time:'noon'}); __SIM.features.ctx.teleportTo('nhatrang', true)"
+    },
+    {
+      "action": "frames",
+      "count": 2
+    },
+    {
+      "action": "check",
+      "script": "(async () => {\n  const g = __golden, garage = __SIM.features.ctx.garage, ids = ['vios', 'supercar_gt', 'gt_v8'];\n  const go = async (id) => { if (!await garage.select(id) && garage.current !== id) throw new Error('không đổi được sang ' + id); await g.step(2); };\n  const mem = () => { for (let i = 0; i < 3; i++) window.gc(); const m = window.__renderer__.info.memory; return { geometries: m.geometries, textures: m.textures, heapMB: performance.memory.usedJSHeapSize / 1048576 }; };\n  for (let i = 1; i <= 12; i++) await go(ids[i % 3]); // khởi động 4 vòng: bộ đệm gương/đồng hồ cấp phát dần, tới lượt 5-6 mới đứng yên\n  const a = mem();\n  for (let i = 1; i <= 10; i++) await go(ids[i % 3]);\n  await go('vios');\n  const b = mem();\n  const d = { geometries: b.geometries - a.geometries, textures: b.textures - a.textures, heapMB: +(b.heapMB - a.heapMB).toFixed(1) };\n  return { ok: d.geometries <= 0 && d.textures <= 0 && d.heapMB < 25, info: { truoc: a, sau: b, chenh: d } };\n})()"
+    }
+  ]
+}

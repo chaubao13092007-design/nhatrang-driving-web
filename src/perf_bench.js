@@ -1,5 +1,5 @@
 // =====================================================================================
-// ĐO HIỆU NĂNG TRONG GAME: mở trang với ?perf=1 — tự chạy 4 cảnh × 4 chế độ đồ hoạ, hiện JSON + nút Sao chép.
+// ĐO HIỆU NĂNG TRONG GAME: mở trang với ?perf=1 — tự chạy 5 cảnh × 4 chế độ đồ hoạ, hiện JSON + nút Sao chép.
 // Không cần cài gì. test/perf/run_gpu.ts cũng dùng đúng mã này (đọc window.__PERF_RESULT__).
 // Tuỳ chọn: ?perf=1&perfWarm=4&perfDur=5 (giây chờ nạp / giây đo mỗi mẫu).
 // =====================================================================================
@@ -10,6 +10,7 @@ const VIEWS = [
   { id: 'khanhle', label: 'Đèo Khánh Lê', tp: 'pass', cam: 'Chase' },
   { id: 'cockpit', label: 'Khoang lái (Trần Phú)', tp: 'nhatrang', cam: 'Cockpit' },
   { id: 'demmua', label: 'Trần Phú đêm mưa', tp: 'nhatrang', cam: 'Chase', time: 'night', weather: 'rain' }, // phản chiếu + sương + lưới đèn
+  { id: 'honba', label: 'Rừng Hòn Bà', tp: 'honba', cam: 'Chase' }, // khu nạp khi đi tới
 ];
 const pick = (id, v) => { const s = document.getElementById(id); if (s && s.value !== v) { s.value = v; s.dispatchEvent(new Event('change')); } };
 let wasHidden = false; // khi ẩn thẻ trình duyệt ngừng vẽ, khung đầu tiên lúc quay lại dài hàng phút
@@ -112,6 +113,7 @@ export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCam
         ui.status.textContent = `Đang đo ${++i}/${MODES.length * VIEWS.length}: ${gfx.label} • ${view.label} — đừng bấm gì, giữ cửa sổ hiện.`;
         pick('time-select', view.time || 'dawn'); pick('weather-select', view.weather || 'clear');
         car.headlightsOn = view.time === 'night';
+        await window.__SIM.TELEPORTS[view.tp].load?.(); // Hòn Bà: chờ dựng xong rồi mới dịch chuyển (dựng xong thì hết `load`)
         teleportTo(view.tp, true);
         setCamMode(view.cam);
         car.parkingBrake = true; // xe đứng yên trên dốc đèo

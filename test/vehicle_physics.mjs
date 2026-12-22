@@ -136,6 +136,23 @@ if (arg('--log')) {
 }
 
 const fmt = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, +v.toFixed(3)]));
+// --ci <vios|supercar_gt|gt_v8>: đo một xe, hỏng (mã 1) nếu ra ngoài khoảng hợp lý
+const CI_RANGES = { // [thấp, cao] cho 0-100 s, 100-0 m, bám ngang g
+  vios: [[9, 13.5], [37, 48], [0.7, 0.9]],
+  supercar_gt: [[2.9, 4.1], [27, 36], [1.2, 1.6]],
+  gt_v8: [[3.0, 4.6], [27, 37], [1.1, 1.6]],
+};
+if (arg('--ci')) {
+  const id = arg('--ci'), { VEHICLES } = await imp('src/vehicles_db.js');
+  const m = metrics(id === 'vios' ? VIOS_CONFIG : VEHICLES[id].config, id === 'vios' ? 'manual' : 'auto').out;
+  let bad = 0;
+  Object.entries(m).forEach(([k, v], i) => {
+    const [lo, hi] = CI_RANGES[id][i], ok = v >= lo && v <= hi;
+    if (!ok) bad++;
+    console.log(`${ok ? 'đạt ' : 'HỎNG'} ${id} ${k}: ${v.toFixed(3)} (khoảng ${lo}..${hi})`);
+  });
+  process.exit(bad ? 1 : 0);
+}
 if (!arg('--set')) console.log('Vios  ', fmt(metrics(VIOS_CONFIG, 'manual').out));
 
 const db = await imp('src/vehicles_db.js').catch((e) => (console.log('chưa có vehicles_db:', e.message), null));

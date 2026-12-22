@@ -13,6 +13,10 @@ export interface CaptureResult {
   // window.__renderer__ isn't exposed (optional prerequisite, same as
   // checkpoint.ts's use of the same helper).
   memory: RendererMemory | null;
+  // chỉ kịch bản golden
+  errors: string[];
+  checks: { ok: boolean; info?: unknown }[];
+  renderer: string | null;
 }
 
 // Real touch-drag simulation for `dragOrbit` on a `scenario.device.hasTouch`
@@ -72,6 +76,7 @@ export async function runSteps(
   page: Page,
   steps: Step[],
   hasTouch: boolean,
+  checks: CaptureResult["checks"] = [],
 ): Promise<Record<string, Uint8Array>> {
   const shots: Record<string, Uint8Array> = {};
 
@@ -120,6 +125,20 @@ export async function runSteps(
       case "evaluate":
         await page.evaluate(step.script);
         break;
+      case "waitFor":
+        await page.waitForFunction(step.expression, undefined, {
+          timeout: step.timeoutMs ?? 400_000,
+          polling: 500,
+        });
+        break;
+      case "frames":
+        await page.evaluate(`window.__golden.step(${Number(step.count)})`);
+        break;
+      case "check":
+        checks.push(
+          await page.evaluate(step.script) as { ok: boolean; info?: unknown },
+        );
+        break;
       case "keyframe":
         shots[step.name] = await page.screenshot();
         break;
@@ -148,20 +167,57 @@ export async function captureScenario(
     }
   }
 
-  const browser = await chromium.launch();
-  const page = await browser.newPage({
-    viewport: scenario.device?.viewport ?? { width: 1280, height: 800 },
-    isMobile: scenario.device?.isMobile,
-    hasTouch: scenario.device?.hasTouch,
-    deviceScaleFactor: scenario.device?.deviceScaleFactor,
-  });
-  const hasTouch = scenario.device?.hasTouch ?? false;
+  // Máy có card thật: đặt VISUAL_TEST_GPU=1 (mở cửa sổ Chromium, không ép SwiftShader).
+  const gpu = !!Deno.env.get("VISUAL_TEST_GPU");
+  const browser = await chromium.launch(
+    scenario.golden
+      ? {
+        headless: !gpu,
+        args: [
+          ...(gpu ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]),
+          "--enable-precise-memory-info",
+          "--js-flags=--expose-gc", // kịch bản 07 cần window.gc()
+        ],
+      }
+      : {},
+  );
+  try {
+    const page = await browser.newPage({
+      viewport: scenario.device?.viewport ?? { width: 1280, height: 800 },
+      isMobile: scenario.device?.isMobile,
+      hasTouch: scenario.device?.hasTouch,
+      deviceScaleFactor: scenario.device?.deviceScaleFactor,
+    });
+    const hasTouch = scenario.device?.hasTouch ?? false;
+    const errors: string[] = [];
+    const checks: CaptureResult["checks"] = [];
 
-  await page.goto(new URL(scenario.path, baseUrl).toString());
+    if (scenario.golden) {
+      page.setDefaultTimeout(400_000); // SwiftShader: nạp 1-2 phút, mỗi khung vài giây
+      page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+      page.on("console", (m) => {
+        if (m.type() !== "error") return;
+        errors.push(`console: ${m.text()} ${m.location().url ?? ""}`);
+      });
+      const init = await Deno.readTextFile(
+        new URL("./golden_init.js", import.meta.url),
+      );
+      const body = init.slice(init.indexOf("(cfg) =>"));
+      await page.addInitScript(
+        `(${body.trim()})(${JSON.stringify({ gfx: scenario.gfx })});`,
+      );
+    }
 
-  const shots = await runSteps(page, scenario.steps, hasTouch);
+    await page.goto(new URL(scenario.path, baseUrl).toString());
 
-  const memory = await getRendererMemorySummary(page);
-  await browser.close();
-  return { shots, memory };
+    const shots = await runSteps(page, scenario.steps, hasTouch, checks);
+
+    const memory = await getRendererMemorySummary(page);
+    const renderer = scenario.golden
+      ? await page.evaluate("window.__golden.gpu()") as string
+      : null;
+    return { shots, memory, errors, checks, renderer };
+  } finally {
+    await browser.close();
+  }
 }

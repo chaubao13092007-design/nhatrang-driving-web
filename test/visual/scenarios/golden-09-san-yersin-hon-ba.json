@@ -1,0 +1,31 @@
+{
+  "name": "golden-09-san-yersin-hon-ba",
+  "path": "/",
+  "golden": true,
+  "gfx": "Vua",
+  "device": {
+    "viewport": {
+      "width": 960,
+      "height": 540
+    }
+  },
+  "threshold": 0.02,
+  "steps": [
+    {
+      "action": "waitFor",
+      "expression": "window.__golden.ready()"
+    },
+    {
+      "action": "evaluate",
+      "script": "(async () => {\n  __golden.setup({time:'noon', weather:'clear'});\n  const c = __SIM.features.ctx;\n  await c.teleports.honba.load();\n  const M = c.map.mountains[1], a = M.at(M.f.S.len - 14, 0);\n  c.teleportTo({ x: a.x, y: a.y + 0.65, z: a.z, yaw: a.yaw }, true);\n  __SIM.car.parkingBrake = true;\n  __golden.camera([9, 4.2, 19], [0, 2, 0], 55, M.site.group);\n})()"
+    },
+    {
+      "action": "frames",
+      "count": 12
+    },
+    {
+      "action": "keyframe",
+      "name": "anh"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "name": "golden-06-cockpit-so-lui",
+  "path": "/",
+  "golden": true,
+  "gfx": "Vua",
+  "device": {
+    "viewport": {
+      "width": 960,
+      "height": 540
+    }
+  },
+  "threshold": 0.02,
+  "steps": [
+    {
+      "action": "waitFor",
+      "expression": "window.__golden.ready()"
+    },
+    {
+      "action": "evaluate",
+      "script": "__golden.setup({time:'noon'}); __SIM.features.ctx.teleportTo('nhatrang', true); __SIM.car.parkingBrake = true; __SIM.car.autoClutch = true; __SIM.car.gear = -1; __SIM.setCamMode('Cockpit')"
+    },
+    {
+      "action": "frames",
+      "count": 16
+    },
+    {
+      "action": "check",
+      "script": "(() => ({ ok: __SIM.car.getGearText() === 'R' && __SIM.infotainment.stats.camRenders > 0, info: { so: __SIM.car.getGearText(), cameraLui: __SIM.infotainment.stats.camRenders } }))()"
+    },
+    {
+      "action": "keyframe",
+      "name": "anh"
+    }
+  ]
+}
