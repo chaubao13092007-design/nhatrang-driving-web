@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mô Phỏng Lái Xe Toyota Vios 1.5E MT — Nha Trang • Đà Lạt • Hà Nội (Web 3D)</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230b4f9c'/%3E%3Cpath d='M16 5l4 10-4 12-4-12z' fill='%23f8fafc'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=e034780c" />
+  <link rel="stylesheet" href="./styles.css?v=4358e724" />
   <script type="importmap">
   {
     "imports": {
@@ -18,7 +18,7 @@
       "./src/city_nt.js": "./src/city_nt.js?v=ec6a7392",
       "./src/cluster.js": "./src/cluster.js?v=c6df14dd",
       "./src/cockpitcam.js": "./src/cockpitcam.js?v=93c9c798",
-      "./src/core/asset_versions.js": "./src/core/asset_versions.js?v=68c2a973",
+      "./src/core/asset_versions.js": "./src/core/asset_versions.js?v=372e1348",
       "./src/core/features.js": "./src/core/features.js?v=53f4deb5",
       "./src/core/keymap.js": "./src/core/keymap.js?v=a456788f",
       "./src/core/net.js": "./src/core/net.js?v=346bae9d",
@@ -30,10 +30,11 @@
       "./src/facades_nt.js": "./src/facades_nt.js?v=57a1e236",
       "./src/features/brake_glow.js": "./src/features/brake_glow.js?v=0103558f",
       "./src/features/car_probe.js": "./src/features/car_probe.js?v=43b028ab",
-      "./src/features/index.js": "./src/features/index.js?v=fadabd3a",
+      "./src/features/index.js": "./src/features/index.js?v=2151be4b",
       "./src/features/road_feel.js": "./src/features/road_feel.js?v=2bf5de6e",
       "./src/features/speed_limit.js": "./src/features/speed_limit.js?v=b906a064",
       "./src/features/telemetry.js": "./src/features/telemetry.js?v=bd7fdb9c",
+      "./src/features/wipers.js": "./src/features/wipers.js?v=4f6c1103",
       "./src/fsr1_pass.js": "./src/fsr1_pass.js?v=9e6c06bb",
       "./src/gamepad.js": "./src/gamepad.js?v=18fc95a9",
       "./src/gpu_timer.js": "./src/gpu_timer.js?v=375f3545",
@@ -49,7 +50,7 @@
       "./src/missions.js": "./src/missions.js?v=5ac96675",
       "./src/perf_bench.js": "./src/perf_bench.js?v=bbaece5c",
       "./src/physics.js": "./src/physics.js?v=cecdb62f",
-      "./src/postfx.js": "./src/postfx.js?v=78bd5b9c",
+      "./src/postfx.js": "./src/postfx.js?v=8440177a",
       "./src/road_decals.js": "./src/road_decals.js?v=095ebd61",
       "./src/road_reflection.js": "./src/road_reflection.js?v=3e2487f5",
       "./src/sky_clouds.js": "./src/sky_clouds.js?v=ec2065cd",
@@ -61,7 +62,8 @@
       "./src/traffic_signs.js": "./src/traffic_signs.js?v=4e2f6ba2",
       "./src/trees_nt.js": "./src/trees_nt.js?v=a42a0abc",
       "./src/vfx_car.js": "./src/vfx_car.js?v=f7a767f6",
-      "./src/weather.js": "./src/weather.js?v=d7a98c2a",
+      "./src/weather.js": "./src/weather.js?v=e5d18810",
+      "./src/windshield.js": "./src/windshield.js?v=1f423fe1",
       "./src/world.js": "./src/world.js?v=fd7748e2",
       "./src/world_cities.js": "./src/world_cities.js?v=5c30fe65"
     }
@@ -84,9 +86,6 @@
       <div class="loader-sub osm-credit">Bản đồ Nha Trang dựng từ dữ liệu © OpenStreetMap contributors (ODbL)</div>
     </div>
   </div>
-
-  <!-- Rain Windshield Overlay (Cockpit View) -->
-  <canvas id="rain-glass" aria-hidden="true"></canvas>
 
   <!-- Street Arrival Banner (Forza Horizon / GTA V style) -->
   <div id="street-banner" aria-hidden="true">

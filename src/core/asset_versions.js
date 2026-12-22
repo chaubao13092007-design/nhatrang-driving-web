@@ -173,7 +173,7 @@ export const ASSET_VERSIONS = {
   "assets/textures/TP_Asphalt_Normal.ktx2": 'b102c161',
   "assets/textures/TP_Asphalt_Rough.ktx2": 'a141f4e9',
   "src/engine-worklet.js": '2d8368a4',
-  "styles.css": 'e034780c',
+  "styles.css": '4358e724',
 };
 
 // Nối ?v=<hash> vào đường dẫn tương đối ('./assets/...'). Không có trong bảng thì giữ nguyên.

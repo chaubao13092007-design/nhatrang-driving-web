@@ -6,7 +6,7 @@ import * as THREE from 'three';
 // - applyScene(): mây che nắng, ngả xám bầu trời / sương / ánh nền / ảnh phản chiếu / mặt biển.
 // - 360 hạt bụi nắng / sương biển lơ lửng ven đường Trần Phú lúc bình minh & hoàng hôn.
 // - 14 cánh chim hải âu lượn trên vịnh Nha Trang cạnh Tháp Trầm Hương.
-// - Lớp nước mưa chạy trên kính chắn gió trong góc nhìn Khoang lái (<canvas id="rain-glass">).
+// - Nước trên kính chắn gió: xem src/windshield.js và src/features/wipers.js.
 
 // sunMul: phần nắng trực tiếp (và trăng) còn lọt qua mây; ambMul: ánh nền trời (đèn bán cầu); envMul: ảnh phản chiếu;
 // overcast: 0 = còn thấy trời xanh, 1 = mây phủ kín (ngả xám trời, sương, phản chiếu).
@@ -159,15 +159,6 @@ function instancedSeeds(geo, count) {
   return seed;
 }
 
-// Viền kính chắn gió phần nhìn thấy được từ ghế lái (toạ độ carGroup): giọt nước trên kính chỉ vẽ trong viền này
-const WINDSHIELD = [
-  [-0.60, 0.45, -0.95], [-0.30, 0.45, -1.14], [0.30, 0.45, -1.14], [0.70, 0.45, -0.95],
-  [0.57, 0.785, -0.47], [0.00, 0.80, -0.50], [-0.50, 0.785, -0.47],
-];
-
-// gương chiếu hậu trong xe nằm trước kính: khoét khỏi viền để giọt nước không vẽ đè lên gương
-const REARVIEW = [[-0.145, 0.69, -0.42], [0.115, 0.69, -0.42], [0.115, 0.775, -0.42], [-0.145, 0.775, -0.42]];
-
 const lum = (c) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
 
 export class WeatherSystem {
@@ -313,17 +304,6 @@ export class WeatherSystem {
       ph: i * 1.15,
     }));
 
-    // 4) Canvas giọt nước trượt trên kính chắn gió (chỉ bật ở góc nhìn Khoang lái khi đang mưa!)
-    this.glassCanvas = typeof document !== 'undefined' ? document.getElementById('rain-glass') : null;
-    this.gctx = this.glassCanvas ? this.glassCanvas.getContext('2d') : null;
-    this._drops = Array.from({ length: 75 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      r: 1.5 + Math.random() * 2.8,
-      v: 0.06 + Math.random() * 0.14,
-      len: 10 + Math.random() * 26,
-    }));
-
     this._dummy = new THREE.Object3D();
     this._col = new THREE.Color();
     this._grey = new THREE.Color();
@@ -332,7 +312,6 @@ export class WeatherSystem {
     this._m = new THREE.Matrix4();
     this._carM = new THREE.Matrix4();
     this._v = new THREE.Vector3();
-    this._wsPts = [...WINDSHIELD, ...REARVIEW].map(() => ({ x: 0, y: 0 }));
   }
 
   setMode(mode, instant = false) {
@@ -454,22 +433,6 @@ export class WeatherSystem {
     }
   }
 
-  // Chiếu viền kính chắn gió lên màn hình; trả false nếu kính không nằm trọn phía trước camera
-  _projectWindshield(camera, w, h) {
-    const o = this._car?.carGroup;
-    if (!o || !camera) return false;
-    camera.updateMatrixWorld();
-    this._carM.compose(o.position, o.quaternion, this._one);
-    for (let i = 0; i < this._wsPts.length; i++) {
-      const v = this._v.fromArray(i < WINDSHIELD.length ? WINDSHIELD[i] : REARVIEW[i - WINDSHIELD.length]).applyMatrix4(this._carM).applyMatrix4(camera.matrixWorldInverse);
-      if (v.z > -0.05) return false;
-      v.applyMatrix4(camera.projectionMatrix);
-      this._wsPts[i].x = (v.x * 0.5 + 0.5) * w;
-      this._wsPts[i].y = (0.5 - v.y * 0.5) * h;
-    }
-    return true;
-  }
-
   update(dt, camPos, carVel, camera, timeMode, isCockpit, paused = false, groundY = 0.0) {
     if (!paused) this._time += dt;
     const p = WEATHER_PRESETS[this.mode] || WEATHER_PRESETS.clear;
@@ -555,54 +518,5 @@ export class WeatherSystem {
       }
     }
     this.lightningFlash = Math.max(0, this.lightningFlash - dt * 4.2);
-
-    // 5) Giọt nước trên kính chắn gió (góc nhìn Khoang lái)
-    if (this.glassCanvas && this.gctx) {
-      const showGlass = isCockpit && activeRain;
-      this.glassCanvas.style.display = showGlass ? 'block' : 'none';
-      if (showGlass) {
-        const w = this.glassCanvas.width = window.innerWidth;
-        const h = this.glassCanvas.height = window.innerHeight;
-        const ctx = this.gctx;
-        ctx.clearRect(0, 0, w, h);
-        if (!this._projectWindshield(camera, w, h)) return;
-        let x0 = w, x1 = 0, y0 = h, y1 = 0;
-        ctx.save();
-        ctx.beginPath();
-        for (let i = 0; i < this._wsPts.length; i++) {
-          const pt = this._wsPts[i];
-          if (i === 0 || i === WINDSHIELD.length) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
-          if (i === WINDSHIELD.length - 1 || i === this._wsPts.length - 1) ctx.closePath();
-          if (i < WINDSHIELD.length) {
-            x0 = Math.min(x0, pt.x); x1 = Math.max(x1, pt.x); y0 = Math.min(y0, pt.y); y1 = Math.max(y1, pt.y);
-          }
-        }
-        // vùng kính nhìn thấy nằm trong màn hình (kính kéo quá mép phải thì không phí giọt ở ngoài)
-        x0 = Math.max(0, x0); x1 = Math.min(w, x1); y0 = Math.max(0, y0); y1 = Math.min(h, y1);
-        ctx.clip('evenodd');
-        const spdFactor = carVel ? 1.0 + Math.min(2.6, Math.hypot(carVel.x, carVel.z) * 0.06) : 1.0;
-        const count = Math.floor(this._drops.length * this.rainIntensity);
-        ctx.strokeStyle = 'rgba(220, 242, 255, 0.28)';
-        ctx.fillStyle = 'rgba(225, 245, 255, 0.34)';
-        for (let i = 0; i < count; i++) {
-          const d = this._drops[i];
-          if (!paused) {
-            d.y = (d.y + d.v * dt * spdFactor) % 1.0;
-            d.x = (d.x + (d.x - 0.5) * 0.08 * dt * spdFactor + 1.0) % 1.0;
-          }
-          const px = x0 + d.x * (x1 - x0), py = y0 + d.y * (y1 - y0);
-          ctx.lineWidth = Math.max(1, d.r * 0.55);
-          ctx.beginPath();
-          ctx.moveTo(px, py - d.len * spdFactor * 0.3);
-          ctx.lineTo(px, py);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(px, py, d.r * 0.72, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-    }
   }
 }

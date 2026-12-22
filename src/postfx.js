@@ -216,6 +216,8 @@ export class PostFX {
     // Độ sâu của lượt vẽ chính dùng lại cho GTAO và TAA → không phải vẽ cảnh thêm lần nào
     rt.depthTexture = new THREE.DepthTexture(rt.width, rt.height, THREE.UnsignedIntType);
     this.composer = new EffectComposer(renderer, rt);
+    // r170 nhân bản đích vẽ nhưng hai DepthTexture vẫn trỏ chung một ảnh độ sâu → pass nào vừa đọc độ sâu vừa vẽ ra ảnh kia là lỗi
+    this.composer.renderTarget2.depthTexture = new THREE.DepthTexture(rt.width, rt.height, THREE.UnsignedIntType);
     this.composer.renderToScreen = false; // bước cuối là FSR1 (phóng + làm nét) vẽ ra màn hình
     this.chain = new PostChain(this.composer);
     this.fsr = new FSR1();
