@@ -434,7 +434,7 @@ async function boot() {
       const manual = car.transmission === 'Manual';
       if (elBtnTrans) {
         elBtnTrans.textContent = car.C.dct
-          ? (manual ? '⚙️ 7 cấp ly hợp kép: TAY (M/X)' : '⚙️ 7 cấp ly hợp kép: D (M/X)')
+          ? `⚙️ ${car.C.gears.length} cấp tự động: ${manual ? 'TAY' : 'D'} (M/X)`
           : (manual ? '⚙️ Số sàn 5MT (M/X)' : '⚙️ Số tự động AT (M/X)');
         elBtnTrans.classList.toggle('active', manual);
       }

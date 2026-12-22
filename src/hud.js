@@ -145,7 +145,7 @@ export class VehicleHUD {
     if (this.elGear) this.elGear.textContent = car.getGearText();
     if (this.elTransMode) {
       this.elTransMode.textContent = car.C.dct
-        ? (car.transmission === 'Manual' ? '7DCT (Tay)' : '7DCT (Tự động)')
+        ? `${car.C.gears.length} cấp (${car.transmission === 'Manual' ? 'Tay' : 'Tự động'})`
         : car.transmission === 'Manual'
         ? (car.autoClutch ? '5MT (Tự côn)' : '5MT (Có côn)')
         : 'AT';
