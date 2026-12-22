@@ -265,7 +265,7 @@ export class PostFX {
   setQuality(q) {
     this.quality = q;
     this.smaa.enabled = q !== 'low';
-    this.gtao.enabled = q === 'ultra' || q === 'high';
+    this.gtao.enabled = q === 'ultra'; // [HIỆU NĂNG] GTAO vẽ lại cả cảnh thêm một lượt → chỉ bật ở chế độ Cao
     if (q === 'ultra') {
       this._gtaoScale = 0.60;
       this.gtao.blendIntensity = 0.65;

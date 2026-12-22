@@ -15,6 +15,22 @@
 
 ---
 
+## BẢN VÁ v3.2 (22/12/2026) — ƯU TIÊN HƠN MỌI NỘI DUNG PHÍA DƯỚI NẾU MÂU THUẪN
+
+1. **Tên thương hiệu thật được GIỮ NGUYÊN** (khách sạn, cửa hàng, địa điểm có thật ở Nha Trang) — chủ dự án quyết định 22/12/2026. Bỏ yêu cầu "tên hư cấu" ở Phase 8 và quy tắc 8 đối với công trình/cửa hàng.
+2. **Độ cao mặt đường (thêm vào Phase 8):** đường phố Nha Trang đang phẳng `y = 0`. Phase 8 phải thêm cao độ từ Copernicus DEM (làm mượt, dốc hợp lý) và độ dốc ngang thoát nước ~1,5–2 %; mặt đường, vỉa hè, nhà, cây, va chạm cùng dùng một hàm cao độ.
+3. **Worktree riêng cho từng Agent:** không Agent nào làm việc chung một thư mục. Dùng `git worktree add ../<tên-nhánh> -b <nhánh> origin/main`.
+4. **Đo GPU theo từng pass:** `run_gpu.ts` và `PerfPanel` dùng `EXT_disjoint_timer_query_webgl2` để ra ms từng pass; ngân sách ms ở mục 4.1 nghiệm thu bằng số này, không suy từ FPS.
+5. **Độ phân giải thật:** ngân sách 4.1 tính ở 1920×1080. Mỗi lần đo phải ghi kích thước drawing buffer thật (màn hình máy chủ dự án có thể là 2880×1800) và quy về cùng số điểm ảnh khi so sánh.
+6. **GTAO không chạy ở `Vừa`** (đúng bảng 4.1), chỉ từ `Cao` trở lên.
+7. **Prepass Phase 1 phải giữ alpha-test và biến dạng đỉnh** (lá cây, gió, người đi bộ GPU, instancing); nếu không, AO/SSR sẽ thấy tấm lá hình vuông và TAA để lại bóng ma.
+8. **Phase 3 tách đôi:** 3-A mặt đường + cảm giác lái (làm trước), 3-S siêu xe + sơn (làm sau cùng của Đợt 4).
+9. **Giấy phép:** `docs/ASSETS_LICENSES.md` phải ghi cả nguồn 2 model Sketchfab ghép thành Vios (chủ dự án cung cấp link).
+
+**Thứ tự thực hiện chốt:** sửa đèn pha + GTAO → 0.5 → 3-A → 1 → 2 → 8 (kèm cao độ) → 4 → 9 → 10 → 6A → 7 → 3-S → 6B → 11.
+
+---
+
 ## PHẦN 0. TỔNG HỢP LỊCH SỬ RÀ SOÁT (v1 → v2 → v3)
 
 ### 0.1. Những điểm sửa xuất sắc từ v2 được giữ nguyên hoàn toàn
