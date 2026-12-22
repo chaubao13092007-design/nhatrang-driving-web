@@ -1082,7 +1082,16 @@ async function boot() {
       const yawRad = Math.atan2(fwd.x, -fwd.z);
 
       const focusPos = player.active ? player.pos : carPos;
-      const groundY = Math.max(0, focusPos.y - 0.55);
+      let groundY = Math.max(0, focusPos.y - 0.55);
+      { // mặt phẳng qua các điểm chạm đất của 4 bánh: vòng nước mưa nằm đúng mặt đường dốc
+        const [a, b, c, d] = car.wheels.map((w) => (w.grounded ? w.hitPoint : null)), P = weather.plane;
+        if (!player.active && a && b && c && d) {
+          const ux = (b.x - a.x + d.x - c.x) / 2, uy = (b.y - a.y + d.y - c.y) / 2, uz = (b.z - a.z + d.z - c.z) / 2;
+          const vx = (c.x - a.x + d.x - b.x) / 2, vy = (c.y - a.y + d.y - b.y) / 2, vz = (c.z - a.z + d.z - b.z) / 2, det = ux * vz - uz * vx;
+          groundY = (a.y + b.y + c.y + d.y) / 4;
+          if (Math.abs(det) > 0.5) P.set((a.x + b.x + c.x + d.x) / 4, (a.z + b.z + c.z + d.z) / 4, (uy * vz - uz * vy) / det, (ux * vy - uy * vx) / det);
+        } else P.set(focusPos.x, focusPos.z, 0, 0);
+      }
       weather.update(frameDt, focusPos, carLv, camera, map._timeMode || 'dawn', !player.active && camMode === 'Cockpit', paused, groundY);
       if (map.city?.setWetness) map.city.setWetness(weather.wetness, weather.rainIntensity, now / 1000, weather.sunMul);
       if (map.city?.setWind) map.city.setWind(now / 1000, 0.35 + weather.rainIntensity * 1.45);

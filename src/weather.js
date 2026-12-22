@@ -20,7 +20,7 @@ export const WEATHER_PRESETS = {
 const SMOOTH_KEYS = ['wetness', 'fogMult', 'cloudBoost', 'darken', 'sunMul', 'ambMul', 'envMul', 'overcast'];
 
 const RAIN_COUNT = 7000;
-const SPLASH_COUNT = 460;
+const SPLASH_COUNT = 1300;
 const DUST_COUNT = 90;
 const GULL_COUNT = 14;
 
@@ -97,6 +97,7 @@ const SPLASH_VERT = /* glsl */ `
   attribute vec4 aSeed; // xy: vị trí 0..1, z: pha, w: nhịp
   attribute float aKind; // 0: vòng nằm, 1: giọt bật đứng
   uniform float uTime, uGroundY;
+  uniform vec4 uPlane; // mặt đường dưới xe: x, z gốc + độ dốc theo x, z (đường núi)
   uniform vec3 uCenter, uBoxMin, uBoxMax;
   uniform mat4 uCarInv;
   varying vec2 vUvS;
@@ -108,15 +109,15 @@ const SPLASH_VERT = /* glsl */ `
     const float S = 26.0;
     vec2 origin = uCenter.xz - S * 0.5;
     vec2 xz = mod((aSeed.xy + jit) * S - origin, S) + origin;
-    vec3 base = vec3(xz.x, uGroundY + 0.02, xz.y);
+    vec3 base = vec3(xz.x, uGroundY + 0.015 + dot(xz - uPlane.xy, uPlane.zw), xz.y);
     vec3 wp = base;
     if (aKind < 0.5) {
-      wp.xz += position.xy * (0.07 + ph * 0.32);
+      wp.xz += position.xy * (0.03 + ph * (0.10 + 0.10 * aSeed.w)); wp.y = uGroundY + 0.015 + dot(wp.xz - uPlane.xy, uPlane.zw);
     } else {
       vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), cameraPosition - base));
       float hop = sin(min(ph * 2.4, 1.0) * 3.14159);
-      wp += side * position.x * (0.07 + ph * 0.17);
-      wp.y += (position.y + 0.5) * 0.13 * hop;
+      wp += side * position.x * (0.04 + ph * 0.12);
+      wp.y += (position.y + 0.5) * 0.085 * hop;
     }
     vUvS = position.xy * 2.0;
     vPh = ph;
@@ -135,8 +136,10 @@ const SPLASH_FRAG = /* glsl */ `
     float a;
     if (vKind < 0.5) {
       float r = length(vUvS);
-      a = (1.0 - smoothstep(0.0, 0.22, abs(r - 0.76))) * pow(1.0 - vPh, 1.3);
-      a += (1.0 - smoothstep(0.0, 0.4, r)) * max(0.0, 1.0 - vPh * 5.0);
+      // vòng gợn mảnh, vòng trong mờ hơn
+      a = (1.0 - smoothstep(0.0, 0.11, abs(r - 0.86))) * 0.42 + (1.0 - smoothstep(0.0, 0.10, abs(r - 0.5))) * 0.16;
+      a *= pow(1.0 - vPh, 1.6);
+      a += (1.0 - smoothstep(0.0, 0.4, r)) * max(0.0, 1.0 - vPh * 6.0) * 0.7;
     } else {
       // vài giọt li ti văng thành vòng cung
       vec2 q = vec2(vUvS.x, vUvS.y * 0.5 + 0.5);
@@ -226,6 +229,7 @@ export class WeatherSystem {
       uniforms: {
         ...shared,
         uGroundY: { value: 0 },
+        uPlane: { value: this.plane = new THREE.Vector4() },
         uOpacity: { value: 0 },
         uColor: { value: new THREE.Color() },
       },

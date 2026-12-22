@@ -49,6 +49,9 @@ if (uDb.x + uDb.y > 0.004) {
       vec2 q = an.y > max(an.x, an.z) ? p.xz : (an.x > an.z ? p.zy : p.xy);
       amt = max(amt * 0.85, dbDrops(q * vec2(95.0, 80.0), amt * 0.9, 3.0).z * min(1.0, amt * 2.2 + 0.15) * fine);
     }
+    #ifdef DB_WHEEL
+      amt *= 0.45 + 0.35 * n; // lốp lăn trên đường tự sạch bớt
+    #endif
     dbDirt = amt * amt * (3.0 - 2.0 * amt);
     vec3 soil = mix(vec3(0.30, 0.235, 0.165), vec3(0.085, 0.055, 0.034), uDb.w) * (0.75 + 0.5 * n);
     diffuseColor.rgb = mix(diffuseColor.rgb, soil, dbDirt * 0.92);
@@ -75,7 +78,7 @@ if (uDb.x + uDb.y > 0.004) {
         vec3 t = dbDrops(s, wet * 0.30, 11.0);
         d = mix(d + vec3(t.xy * vec2(1.0, 0.25), t.z), d, up);
       }
-      vec3 g = normalMatrix * (ax * d.x + ay * d.y) * (0.85 * near * (1.0 - dbDirt * 0.7));
+      vec3 g = normalMatrix * (ax * d.x + ay * d.y) * (0.85 * near * near * (1.0 - dbDirt * 0.7));
       normal = normalize(normal + g);
       #ifdef USE_CLEARCOAT
         clearcoatNormal = normalize(clearcoatNormal + g);
@@ -91,7 +94,7 @@ if (uDb.x + uDb.y > 0.004) {
 }
 `;
 
-function patch(mat, U) {
+function patch(mat, U, wheel) {
   if (!mat?.isMeshStandardMaterial || mat.userData.bodyDirt || /Mirror/.test(mat.name)) return;
   mat.userData.bodyDirt = true;
   const clear = mat.transparent && mat.opacity < 0.6;
@@ -103,14 +106,14 @@ function patch(mat, U) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vDbP; varying vec3 vDbN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vDbP = position; vDbN = normal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${clear ? '#define DB_CLEAR\n' : ''}${HEAD}`)
+      .replace('#include <common>', `#include <common>\n${clear ? '#define DB_CLEAR\n' : ''}${wheel ? '#define DB_WHEEL\n' : ''}${HEAD}`)
       .replace('#include <emissivemap_fragment>', `${BODY}\n#include <emissivemap_fragment>\n  totalEmissiveRadiance *= 1.0 - dbDirt * 0.6;`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
   material.clearcoat *= 1.0 - dbDirt;
 #endif`);
   };
-  mat.customProgramCacheKey = () => `${key ? key() : ''}|ban${clear ? 'k' : ''}`;
+  mat.customProgramCacheKey = () => `${key ? key() : ''}|ban${clear ? 'k' : ''}${wheel ? 'b' : ''}`;
   mat.needsUpdate = true;
 }
 
@@ -121,7 +124,7 @@ function setup(ctx, car) {
     s = { U: { uDb: { value: new ctx.THREE.Vector4(0.08, 0, 0, 0) }, uDbCar: { value: new ctx.THREE.Vector4(zf, zr, zr + 0.95, zf - 0.85) } }, dirt: 0.08, mud: 0 };
     cars.set(car, s);
   }
-  const visit = (o) => { if (o.isMesh && EXTERIOR.test(o.name)) for (const m of Array.isArray(o.material) ? o.material : [o.material]) patch(m, s.U); };
+  const visit = (o) => { if (o.isMesh && EXTERIOR.test(o.name)) for (const m of Array.isArray(o.material) ? o.material : [o.material]) patch(m, s.U, /Wheel|Tyre/.test(o.name + m.name)); };
   car.carGroup.traverse(visit);
   for (const w of car.wheels) w.steerNode?.traverse(visit);
   return s;
