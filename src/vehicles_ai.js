@@ -1491,6 +1491,8 @@ export class VehicleFleet {
     // vệt sáng đèn pha trên mặt đường ban đêm (không phải đèn thật nên gần như không tốn gì)
     this.beam = makeBeamPool(Math.max(1, total));
     this.beam.layers.set(layer);
+    this.beam.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, total) * 3).fill(1), 3);
+    this.beam.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.beam);
     this._nBeam = 0; this._night = 0;
     this._nShadow = 0;
@@ -1550,6 +1552,7 @@ export class VehicleFleet {
     if (nearF < 1) this._put(s.far, s.nFar++, spin, v.steer || 0, v.brake || 0, blink, nearF > 0 ? -nearF : 1 - farCut, flags, h2, pl);
 
     if (this._night && d < 260) {
+      this.beam.instanceColor.array.fill(v.lit ? 0.25 : 1, this._nBeam * 3, this._nBeam * 3 + 3); // xe đã có đèn thật thì vệt giả mờ đi
       const e = this._m.elements, a = this.beam.instanceMatrix.array, o = this._nBeam++ * 16, bike = type === 'scooter';
       const w = bike ? 3.4 : 7.2, l = bike ? 9 : 15, f = s.dim.len / 2 + l / 2 - 0.4;
       a[o] = e[0] * w; a[o + 1] = e[1] * w; a[o + 2] = e[2] * w; a[o + 3] = 0;
@@ -1590,7 +1593,7 @@ export class VehicleFleet {
     }
     this._night = +night;
     this.beam.count = this._nBeam; this.beam.visible = this._nBeam > 0;
-    if (this._nBeam) this.beam.instanceMatrix.needsUpdate = true;
+    if (this._nBeam) this.beam.instanceMatrix.needsUpdate = this.beam.instanceColor.needsUpdate = true;
     this.shadow.count = this._nShadow;
     this.shadow.visible = this._nShadow > 0;
     if (this._nShadow) this.shadow.instanceMatrix.needsUpdate = true;
