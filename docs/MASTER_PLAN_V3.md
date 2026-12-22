@@ -27,6 +27,16 @@
 8. **Phase 3 tách đôi:** 3-A mặt đường + cảm giác lái (làm trước), 3-S siêu xe + sơn (làm sau cùng của Đợt 4).
 9. **Giấy phép:** `docs/ASSETS_LICENSES.md` phải ghi cả nguồn 2 model Sketchfab ghép thành Vios (chủ dự án cung cấp link).
 
+### Nhật ký thực hiện (cập nhật 22/12/2026)
+
+- **0.5 và 3-A: xong.** Tính năng mới: 1 tệp trong `src/features/` + 1 dòng import; phím: `src/core/keymap.js`; sau khi sửa chạy `python tools/stamp_versions.py`.
+- **Giai đoạn 1: xong phần chính, khác kế hoạch ở 3 chỗ:**
+  - Không có lượt prepass/velocity riêng. GTAO và TAA dùng thẳng độ sâu của lượt vẽ chính (pháp tuyến dựng lại từ độ sâu); xe người chơi dời điểm ảnh theo hộp bao → bớt hẳn 1 lượt vẽ cảnh.
+  - Chưa nâng three.js khỏi r170: không có tính năng nào đang cần, mà nhiều shader phụ thuộc bản này.
+  - TAA bật từ `Vừa` trở lên (thay SMAA). Vật trong suốt bay nhanh phải gọi `markReactive()` trong `src/taa_pass.js`.
+- Shader dùng `gl_FragCoord` phải chia cho `postfx.mainSize`, không dùng cỡ màn hình.
+- Số đo mốc: `test/perf/baseline_igpu_780m_nho.json` (card tích hợp Radeon 780M, cửa sổ nhỏ).
+
 **Thứ tự thực hiện chốt:** sửa đèn pha + GTAO → 0.5 → 3-A → 1 → 2 → 8 (kèm cao độ) → 4 → 9 → 10 → 6A → 7 → 3-S → 6B → 11.
 
 ---

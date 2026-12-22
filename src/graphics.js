@@ -12,18 +12,22 @@ import { gpuAverage } from './gpu_timer.js';
 export const GFX_PRESETS = {
   Thap: {
     label: 'Thấp', drawRadius: 550, propRadius: 260, parkTrees: false,
-    mirrorFar: 130, mirrorBudget: 1, mirrorScale: 0.65, mirrorSamples: 0, shadowSize: 1024, shadowRadius: 1.5, pixelRatioMax: 1, realGlass: false,
+    mirrorFar: 130, mirrorBudget: 1, mirrorScale: 0.65, mirrorSamples: 0, shadowSize: 1024, shadowRadius: 1.5, pixelRatioMax: 1, renderScale: 1, realGlass: false,
   },
   Vua: {
     label: 'Vừa', drawRadius: 750, propRadius: 380, parkTrees: true,
-    mirrorFar: 190, mirrorBudget: 2, mirrorScale: 0.85, mirrorSamples: 0, shadowSize: 1536, shadowRadius: 1.5, pixelRatioMax: 1.25, realGlass: false,
+    mirrorFar: 190, mirrorBudget: 2, mirrorScale: 0.85, mirrorSamples: 0, shadowSize: 1536, shadowRadius: 1.5, pixelRatioMax: 1.5, renderScale: 0.83, realGlass: false,
   },
   Cao: {
     label: 'Cao', drawRadius: 1300, propRadius: 650, parkTrees: true,
-    mirrorFar: 320, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 2, shadowSize: 2048, shadowRadius: 2.2, pixelRatioMax: 1.75, realGlass: true,
+    mirrorFar: 320, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 2, shadowSize: 2048, shadowRadius: 2.2, pixelRatioMax: 2, renderScale: 0.82, realGlass: false,
+  },
+  SieuThuc: { // cho card rời (RTX 3060/4060 trở lên)
+    label: 'Siêu thực', drawRadius: 1600, propRadius: 800, parkTrees: true,
+    mirrorFar: 420, mirrorBudget: 3, mirrorScale: 1.25, mirrorSamples: 4, shadowSize: 3072, shadowRadius: 2.4, pixelRatioMax: 2, renderScale: 1, realGlass: true,
   },
 };
-const ORDER = ['Thap', 'Vua', 'Cao'];
+const ORDER = ['Thap', 'Vua', 'Cao', 'SieuThuc'];
 const LS_KEY = 'vios.gfx';
 const LS_AUTO = 'vios.gfxAuto';
 
@@ -36,8 +40,8 @@ export class GraphicsQuality {
     this.name = 'Vua';
     // Kính cửa xe: vật liệu "transmission" của mô hình bắt three.js vẽ lại TOÀN BỘ vật đục của cảnh thêm một lượt
     // (độ phân giải đầy đủ, khử răng cưa 4×, kèm chuỗi mipmap) mỗi khung hình — gần gấp đôi chi phí cảnh chính.
-    // Chế độ Vừa/Thấp dùng kính trong suốt thường chỉnh cho cùng độ sáng/màu nhìn qua kính (đo: lệch ≤ 2/255 nhìn từ
-    // ghế lái, ≤ 5/255 nhìn từ ngoài); chế độ Cao giữ nguyên kính gốc.
+    // Chế độ Thấp/Vừa/Cao dùng kính trong suốt thường chỉnh cho cùng độ sáng/màu nhìn qua kính (đo: lệch ≤ 2/255 nhìn từ
+    // ghế lái, ≤ 5/255 nhìn từ ngoài); chế độ Siêu thực giữ nguyên kính gốc.
     this.glassMesh = mirrors.windowMesh || null;
     this.glassReal = this.glassMesh ? this.glassMesh.material : null;
     this.glassLite = null;
@@ -51,6 +55,7 @@ export class GraphicsQuality {
       this.glassLite = m;
     }
     this.auto = true;
+    this.dyn = null; // DynamicResolution, main.js gắn
     let saved = null;
     try {
       saved = globalThis.localStorage?.getItem(LS_KEY);
@@ -97,6 +102,7 @@ export class GraphicsQuality {
     const fps = this._frames / this._win;
     this._win = 0; this._frames = 0;
     if (fps >= 45 || fps < 10) return;
+    if (this.dyn?.enabled && !this.dyn.atMin && this.name !== 'Thap') return; // độ phân giải tự chỉnh còn hạ được thì để nó lo trước
     const i = ORDER.indexOf(this.name);
     if (i <= 0) return;
     this.set(ORDER[i - 1], { persist: false, reason: `FPS trung bình ${Math.round(fps)}` });
@@ -234,7 +240,7 @@ export class PerfPanel {
       gtao ? `GTAO:       ${k(gtao.calls)} lệnh vẽ, ${k(gtao.tris)} tam giác` : '',
       fx   ? `Hậu kỳ:     ${k(fx.calls)} lệnh vẽ, ${k(fx.tris)} tam giác` : '',
       ...mir.map(([l, p]) => `${l.padEnd(11)} ${k(p.calls)} lệnh vẽ, ${k(p.tris)} tam giác (${Math.round(p.rate * 100)}% số khung)`),
-      `Đồ hoạ: ${this.gfx.label}${this.gfx.auto ? ' (tự hạ: bật)' : ''}  •  tỉ lệ điểm ảnh ${this.renderer.getPixelRatio().toFixed(2)}`,
+      `Đồ hoạ: ${this.gfx.label}${this.gfx.auto ? ' (tự hạ: bật)' : ''}  •  vẽ ${this.postfx ? `${this.postfx.mainSize.x}×${this.postfx.mainSize.y}` : ""} → màn hình ${this.renderer.domElement.width}×${this.renderer.domElement.height}`,
       vram ? `Textures: ${vram.rendererTextures} (${vram.ktx2Textures} KTX2)  •  Geometries: ${vram.rendererGeometries}` : '',
       vram ? `VRAM ước tính: ${vram.totalVramMB.toFixed(1)} MB / ${vram.budgetMB} MB (Tex ${vram.textureVramMB.toFixed(1)}, Geo ${vram.geometryVramMB.toFixed(1)})` : '',
       vram ? `KTX2+Meshopt: ${(vram.ktx2Enabled && vram.meshoptEnabled) ? 'ON' : 'OFF'}${fmtTags ? '  •  ' + fmtTags : ''}` : '',

@@ -4,13 +4,15 @@ import { ViosVehicle } from './physics.js';
 import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js';
 import { LAYER_MAIN_ONLY } from './city_nt.js';
 import { RealMirrorSystem } from './mirrors.js';
-import { GraphicsQuality, PerfPanel } from './graphics.js';
+import { GraphicsQuality, PerfPanel, GFX_PRESETS } from './graphics.js';
+import { DynamicResolution } from './dynamic_resolution.js';
 import { DashCluster } from './cluster.js';
 import { VehicleAudio } from './audio.js';
 import { VehicleHUD } from './hud.js';
 import { RobloxGamepadController, SteerController } from './gamepad.js';
 import { CockpitHead } from './cockpitcam.js';
 import { PostFX } from './postfx.js';
+import { markReactive } from './taa_pass.js';
 import { PlayerCharacter } from './character.js';
 import { WeatherSystem } from './weather.js';
 import { VehicleVFX } from './vfx_car.js';
@@ -52,7 +54,10 @@ async function boot() {
 
     // WebGL2 Renderer with ACES Filmic PBR Tone Mapping & Soft Shadows
     const container = document.getElementById('canvas-container');
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // Khử răng cưa của trình duyệt chỉ cần cho chế độ Thấp (các chế độ khác đã có TAA); bật thừa thì tốn băng thông bộ nhớ
+    let lowGfx = false;
+    try { lowGfx = localStorage.getItem('vios.gfx') === 'Thap'; } catch (_) { /* trình duyệt chặn lưu */ }
+    const renderer = new THREE.WebGLRenderer({ antialias: lowGfx, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -101,6 +106,8 @@ async function boot() {
     const mirrors = new RealMirrorSystem(renderer, scene, car, { eyeModel: VIOS_SPEC.eyeModel });
     // [MỚI chân thật vật liệu] nhựa đen / crôm / cao su / mâm / biển số tách vật liệu riêng (sau khi gương đã lấy mặt kính)
     car.applyRegionMaterials();
+    // hộp bao xe trong toạ độ carGroup (gốc = trọng tâm): TAA dời điểm ảnh trong hộp theo xe nên thân xe không nhoè
+    postfx.setDynamicObject(car.carGroup, new THREE.Box3(new THREE.Vector3(-1.02, 0.04 - car.comHeightOffset, -2.3), new THREE.Vector3(1.02, 1.56 - car.comHeightOffset, 2.3)));
     // [MỚI] Đồng hồ sống trên táp-lô (vòng tua, tốc độ, số, đèn báo)
     const dash = new DashCluster(car);
     const audio = new VehicleAudio();
@@ -112,6 +119,7 @@ async function boot() {
       },
     });
     const vfx = new VehicleVFX(scene, car);
+    for (const m of [weather.rainMat, weather.splashMat, vfx.smokeMat]) markReactive(m);
     const minimap = new GPSMinimap('minimap-canvas');
     if (map.city?.data) minimap.init(map.city.data, map.poiData || null);
     let missions = null;
@@ -119,13 +127,16 @@ async function boot() {
     // [HIỆU NĂNG] chế độ đồ hoạ Thấp/Vừa/Cao (nhớ lựa chọn) + bảng hiệu năng F3
     const elGfx = document.getElementById('gfx-select');
     const elGfxAuto = document.getElementById('btn-gfx-auto');
+    let dynRes = null; // tự chỉnh độ phân giải, tạo sau khi có bộ đo GPU
     const gfx = new GraphicsQuality({
       renderer, map, mirrors,
       onChange: (name, reason) => {
         // [GHÉP] Hậu kỳ của Antigravity (postfx.js) đi theo chế độ đồ hoạ: Thấp = tắt hậu kỳ, Vừa = bloom + chỉnh màu,
-        // Cao = thêm GTAO (bóng góc khuất, tốn thêm một lượt vẽ cảnh). Gộp làm một ô chọn duy nhất.
-        const pq = { Thap: 'low', Vua: 'high', Cao: 'ultra' }[name] || 'high';
+        // Cao/Siêu thực = thêm GTAO (bóng góc khuất). Gộp làm một ô chọn duy nhất.
+        const pq = { Thap: 'low', Vua: 'high', Cao: 'ultra', SieuThuc: 'max' }[name] || 'high';
         postfx.setQuality(pq);
+        dynRes?.restart();
+        postfx.renderScale = GFX_PRESETS[name].renderScale;
         postfx.setSize(window.innerWidth, window.innerHeight);
         features?.preset(name);
         if (elGfx && elGfx.value !== name) elGfx.value = name;
@@ -146,9 +157,12 @@ async function boot() {
       elGfxAuto.classList.toggle('active', gfx.auto);
     };
     updateGfxAutoBtn();
-    elGfxAuto?.addEventListener('click', () => { gfx.setAuto(!gfx.auto); updateGfxAutoBtn(); });
+    elGfxAuto?.addEventListener('click', () => { gfx.setAuto(!gfx.auto); dynRes.enabled = gfx.auto; if (!gfx.auto) { dynRes.restart(); postfx.setRenderScale(gfx.preset.renderScale); } updateGfxAutoBtn(); });
     const gpu = new GpuTimer(renderer);
     postfx.gpu = gpu;
+    dynRes = new DynamicResolution(gpu, (k) => postfx.setRenderScale(gfx.preset.renderScale * k));
+    dynRes.enabled = gfx.auto;
+    gfx.dyn = dynRes;
     const perf = new PerfPanel({ renderer, mirrors, map, gfx, world, postfx, assets: map.assets, scene, gpu });
     // [MỚI khuôn thành phố] HUD: tên đường thật (OSM) khi ở Nha Trang; 3 bản đồ kia tính vùng theo toạ độ trước khi dời
     hud.otherOffset = OFS;
@@ -1056,8 +1070,8 @@ async function boot() {
         map.city.setRoadReflection(
           roadRefl.active ? roadRefl.texture : null,
           roadRefl.active ? (map._isNight ? 0.92 : 0.65) : 0.0,
-          roadRefl.drawingBufferSize.x,
-          roadRefl.drawingBufferSize.y
+          postfx.mainSize.x,
+          postfx.mainSize.y
         );
       } else if (map.city?.setRoadReflection) {
         roadRefl.active = false;
@@ -1068,6 +1082,7 @@ async function boot() {
       postfx.render(frameDt);
       perf.frame(frameDt, physMs, nSteps, performance.now() - tDraw0);
       gfx.update(frameDt, paused);
+      if (gfx.name !== 'Thap') dynRes.update(frameDt, paused);
 
       const passby = map.trafficNT?.getNearestPassby ? map.trafficNT.getNearestPassby(focusPos, carLv, yawRad) : null;
       audio.update(car, !player.active && camMode === 'Cockpit', {
@@ -1089,7 +1104,7 @@ async function boot() {
     // ?perf=1: tự đo hiệu năng 3 góc × 3 chế độ (xem perf_bench.js)
     if (new URLSearchParams(location.search).get('perf') === '1') {
       import('./perf_bench.js')
-        .then((m) => m.runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCamMode }))
+        .then((m) => m.runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCamMode, mainSize: () => postfx.mainSize }))
         .catch((e) => { window.__PERF_ERROR__ = String(e); console.error(e); });
     }
   } catch (err) {

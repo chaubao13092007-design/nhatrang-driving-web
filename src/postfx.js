@@ -4,9 +4,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PostChain, ORDER } from './core/post_chain.js';
+import { TAAPass } from './taa_pass.js';
+import { FSR1 } from './fsr1_pass.js';
 
 // Cinematic colour grading + subtle directional sun atmospheric glare (linear HDR space, before ACES)
 const GradingShader = {
@@ -150,6 +151,7 @@ export class PostFX {
     this._mode = 'dawn';
     this._sunVec = new THREE.Vector3();
     this._camFwd = new THREE.Vector3();
+    this._size = new THREE.Vector2();
 
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -160,22 +162,33 @@ export class PostFX {
       type: THREE.HalfFloatType,
       samples: 0,
     });
+    // Độ sâu của lượt vẽ chính dùng lại cho GTAO và TAA → không phải vẽ cảnh thêm lần nào
+    rt.depthTexture = new THREE.DepthTexture(rt.width, rt.height, THREE.UnsignedIntType);
     this.composer = new EffectComposer(renderer, rt);
+    this.composer.renderToScreen = false; // bước cuối là FSR1 (phóng + làm nét) vẽ ra màn hình
     this.chain = new PostChain(this.composer);
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
+    this.fsr = new FSR1();
+    this.renderScale = 1; // độ phân giải vẽ cảnh / độ phân giải màn hình
+    this.frame = 0;
+    this.composer._pixelRatio = 1;
 
     this.renderPass = new RenderPass(scene, camera);
+    const mainRender = this.renderPass.render.bind(this.renderPass);
+    this.renderPass.render = (r, writeBuffer, readBuffer, ...rest) => {
+      mainRender(r, writeBuffer, readBuffer, ...rest);
+      this.taa.sceneDepth = readBuffer.depthTexture;
+      this.gtao.gtaoMaterial.uniforms.tDepth.value = this.gtao.pdMaterial.uniforms.tDepth.value = readBuffer.depthTexture;
+    };
     this.chain.add('main', ORDER.MAIN, this.renderPass, 'chính');
 
     // Ground-Truth Ambient Occlusion (ray-traced-style contact shadows under cars, curbs, walls, towers)
     this.gtao = new GTAOPass(scene, camera, w, h);
     this.gtao.output = GTAOPass.OUTPUT.Default;
     this.gtao.blendIntensity = 0.65;
-    // CRITICAL: nt_city_*.glb omits vertex NORMAL attributes (uses flatShading on MeshStandardMaterial);
-    // without flatShading on GTAOPass's override normalMaterial, OSM roads/ground/buildings write zero normals -> black AO!
-    this.gtao.normalMaterial.flatShading = true;
-    this.gtao.normalMaterial.needsUpdate = true;
+    // Pháp tuyến dựng lại từ độ sâu của lượt vẽ chính: đúng cả lưới phố không có pháp tuyến, lá cây đục lỗ và cây đung đưa,
+    // và bỏ hẳn lượt vẽ cảnh thứ hai của GTAO.
+    this.gtao.setGBuffer(rt.depthTexture, undefined);
+    this.gtao.normalRenderTarget.setSize(1, 1);
     this.gtao.updateGtaoMaterial({
       radius: 1.25,
       distanceExponent: 1.6,
@@ -195,29 +208,16 @@ export class PostFX {
       samples: 16,
     });
 
-    // Cache danh sách vật cần ẩn khỏi lượt GTAO (không gọi scene.traverse mỗi khung hình!)
-    let gtaoHidden = null;
-    let gtaoLastCount = -1;
-    const origOverride = this.gtao.overrideVisibility.bind(this.gtao);
-    this.gtao.overrideVisibility = () => {
-      origOverride();
-      const curCount = this.scene.children.length;
-      if (!gtaoHidden || curCount !== gtaoLastCount) {
-        gtaoHidden = [];
-        this.scene.traverse((obj) => {
-          if (obj.isSky || obj.userData?.ignoreGTAO || obj.isSprite) gtaoHidden.push(obj);
-        });
-        gtaoLastCount = curCount;
-      }
-      for (let i = 0; i < gtaoHidden.length; i++) gtaoHidden[i].visible = false;
-    };
-
     // Run AO at scaled resolution for smooth high FPS (0.45 on 'high', 0.60 on 'ultra')
     const gtaoSetSize = this.gtao.setSize.bind(this.gtao);
     this._gtaoScale = 0.60;
-    this.gtao.setSize = (sw, sh) =>
+    this.gtao.setSize = (sw, sh) => {
       gtaoSetSize(Math.max(1, Math.floor(sw * this._gtaoScale)), Math.max(1, Math.floor(sh * this._gtaoScale)));
+      this.gtao.normalRenderTarget.setSize(1, 1);
+    };
+    this.taa = new TAAPass(camera);
     this.chain.add('gtao', ORDER.SCREEN_SPACE, this.gtao, 'GTAO');
+    this.chain.add('taa', ORDER.TAA, this.taa);
 
     // Bloom nửa độ phân giải: ánh sáng mềm tương đương nhưng nhẹ ~4× chi phí fill-rate
     this.bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))), 0.30, 0.58, 0.94);
@@ -230,13 +230,10 @@ export class PostFX {
     this.grading.uniforms.uAspect.value = w / Math.max(1, h);
     this.chain.add('grading', ORDER.GRADE, this.grading);
 
-    this.smaa = new SMAAPass(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)));
-    this.chain.add('smaa', ORDER.AA_UPSCALE, this.smaa);
-
     this.output = new OutputPass();
     this.chain.add('output', ORDER.OUTPUT, this.output);
 
-    this.composer.setSize(w, h);
+    this.setSize(w, h);
     this.setTimeProfile('dawn');
     this.setQuality(this.quality);
   }
@@ -247,28 +244,41 @@ export class PostFX {
   // Đoạn đang vẽ (cho bảng F3)
   get activeStage() { return this.chain.activeStage; }
 
+  // Cỡ thật của lượt vẽ chính (điểm ảnh); shader dùng gl_FragCoord phải chia cho cỡ này
+  get mainSize() {
+    if (this.quality === 'low') return this.renderer.getDrawingBufferSize(this._size);
+    return this._size.set(this.composer.renderTarget1.width, this.composer.renderTarget1.height);
+  }
+
+  setRenderScale(scale) {
+    if (Math.abs(scale - this.renderScale) < 1e-3) return;
+    this.renderScale = scale;
+    this.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  // Xe người chơi: hộp bao để TAA dời điểm ảnh theo xe
+  setDynamicObject(object, box) { this.taa.dyn = { object, box }; }
+
   setSize(w, h) {
-    this.composer.setPixelRatio(this.renderer.getPixelRatio());
-    this.composer.setSize(w, h);
+    const k = this.renderer.getPixelRatio() * this.renderScale;
+    this.composer._pixelRatio = 1; // tính sẵn cỡ nguyên để mọi pass khớp từng điểm ảnh
+    this.composer.setSize(Math.max(16, Math.round(w * k)), Math.max(16, Math.round(h * k)));
     this.grading.uniforms.uAspect.value = w / Math.max(1, h);
     this.grading.uniforms.uTexelSize.value.set(1 / Math.max(1, w), 1 / Math.max(1, h));
   }
 
   setQuality(q) {
     this.quality = q;
-    this.smaa.enabled = q !== 'low';
-    this.gtao.enabled = q === 'ultra'; // [HIỆU NĂNG] GTAO vẽ lại cả cảnh thêm một lượt → chỉ bật ở chế độ Cao
-    if (q === 'ultra') {
-      this._gtaoScale = 0.60;
+    this.taa.enabled = q !== 'low';
+    this.taa.reset = true;
+    this.gtao.enabled = q === 'ultra' || q === 'max';
+    if (q === 'ultra' || q === 'max') {
+      this._gtaoScale = q === 'max' ? 0.75 : 0.55;
       this.gtao.blendIntensity = 0.65;
-      this.gtao.updateGtaoMaterial({ radius: 1.25, distanceExponent: 1.6, thickness: 1.9, scale: 1.0, samples: 12, distanceFallOff: 1.0, screenSpaceRadius: false });
-    } else if (q === 'high') {
-      this._gtaoScale = 0.45;
-      this.gtao.blendIntensity = 0.52;
-      this.gtao.updateGtaoMaterial({ radius: 1.20, distanceExponent: 1.6, thickness: 1.8, scale: 1.0, samples: 8, distanceFallOff: 1.0, screenSpaceRadius: false });
+      this.gtao.updateGtaoMaterial({ radius: 1.25, distanceExponent: 1.6, thickness: 1.9, scale: 1.0, samples: q === 'max' ? 14 : 8, distanceFallOff: 1.0, screenSpaceRadius: false }); // TAA làm mịn thêm
     }
-    this.grading.uniforms.uSharpen.value = q === 'low' ? 0.0 : 0.18;
-    this.grading.uniforms.uGrain.value = q === 'low' ? 0.0 : 0.013;
+    this.grading.uniforms.uSharpen.value = 0; // làm nét và hạt phim do FSR1 lo ở bước cuối
+    this.grading.uniforms.uGrain.value = 0;
     this.bloom.enabled = q !== 'low';
     this.grading.enabled = q !== 'low';
   }
@@ -334,6 +344,13 @@ export class PostFX {
       }
       return;
     }
+    const undo = this.taa.applyJitter(this.frame++);
     this.composer.render(dt);
+    undo();
+    const t = this.gpu?.begin('phóng + nét');
+    const size = this.renderer.getDrawingBufferSize(this._size);
+    this.fsr.rcas.uniforms.uTime.value = this.grading.uniforms.uTime.value;
+    this.fsr.render(this.renderer, this.composer.readBuffer, size.x, size.y);
+    this.gpu?.end(t);
   }
 }

@@ -1,5 +1,5 @@
 // =====================================================================================
-// ĐO HIỆU NĂNG TRONG GAME: mở trang với ?perf=1 — tự chạy 3 góc × 3 chế độ đồ hoạ, hiện JSON + nút Sao chép.
+// ĐO HIỆU NĂNG TRONG GAME: mở trang với ?perf=1 — tự chạy 3 góc × 4 chế độ đồ hoạ, hiện JSON + nút Sao chép.
 // Không cần cài gì. test/perf/run_gpu.ts cũng dùng đúng mã này (đọc window.__PERF_RESULT__).
 // Tuỳ chọn: ?perf=1&perfWarm=4&perfDur=5 (giây chờ nạp / giây đo mỗi mẫu).
 // =====================================================================================
@@ -10,7 +10,7 @@ const VIEWS = [
   { id: 'khanhle', label: 'Đèo Khánh Lê', tp: 'pass', cam: 'Chase' },
   { id: 'cockpit', label: 'Khoang lái (Trần Phú)', tp: 'nhatrang', cam: 'Cockpit' },
 ];
-const MODES = ['Thap', 'Vua', 'Cao'];
+const MODES = ['Thap', 'Vua', 'Cao', 'SieuThuc'];
 const MIN_FRAMES = 5;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -76,7 +76,7 @@ function showResult({ box, status }, result) {
   box.append(area, btn);
 }
 
-export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCamMode }) {
+export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCamMode, mainSize }) {
   const q = new URLSearchParams(location.search);
   const num = (k, d) => (q.has(k) && Number(q.get(k)) >= 0 ? Number(q.get(k)) : d);
   const warmS = num('perfWarm', 4), durS = num('perfDur', 5);
@@ -96,6 +96,8 @@ export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCam
     results: [],
   };
   const before = { name: gfx.name, auto: gfx.auto };
+  const dynOn = gfx.dyn?.enabled;
+  if (gfx.dyn) gfx.dyn.enabled = false; // đo ở độ phân giải gốc của từng chế độ
   gfx.auto = false; // không cho tự hạ đồ hoạ giữa lúc đo (không lưu vào trình duyệt)
   try {
     let i = 0;
@@ -112,7 +114,7 @@ export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCam
         for (let k = 0; k < 6; k++) await nextFrame(); // chờ kết quả GPU về trễ
         const g = gpuAverage(sink);
         gpu.close(sink);
-        const c = renderer.domElement;
+        const c = renderer.domElement, m = mainSize();
         result.results.push({
           mode: gfx.label,
           view: view.id,
@@ -123,6 +125,7 @@ export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCam
           drawingBuffer: [c.width, c.height],
           megapixels: +((c.width * c.height) / 1e6).toFixed(2),
           pixelRatio: renderer.getPixelRatio(),
+          renderSize: [m.x, m.y], // cỡ vẽ cảnh thật, trước khi FSR phóng lên
         });
       }
     }
@@ -135,6 +138,7 @@ export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCam
   } finally {
     gfx.set(before.name, { persist: false });
     gfx.auto = before.auto;
+    if (gfx.dyn) gfx.dyn.enabled = dynOn;
     setCamMode('Chase');
     teleportTo('nhatrang', true);
   }
