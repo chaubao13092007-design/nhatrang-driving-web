@@ -24,7 +24,8 @@ registerFeature({
   fixedStep(dt, ctx) {
     const T = ctx.map.trafficNT, g = ctx.car.carGroup.position;
     if (!T || g.x < ctx.cityWestLimit) return;
-    if (lx !== null && Math.hypot(g.x - lx, g.z - lz) > 90) T.reset(); // vừa dịch chuyển
+    const jump = lx === null ? 0 : Math.hypot(g.x - lx, g.z - lz);
+    if (jump > 90) T.reset(); else if (jump > 1.5) T.clearAround(g.x, g.z, 14); // vừa dịch chuyển hoặc đặt lại xe
     lx = g.x; lz = g.z;
     f.set(0, 0, -1).applyQuaternion(ctx.car.carGroup.quaternion);
     P.x = g.x; P.z = g.z; P.yaw = Math.atan2(f.x, f.z); P.v = ctx.car.speedMS;

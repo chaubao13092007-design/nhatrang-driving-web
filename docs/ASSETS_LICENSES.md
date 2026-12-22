@@ -22,7 +22,6 @@ Kiểm kê ngày 22/12/2026. Chỉ ghi những gì có bằng chứng trong repo
 | `tram_huong.glb` | `tools/city/build_tramhuong.py`; ảnh thật trên mạng chỉ làm tham khảo (ghi chú trong script) | Tự dựng trong dự án |
 | `longson_buddha.glb` | `tools/city/build_buddha.py` | Tự dựng trong dự án |
 | `nt_shop_kit.glb` | `tools/city/build_shop_kit.py` (dùng texture `NT_Shops_Color`, xem mục 3) | Hình khối tự dựng; texture CHƯA RÕ |
-| `nt_traffic_kit.glb` | `tools/city/build_traffic_kit.py` | Tự dựng trong dự án |
 | `nt_plants.glb` | Có từ commit `44f89ef`; repo không có script dựng | **CHƯA RÕ** — cần chủ dự án bổ sung |
 | `nt_vista.glb` (địa hình xa) | Có từ commit `44f89ef`; không có script dựng (ghi chú `world.js`: khớp DEM GLO-30) | **CHƯA RÕ** — cần chủ dự án bổ sung |
 

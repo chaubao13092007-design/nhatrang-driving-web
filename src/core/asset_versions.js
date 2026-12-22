@@ -157,7 +157,6 @@ export const ASSET_VERSIONS = {
   "assets/models/nt_city_water.glb": '260e24a0',
   "assets/models/nt_plants.glb": '6a1bbb02',
   "assets/models/nt_shop_kit.glb": 'bd0035b7',
-  "assets/models/nt_traffic_kit.glb": '7f172bde',
   "assets/models/nt_vista.glb": '6953d53b',
   "assets/models/player_char.glb": '8c8af1c7',
   "assets/models/tram_huong.glb": 'e1903fe5',
