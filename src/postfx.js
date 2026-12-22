@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { PostChain, ORDER } from './core/post_chain.js';
 
 // Cinematic colour grading + subtle directional sun atmospheric glare (linear HDR space, before ACES)
 const GradingShader = {
@@ -160,11 +161,12 @@ export class PostFX {
       samples: 0,
     });
     this.composer = new EffectComposer(renderer, rt);
+    this.chain = new PostChain(this.composer);
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
 
     this.renderPass = new RenderPass(scene, camera);
-    this.composer.addPass(this.renderPass);
+    this.chain.add('main', ORDER.MAIN, this.renderPass, 'chính');
 
     // Ground-Truth Ambient Occlusion (ray-traced-style contact shadows under cars, curbs, walls, towers)
     this.gtao = new GTAOPass(scene, camera, w, h);
@@ -215,45 +217,32 @@ export class PostFX {
     this._gtaoScale = 0.60;
     this.gtao.setSize = (sw, sh) =>
       gtaoSetSize(Math.max(1, Math.floor(sw * this._gtaoScale)), Math.max(1, Math.floor(sh * this._gtaoScale)));
-    this.composer.addPass(this.gtao);
+    this.chain.add('gtao', ORDER.SCREEN_SPACE, this.gtao, 'GTAO');
 
     // Bloom nửa độ phân giải: ánh sáng mềm tương đương nhưng nhẹ ~4× chi phí fill-rate
     this.bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))), 0.30, 0.58, 0.94);
     const bloomSetSize = this.bloom.setSize.bind(this.bloom);
     this.bloom.setSize = (sw, sh) =>
       bloomSetSize(Math.max(1, Math.floor(sw * 0.5)), Math.max(1, Math.floor(sh * 0.5)));
-    this.composer.addPass(this.bloom);
+    this.chain.add('bloom', ORDER.BLOOM, this.bloom);
 
     this.grading = new ShaderPass(GradingShader);
     this.grading.uniforms.uAspect.value = w / Math.max(1, h);
-    this.composer.addPass(this.grading);
+    this.chain.add('grading', ORDER.GRADE, this.grading);
 
     this.smaa = new SMAAPass(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)));
-    this.composer.addPass(this.smaa);
+    this.chain.add('smaa', ORDER.AA_UPSCALE, this.smaa);
 
     this.output = new OutputPass();
-    this.composer.addPass(this.output);
-
-    // Track which post-processing stage is rendering so PerfPanel (F3) breaks down Main vs GTAO vs Bloom/FX cleanly
-    this.activeStage = null;
-    const tagPass = (pass, stage) => {
-      const orig = pass.render.bind(pass);
-      pass.render = (...args) => {
-        const prev = this.activeStage;
-        this.activeStage = stage;
-        try { return orig(...args); } finally { this.activeStage = prev; }
-      };
-    };
-    tagPass(this.renderPass, 'chính');
-    tagPass(this.gtao, 'GTAO');
-    tagPass(this.bloom, 'hậu kỳ');
-    tagPass(this.grading, 'hậu kỳ');
-    tagPass(this.output, 'hậu kỳ');
+    this.chain.add('output', ORDER.OUTPUT, this.output);
 
     this.composer.setSize(w, h);
     this.setTimeProfile('dawn');
     this.setQuality(this.quality);
   }
+
+  // Đoạn đang vẽ (cho bảng F3)
+  get activeStage() { return this.chain.activeStage; }
 
   setSize(w, h) {
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
@@ -330,13 +319,13 @@ export class PostFX {
 
   render(dt) {
     if (this.quality === 'low') {
-      const prev = this.activeStage;
-      this.activeStage = 'chính';
+      const prev = this.chain.activeStage;
+      this.chain.activeStage = 'chính';
       try {
         this.renderer.setRenderTarget(null);
         this.renderer.render(this.scene, this.camera);
       } finally {
-        this.activeStage = prev;
+        this.chain.activeStage = prev;
       }
       return;
     }

@@ -487,11 +487,11 @@ function makeContactShadowTexture(trackHalf, wbHalf) {
 }
 
 export class ViosVehicle {
-  constructor(RAPIER, world, scene) {
+  constructor(RAPIER, world, scene, config = VIOS_CONFIG) {
     this.RAPIER = RAPIER;
     this.world = world;
     this.scene = scene;
-    this.C = VIOS_CONFIG;
+    this.C = config; // thông số xe, xem core/vehicle_spec.js
 
     // Visual Root tracking Rapier chassis RigidBody
     this.carGroup = new THREE.Group();

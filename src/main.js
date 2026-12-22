@@ -17,6 +17,10 @@ import { VehicleVFX } from './vfx_car.js?v=20261221aaa4';
 import { GPSMinimap } from './minimap.js?v=20261221aaa4';
 import { MissionManager } from './missions.js?v=20261221aaa4';
 import { PlanarRoadReflection } from './road_reflection.js?v=20261221aaa4';
+import { FeatureHost } from './core/features.js';
+import { Keymap } from './core/keymap.js';
+import { VIOS_SPEC } from './core/vehicle_spec.js';
+import './features/index.js'; // các tính năng tự đăng ký khi nạp
 
 // [MỚI khuôn thành phố] Nha Trang dựng 1:1 từ OSM, gốc (0,0) = tâm Tháp Trầm Hương. Điểm xuất phát lấy từ
 // assets/data/nt_city.json (Trần Phú, làn phải chiều đi lên phía bắc, ~70 m phía nam tâm tháp); số dưới đây chỉ là dự phòng.
@@ -80,7 +84,7 @@ async function boot() {
 
     // Load Toyota Vios 1.5E MT GLB & Physics
     setProgress(97, 'Đang lắp ráp xe Toyota Vios 1.5E MT (số sàn 5 cấp)...');
-    const car = new ViosVehicle(RAPIER, world, scene);
+    const car = new ViosVehicle(RAPIER, world, scene, VIOS_SPEC.config);
     const viosGltf = await map.loadGLB('./assets/models/vios_15emt.glb?v=20261221p0ktx2'); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số + Meshopt -noq + KTX2 UASTC
     car.attachGLB(viosGltf.scene);
     map.prepareAt(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.z); // [HIỆU NĂNG] nạp va chạm quanh điểm xuất phát trước khi đặt xe
@@ -92,7 +96,7 @@ async function boot() {
 
     // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
     // Mắt người lái trong toạ độ mô hình xe = vị trí camera khoang lái bên dưới (-0.34, 1.19, -0.08) đổi trục.
-    const mirrors = new RealMirrorSystem(renderer, scene, car, { eyeModel: new THREE.Vector3(0.34, 1.19, 0.08) });
+    const mirrors = new RealMirrorSystem(renderer, scene, car, { eyeModel: VIOS_SPEC.eyeModel });
     // [MỚI chân thật vật liệu] nhựa đen / crôm / cao su / mâm / biển số tách vật liệu riêng (sau khi gương đã lấy mặt kính)
     car.applyRegionMaterials();
     // [MỚI] Đồng hồ sống trên táp-lô (vòng tua, tốc độ, số, đèn báo)
@@ -109,6 +113,7 @@ async function boot() {
     const minimap = new GPSMinimap('minimap-canvas');
     if (map.city?.data) minimap.init(map.city.data, map.poiData || null);
     let missions = null;
+    let features = null; // tạo sau khi mọi thứ sẵn sàng, xem cuối boot()
     // [HIỆU NĂNG] chế độ đồ hoạ Thấp/Vừa/Cao (nhớ lựa chọn) + bảng hiệu năng F3
     const elGfx = document.getElementById('gfx-select');
     const elGfxAuto = document.getElementById('btn-gfx-auto');
@@ -120,6 +125,7 @@ async function boot() {
         const pq = { Thap: 'low', Vua: 'high', Cao: 'ultra' }[name] || 'high';
         postfx.setQuality(pq);
         postfx.setSize(window.innerWidth, window.innerHeight);
+        features?.preset(name);
         if (elGfx && elGfx.value !== name) elGfx.value = name;
         if (reason) hud.showToast(`Đã tự hạ đồ hoạ xuống ${gfx.label} (${reason}) — chỉnh lại ở thanh trên`, 4200);
       },
@@ -153,6 +159,7 @@ async function boot() {
     let cinemaYaw = 0.65, cinemaPitch = 0.22, cinemaDist = 7.8;
     const setCamMode = (m) => {
       camMode = m;
+      if (features) { features.ctx.camMode = m; features.cameraMode(m); }
       mouseYaw = 0; mousePitch = 0;
       camera.fov = (m === 'Cockpit' ? 60 : (m === 'Hood' ? 64 : 62)) + fovOffset;
       camera.updateProjectionMatrix();
@@ -173,7 +180,8 @@ async function boot() {
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
     // Input & Camera State
-    const keys = {};
+    const keymap = new Keymap({ isOnFoot: () => player.active });
+    const keys = keymap.keys;
     let steerMode = 'Pad'; // 'Pad' = auto-return, 'Real' = hold-angle wheel (K)
     let steerModeChosen = false;
     let steerAngle = 0;
@@ -537,99 +545,54 @@ async function boot() {
 
     document.body.classList.toggle('pad-layout-2', gamepad.layout === 2);
 
-    window.addEventListener('keydown', (e) => {
-      audio.init();
-      const code = e.code;
-      if (code === 'F3') e.preventDefault(); // cả khi giữ phím (lặp phím) cũng không mở ô tìm kiếm của Chrome
-      if (keys[code]) return;
-      keys[code] = true;
-
-      if (code === 'F3') {
-        perf.toggle(); // [HIỆU NĂNG] bảng hiệu năng (Chrome: F3 vốn là "tìm tiếp", đã chặn ở trên)
-      } else if (code === 'KeyP') {
-        toggleOnFoot();
-      } else if (code === 'KeyO') {
-        setCinemaMode(!cinemaMode);
-      } else if (code === 'Escape' && cinemaMode) {
-        setCinemaMode(false);
-      } else if (code === 'Slash') {
-        e.preventDefault();
-        elHelpPanel?.classList.toggle('hidden');
-      } else if (code === 'Digit1') {
-        teleportTo(TELEPORTS.nhatrang);
-      } else if (code === 'Digit2') {
-        teleportTo(TELEPORTS.pass);
-      } else if (code === 'Digit3') {
-        teleportTo(TELEPORTS.dalat);
-      } else if (code === 'Digit4') {
-        teleportTo(TELEPORTS.hanoi);
-      } else if (code === 'Digit5') {
-        teleportTo(TELEPORTS.ga);
-      } else if (code === 'Digit6') {
-        teleportTo(TELEPORTS.haquang2);
-      } else if (player.active) {
-        if (code === 'Space') {
-          e.preventDefault();
-          charJumpQueued = true;
-        } else if (code === 'KeyV') {
-          toggleCam();
-        } else if (code === 'KeyR') {
-          resetCarInPlace();
-        }
-      } else if (code === 'Space') {
-        e.preventDefault();
-        parkingBrakePress();
-      } else if (code === 'KeyE') {
-        shiftResult(car.shiftUp());
-      } else if (code === 'KeyQ') {
-        shiftResult(car.shiftDown());
-      } else if (code === 'KeyI') {
-        // Handled continuously via updateIgnition(dt, held) just like Roblox Studio!
-      } else if (code === 'KeyV') {
-        toggleCam();
-      } else if (code === 'KeyM') {
-        toggleTrans();
-      } else if (code === 'KeyU') {
-        toggleAutoClutch();
-      } else if (code === 'KeyK') {
-        steerMode = steerMode === 'Real' ? 'Pad' : 'Real';
-        steerModeChosen = true;
-        hud.showToast(steerMode === 'Real' ? 'Vô lăng XOAY: giữ = xoay, buông = giữ góc' : 'Vô lăng TAY CẦM: buông = tự về giữa');
-      } else if (code === 'KeyT') {
-        car.tcs = !car.tcs;
-        hud.showToast(`TRC + VSC: ${car.tcs ? 'BẬT' : 'TẮT'}`);
-      } else if (code === 'BracketLeft' || code === 'BracketRight') {
-        fovOffset = THREE.MathUtils.clamp(fovOffset + (code === 'BracketLeft' ? -5 : 5), -20, 25);
-        camera.fov = (camMode === 'Cockpit' ? 60 : 62) + fovOffset;
-        camera.updateProjectionMatrix();
-        hud.showToast(`Góc nhìn FOV: ${Math.round(camera.fov)}°`);
-      } else if (code === 'KeyL') {
-        toggleHeadlight();
-      } else if (code === 'KeyJ') {
-        toggleHighBeam();
-      } else if (code === 'KeyF') {
-        flashHighBeam(); // giữ F thì sáng pha liên tục (xem vòng lặp chính)
-      } else if (code === 'KeyZ') {
-        signalToggle(-1);
-      } else if (code === 'KeyC') {
-        signalToggle(1);
-      } else if (code === 'KeyH') {
-        toggleHazard();
-      } else if (code === 'KeyB') {
-        car.abs = !car.abs;
-        hud.showToast(`ABS: ${car.abs ? 'BẬT' : 'TẮT'}`);
-      } else if (code === 'KeyR') {
-        resetCarInPlace();
-      } else if (code === 'KeyN') {
-        const forced = document.body.classList.toggle('hud-forced');
-        if (camMode === 'Cockpit') hud.showToast(forced ? 'Đã hiện bảng đồng hồ phụ' : 'Đã ẩn bảng đồng hồ phụ (xem đồng hồ trên táp-lô)');
-      }
+    // Bảng phím nằm ở core/keymap.js; ở đây chỉ gắn việc cần làm cho từng hành động
+    window.addEventListener('keydown', () => audio.init()); // trình duyệt chỉ cho phát tiếng sau thao tác đầu tiên
+    keymap.on('perf', () => perf.toggle());
+    keymap.on('on-foot', toggleOnFoot);
+    keymap.on('cinema', () => setCinemaMode(!cinemaMode));
+    keymap.on('escape', () => { if (cinemaMode) setCinemaMode(false); });
+    keymap.on('help', () => elHelpPanel?.classList.toggle('hidden'));
+    for (const id of ['nhatrang', 'pass', 'dalat', 'hanoi', 'ga', 'haquang2']) keymap.on(`tp-${id}`, () => teleportTo(TELEPORTS[id]));
+    keymap.on('camera', toggleCam);
+    keymap.on('reset', resetCarInPlace);
+    keymap.on('jump', () => { charJumpQueued = true; });
+    keymap.on('parking-brake', parkingBrakePress, parkingBrakeRelease);
+    keymap.on('shift-up', () => shiftResult(car.shiftUp()));
+    keymap.on('shift-down', () => shiftResult(car.shiftDown()));
+    keymap.on('transmission', toggleTrans);
+    keymap.on('auto-clutch', toggleAutoClutch);
+    keymap.on('steer-mode', () => {
+      steerMode = steerMode === 'Real' ? 'Pad' : 'Real';
+      steerModeChosen = true;
+      hud.showToast(steerMode === 'Real' ? 'Vô lăng XOAY: giữ = xoay, buông = giữ góc' : 'Vô lăng TAY CẦM: buông = tự về giữa');
     });
-
-    window.addEventListener('keyup', (e) => {
-      keys[e.code] = false;
-      if (!player.active && e.code === 'Space') parkingBrakeRelease();
+    keymap.on('tcs', () => {
+      car.tcs = !car.tcs;
+      hud.showToast(`TRC + VSC: ${car.tcs ? 'BẬT' : 'TẮT'}`);
     });
+    keymap.on('abs', () => {
+      car.abs = !car.abs;
+      hud.showToast(`ABS: ${car.abs ? 'BẬT' : 'TẮT'}`);
+    });
+    const changeFov = (step) => {
+      fovOffset = THREE.MathUtils.clamp(fovOffset + step, -20, 25);
+      camera.fov = (camMode === 'Cockpit' ? 60 : 62) + fovOffset;
+      camera.updateProjectionMatrix();
+      hud.showToast(`Góc nhìn FOV: ${Math.round(camera.fov)}°`);
+    };
+    keymap.on('fov-down', () => changeFov(-5));
+    keymap.on('fov-up', () => changeFov(5));
+    keymap.on('headlight', toggleHeadlight);
+    keymap.on('high-beam', toggleHighBeam);
+    keymap.on('flash', flashHighBeam); // giữ F thì sáng pha liên tục (xem vòng lặp chính)
+    keymap.on('signal-left', () => signalToggle(-1));
+    keymap.on('signal-right', () => signalToggle(1));
+    keymap.on('hazard', toggleHazard);
+    keymap.on('hud-panel', () => {
+      const forced = document.body.classList.toggle('hud-forced');
+      if (camMode === 'Cockpit') hud.showToast(forced ? 'Đã hiện bảng đồng hồ phụ' : 'Đã ẩn bảng đồng hồ phụ (xem đồng hồ trên táp-lô)');
+    });
+    keymap.attach(window);
 
     // [MỚI] Không rê chuột 4 giây thì thanh nút trên cùng mờ đi cho màn hình gọn như đang lái thật
     let idleTimer = 0;
@@ -737,6 +700,17 @@ async function boot() {
       if (wm === 'rain' || wm === 'storm') car.headlightsOn = true;
       e.target.blur();
     });
+
+    // Các tính năng cắm thêm (src/features/) dùng chung hộp đồ nghề này
+    const ctx = {
+      THREE, RAPIER, world, scene, camera, renderer, postfx, map, car, player, mirrors, dash, audio, hud, weather, vfx,
+      minimap, missions, gfx, head, keymap, gamepad, spec: VIOS_SPEC, teleportTo, teleports: TELEPORTS,
+      camMode, paused: false, frame: 0, time: 0, speedKmh: 0, surface: 'asphalt', input: {},
+    };
+    features = new FeatureHost(ctx);
+    await features.initAll();
+    features.preset(gfx.name);
+    window.__SIM.features = features; window.__SIM.keymap = keymap;
 
     // Hide loading screen
     setProgress(100, 'Sẵn sàng!');
@@ -864,6 +838,8 @@ async function boot() {
       const inSand = cpNow.x > NT_WEST_LIMIT && cpNow.y < 1.25 && cpNow.x > coastSandX;
       const curSurface = inSand ? 'sand' : 'asphalt';
       const physEnv = { wetness: weather.wetness, surface: curSurface };
+      ctx.paused = paused; ctx.surface = curSurface; ctx.time = now / 1000; ctx.frame++;
+      ctx.input.throttle = thr; ctx.input.brake = brk; ctx.input.clutch = clu; ctx.input.steer = steerAngle;
       while (accumulator >= FIXED_DT) {
         nSteps++;
         car.step(FIXED_DT, {
@@ -876,6 +852,7 @@ async function boot() {
         }, physEnv);
         world.step();
         head.step(FIXED_DT, car); // [SỬA chân thật] đầu người lái theo gia tốc xe (đứng yên khi tạm dừng)
+        features.fixedStep(FIXED_DT);
         accumulator -= FIXED_DT;
       }
       const physMs = performance.now() - tPhys0;
@@ -1056,6 +1033,8 @@ async function boot() {
         missions.update(frameDt, car, carPos, smoothLongG, smoothLatG);
       }
       if (!player.active) dash.update(frameDt);
+      ctx.speedKmh = speedKmh;
+      features.update(frameDt);
       const tDraw0 = performance.now();
       if (!player.active && !cinemaMode) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
       // Phản chiếu gương mặt phẳng trên đường ướt Trần Phú (chỉ chạy khi đường ướt & đồ hoạ >= Vừa!)
