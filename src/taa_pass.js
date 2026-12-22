@@ -32,6 +32,7 @@ export class TAAPass extends Pass {
     super();
     this.camera = camera;
     this.sceneDepth = null; // PostFX gán mỗi khung
+    this.input = null; // ảnh thay cho readBuffer trong khung này (atmosphere_pass.js gán)
     this.jitterUv = new THREE.Vector2();
     this.reset = true;
     this.hist = [null, null];
@@ -191,7 +192,7 @@ export class TAAPass extends Pass {
 
     const cur = this.hist[this.flip], old = this.hist[1 - this.flip];
     this.flip = 1 - this.flip;
-    u.tColor.value = readBuffer.texture; u.tDepth.value = this.sceneDepth; u.tHist.value = old.texture;
+    u.tColor.value = this.input || readBuffer.texture; this.input = null; u.tDepth.value = this.sceneDepth; u.tHist.value = old.texture;
     u.uReset.value = this.reset ? 1 : 0;
     this.reset = false;
     this.quad.material = this.resolveMat;

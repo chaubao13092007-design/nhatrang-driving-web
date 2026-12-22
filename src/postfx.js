@@ -7,6 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PostChain, ORDER } from './core/post_chain.js';
 import { TAAPass } from './taa_pass.js';
+import { AtmospherePass } from './atmosphere_pass.js';
 import { FSR1 } from './fsr1_pass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
@@ -228,7 +229,9 @@ export class PostFX {
     this.renderPass = new RenderPass(scene, camera);
     const mainRender = this.renderPass.render.bind(this.renderPass);
     this.renderPass.render = (r, writeBuffer, readBuffer, ...rest) => {
+      this.atmos.beginMain();
       mainRender(r, writeBuffer, readBuffer, ...rest);
+      this.atmos.endMain();
       this.taa.sceneDepth = readBuffer.depthTexture;
       this.gtao.gtaoMaterial.uniforms.tDepth.value = this.gtao.pdMaterial.uniforms.tDepth.value = readBuffer.depthTexture;
     };
@@ -275,8 +278,11 @@ export class PostFX {
       gtaoSetSize(Math.max(1, Math.floor(sw * this._gtaoScale)), Math.max(1, Math.floor(sh * this._gtaoScale)));
       this.gtao.normalRenderTarget.setSize(1, 1);
     };
+    this.gtao.blendMaterial.blendSrcAlpha = THREE.ZeroFactor; this.gtao.blendMaterial.blendDstAlpha = THREE.OneFactor; // giữ alpha: độ bóng mặt đường, vật trong suốt bay nhanh
     this.taa = new TAAPass(camera);
+    this.atmos = new AtmospherePass(this);
     this.chain.add('gtao', ORDER.SCREEN_SPACE, this.gtao, 'GTAO');
+    this.chain.add('khong-khi', ORDER.SCREEN_SPACE + 20, this.atmos, 'không khí');
     this.chain.add('taa', ORDER.TAA, this.taa);
 
     // Bloom nửa độ phân giải: ánh sáng mềm tương đương nhưng nhẹ ~4× chi phí fill-rate
@@ -347,6 +353,7 @@ export class PostFX {
     this.renderer.toneMapping = q === 'low' ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
     this.taa.enabled = q !== 'low';
     this.taa.reset = true;
+    this.atmos.enabled = q !== 'low';
     this.gtao.enabled = q === 'ultra' || q === 'max';
     if (q === 'ultra' || q === 'max') {
       this._gtaoScale = 0.5;

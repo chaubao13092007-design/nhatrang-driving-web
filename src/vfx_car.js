@@ -246,7 +246,7 @@ export class VehicleVFX {
 
     // 1) Đèn pha volumetric (dịu nhẹ, chỉ hiện ban đêm hoặc mưa lớn tránh loá trắng ban ngày)
     const hi = car.highBeam || car.flashTimer > 0;
-    const showBeam = !!car.headlightsOn && (isNight || rain > 0.45);
+    const showBeam = !this.realBeam && !!car.headlightsOn && (isNight || rain > 0.45);
     this.beamL.visible = this.beamR.visible = showBeam;
     if (showBeam) {
       this.beamMat.opacity = isNight ? (hi ? 0.095 : 0.055) : 0.028;

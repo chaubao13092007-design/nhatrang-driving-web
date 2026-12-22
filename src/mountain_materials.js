@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { SHOULDER } from './mountain_field.js';
 import { addHeadlightRetro } from './city_nt.js';
+import { writeReflectivity } from './ssr_pass.js';
 
 const SHOULDER_STR = SHOULDER.toFixed(2);
 
@@ -184,9 +185,10 @@ export function roadMaterial(base, U) {
           vec2 _t = (texture2D(normalMap, vNormalMapUv).xy * 2.0 - 1.0) * normalScale * (1.0 - _lit) * (1.0 - _pud) * (1.0 - 0.6 * _lineA); _dn += vec3(_t.x, 0.0, -_t.y) * smoothstep(90.0, 15.0, distance(vMP.xz + uOff, cameraPosition.xz)) * 0.6;
         #endif
         ${BUMP_W} }`);
+    writeReflectivity(sh, '(0.02 + 0.98 * pow(1.0 - max(dot(normalize(vViewPosition), normal), 0.0), 5.0)) * (_pud * 0.96 + smoothstep(0.6, 0.95, uWet) * 0.34 * (1.0 - _lit))');
     addHeadlightRetro(sh, 'vec3(mix(0.020, 0.130, _lineA) * (1.0 - 0.85 * _pud))'); // đèn pha rọi: mặt nhám hắt ngược về phía người lái
   };
-  m.customProgramCacheKey = () => 'mtDuong2';
+  m.customProgramCacheKey = () => 'mtDuong3';
   return m;
 }
 

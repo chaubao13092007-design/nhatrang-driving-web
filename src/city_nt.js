@@ -4,6 +4,7 @@ import { makeTrafficSignKit, buildTrafficSigns } from './traffic_signs.js';
 import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
 import * as THREE from 'three';
 import { fadeOutsideGrid } from './light_grid_2d.js';
+import { writeReflectivity } from './ssr_pass.js';
 import { addTrimeshCollider } from './world_cities.js';
 import { createWaterShaderMaterial } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -56,6 +57,8 @@ function makeRoadMaterial(asphaltMat) {
   m.userData.roadUniforms = roadUniforms;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, roadUniforms);
+    // Fresnel của nước: nhìn là là thì như gương, nhìn thẳng xuống gần như không thấy
+    writeReflectivity(sh, '(0.02 + 0.98 * pow(1.0 - max(_rdView.y, 0.0), 5.0)) * (_rdPuddle * 0.96 + _rdDamp * 0.42) * _rdWetEff * (1.0 - 0.35 * _rdPaint)');
     addHeadlightRetro(sh, 'mix(0.020, 0.120, _rdPaint) * (1.0 - 0.85 * _rdPuddle * _rdWetEff) * (1.0 - 0.45 * _rdDamp * _rdWetEff)');
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRdWPos;')
@@ -233,7 +236,7 @@ function makeRoadMaterial(asphaltMat) {
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad10';
+  m.customProgramCacheKey = () => 'ntRoad11';
   return m;
 }
 

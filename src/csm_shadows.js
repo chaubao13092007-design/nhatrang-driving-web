@@ -14,6 +14,7 @@ const BACK = 460, FRONT = 260, RANGE = BACK + FRONT; // m dọc tia nắng: phí
 const uCsm = new Float32Array(MAX * 4); // mỗi ô: tâm x, tâm y (m, hệ trục nắng), 1/cạnh, độ sâu gốc
 const uInfo = new Float32Array(8); // [số ô, 1/RANGE, số mẫu, pha nhiễu, tan(góc nắng) (0 = không PCSS), bán kính tối thiểu (điểm ảnh), nửa bóng tối đa (m), 0]
 
+export const csmUniforms = { uCsm: { value: uCsm }, uCsmInfo: { value: uInfo } };
 for (const k of ['standard', 'physical', 'lambert', 'phong', 'toon']) {
   const u = THREE.ShaderLib[k].uniforms;
   u.uCsm = { value: uCsm };

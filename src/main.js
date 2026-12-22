@@ -1076,7 +1076,7 @@ async function boot() {
         gpu.end(t);
       }
       // Phản chiếu gương mặt phẳng trên đường ướt Trần Phú (chỉ chạy khi đường ướt & đồ hoạ >= Vừa!)
-      const wantRoadRefl = weather.wetness > 0.42 && gfx.name !== 'Thap' && focusPos.x > NT_WEST_LIMIT && map.city?.getReflectHideList;
+      const wantRoadRefl = !postfx.atmos.ssrOn && weather.wetness > 0.42 && gfx.name !== 'Thap' && focusPos.x > NT_WEST_LIMIT && map.city?.getReflectHideList;
       if (wantRoadRefl) {
         const hideList = [...map.city.getReflectHideList(), weather.rainMesh, weather.splashMesh, vfx.smokePoints, vfx.skidMesh];
         const t = gpu.begin('phản chiếu đường');
