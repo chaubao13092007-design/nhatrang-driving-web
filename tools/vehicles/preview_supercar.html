@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Xem thử supercar_gt</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 13px system-ui, sans-serif; }
+  canvas { display: block; }
+  #ui { position: fixed; left: 8px; top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+  #info { position: fixed; left: 8px; bottom: 8px; color: #fff; text-shadow: 0 0 3px #000; }
+  button { cursor: pointer; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../../vendor/three.module.js", "three/addons/": "../../vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="ui"></div>
+<div id="info"></div>
+<!-- Chạy: python3 server.py 3102 rồi mở http://localhost:3102/tools/vehicles/preview_supercar.html
+     Tham số: ?view=front34|rear34|side|top|front|rear|wheel|cockpit&paint=<id>&steer=<độ>&lights=1&yaw=<độ quay đầu> -->
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { buildSupercarVisual, setPaint, SUPERCAR_PAINTS } from '../../src/car_materials.js';
+
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+// trời chuyển màu + vài tấm sáng để thấy phản chiếu trên sơn
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false,
+  vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `varying vec3 d; void main(){ vec3 n = normalize(d);
+    vec3 c = n.y > 0.0 ? mix(vec3(0.95,0.93,0.9), vec3(0.22,0.42,0.75), pow(n.y, 0.5)) : mix(vec3(0.55,0.52,0.48), vec3(0.09,0.085,0.08), pow(-n.y, 0.3));
+    gl_FragColor = vec4(c, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`,
+});
+const scene = new THREE.Scene();
+const sky = () => new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMat);
+const envScene = new THREE.Scene();
+envScene.add(sky());
+for (const [x, y, z, w, h, i] of [[-8, 6, 2, 1.2, 9, 3], [8, 5, -3, 1.2, 9, 2], [0, 10, 0, 10, 1.5, 2.5]]) {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(i, i, i), side: THREE.DoubleSide }));
+  p.position.set(x, y, z);
+  p.lookAt(0, 0.5, 0);
+  envScene.add(p);
+}
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture;
+scene.add(sky());
+scene.add(new THREE.HemisphereLight(0xdfeaff, 0x8a8078, 1.4));
+
+const sun = new THREE.DirectionalLight(0xfff2e0, 2.6);
+sun.position.set(5, 8, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun);
+
+const fill = new THREE.DirectionalLight(0xbfd4ff, 1.1);
+fill.position.set(-6, 3, -7);
+scene.add(fill);
+
+// đường + vạch kẻ
+const flat = (w, l, color, x, z, y, rough = 0.9) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), new THREE.MeshStandardMaterial({ color, roughness: rough }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, y, z);
+  m.receiveShadow = true;
+  scene.add(m);
+};
+flat(200, 400, 0x3a3b3d, 0, 0, -0.002);
+for (let z = -100; z < 150; z += 6) flat(0.14, 3, 0xdddddd, -1.75, z, 0);
+flat(0.16, 400, 0xd9b23a, 1.9, 0, 0);
+for (let z = 6; z < 150; z += 14) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.0, 0.25), new THREE.MeshStandardMaterial({ color: 0xd03020 }));
+  b.position.set(-4.4, 0.5, z);
+  scene.add(b);
+}
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+const gltf = await loader.loadAsync('../../assets/models/supercar_gt.glb');
+const car = buildSupercarVisual(gltf.scene, { THREE });
+scene.add(car.root);
+setPaint(car.root, q.get('paint') || SUPERCAR_PAINTS[0].id);
+car.steering.rotation.z = THREE.MathUtils.degToRad(+q.get('steer') || 0);
+if (q.get('lights')) for (const k of ['rev', 'turnL', 'turnR', 'brake', 'head']) for (const m of car.lights[k]) m.emissiveIntensity = 2.2;
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.03, 900);
+const VIEWS = {
+  front34: [[4.2, 1.9, 4.6], [0, 0.45, 0.1], 36],
+  rear34: [[-4.0, 1.9, -4.7], [0, 0.45, 0], 36],
+  side: [[7.6, 0.75, 0.1], [0, 0.55, 0.1], 34],
+  top: [[0, 9.0, 0.1], [0, 0, 0.14], 32],
+  front: [[0, 0.9, 7], [0, 0.55, 0], 24],
+  rear: [[0, 0.9, -7], [0, 0.55, 0], 24],
+  wheel: [[2.9, 0.55, 2.0], [0.9, 0.38, 1.25], 24],
+};
+function setView(name) {
+  if (name === 'cockpit') {
+    const e = car.eyeModel;
+    const yaw = THREE.MathUtils.degToRad(+q.get('yaw') || 0), pitch = THREE.MathUtils.degToRad(+(q.get('pitch') ?? -9));
+    camera.position.copy(e);
+    camera.fov = +q.get('fov') || 68;
+    camera.near = 0.04;
+    camera.lookAt(e.x + Math.sin(yaw) * Math.cos(pitch), e.y + Math.sin(pitch), e.z + Math.cos(yaw) * Math.cos(pitch));
+  } else {
+    const [p, t, fov] = VIEWS[name] || VIEWS.front34;
+    camera.position.set(...p);
+    camera.fov = fov;
+    camera.up.set(0, 1, 0);
+    if (name === 'top') camera.up.set(0, 0, 1);
+    camera.lookAt(...t);
+  }
+  camera.updateProjectionMatrix();
+  draw();
+}
+function draw() {
+  renderer.render(scene, camera);
+  let calls = 0, tris = 0;
+  car.root.traverse((o) => { if (o.isMesh) { calls++; tris += o.geometry.index.count / 3; } });
+  document.getElementById('info').textContent = `lệnh vẽ của xe: ${calls} · tam giác: ${Math.round(tris)} · ${JSON.stringify(gltf.scene.getObjectByName('GT_Body').userData.dims)}`;
+}
+
+const ui = document.getElementById('ui');
+const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; ui.appendChild(b); };
+for (const v of [...Object.keys(VIEWS), 'cockpit']) btn(v, () => setView(v));
+for (const p of SUPERCAR_PAINTS) btn(p.name, () => { setPaint(car.root, p.id); draw(); });
+if (q.get('ui') === '0') { ui.remove(); document.getElementById('info').style.display = 'none'; }
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); draw(); });
+setView(q.get('view') || 'front34');
+window.__car = car;
+window.__setView = (v, extra = {}) => { for (const [k, val] of Object.entries(extra)) q.set(k, val); setView(v); };
+window.__paint = (id) => { setPaint(car.root, id); draw(); };
+window.__ready = true;
+</script>
+</body>
+</html>
