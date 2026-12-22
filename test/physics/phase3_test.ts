@@ -256,3 +256,56 @@ Deno.test("Siêu xe có vỏ va chạm riêng (không mượn hình Vios) và l�
   const vios = H.makeCar(world, {});
   assert(vios.hull === VIOS_COLLISION);
 });
+
+// ---------------- [sửa sau bản kiểm tra độc lập vòng 2] ----------------
+Deno.test("Siêu xe phanh nhẹ hay phanh hết cỡ đều dừng hẳn (không bò ~4 km/h), máy không bị ghì dưới cầm chừng", async () => {
+  await H.initRapier();
+  for (const brk of [0.08, 0.15, 1]) {
+    const world = H.makeWorld();
+    const car = H.makeCar(world, { specId: "supercar_gt" });
+    for (let i = 0; i < 120; i++) { car.step(H.DT, CTL({ brake: 1 }), null); world.step(); }
+    for (let i = 0; i < 120 * 3; i++) { car.step(H.DT, CTL({ throttle: 0.3 }), null); world.step(); }
+    assert(car.speedMS * 3.6 > 30);
+    for (let i = 0; i < 120 * 12; i++) { car.step(H.DT, CTL({ brake: brk }), null); world.step(); }
+    assert(Math.abs(car.speedMS) < 0.03, `phanh ${brk}: còn ${car.speedMS * 3.6} km/h`);
+    assert(car.engineOn && car.rpm > car.C.idleRPM - 60, `phanh ${brk}: máy ${car.rpm} v/p`);
+  }
+});
+
+Deno.test("Gỡ xe xoá cả bóng tiếp xúc dưới gầm (gắn thẳng vào scene)", async () => {
+  await H.initRapier();
+  const world = H.makeWorld();
+  const scene = new THREE.Scene();
+  const car = makeVehicle((await import("../../vendor/rapier.es.js")).default, world, scene, "supercar_gt");
+  // headless không nạp model nên tự gắn một bóng giống attachGLB()
+  const mat = new THREE.MeshBasicMaterial({ map: new THREE.Texture() });
+  car.contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 5), mat);
+  scene.add(car.contactShadow);
+  let disposed = 0;
+  mat.addEventListener("dispose", () => disposed++);
+  car.dispose();
+  assertEquals(scene.children.length, 0);
+  assertEquals(disposed, 1);
+  assertEquals(car.contactShadow, null);
+});
+
+Deno.test("Siêu xe gần số xe thật hơn: tối đa > 288 km/h, phanh 100–0 < 33 m", async () => {
+  await H.initRapier();
+  let world = H.makeWorld(0, 20000);
+  let car = H.makeCar(world, { specId: "supercar_gt" });
+  for (let i = 0; i < 120; i++) { car.step(H.DT, CTL({ brake: 1 }), null); world.step(); }
+  let vmax = 0;
+  for (let i = 0; i < 120 * 70; i++) { car.step(H.DT, CTL({ throttle: 1 }), null); world.step(); vmax = Math.max(vmax, car.speedMS * 3.6); }
+  assert(vmax > 288 && vmax < 300, `tối đa ${vmax}`);
+  assert(car.rpm < car.C.revCutRPM, "tối đa do lực cản gió, không phải chạm vạch đỏ");
+  world = H.makeWorld();
+  car = H.makeCar(world, { specId: "supercar_gt" });
+  for (let i = 0; i < 120; i++) { car.step(H.DT, CTL({ brake: 1 }), null); world.step(); }
+  H.setRolling(car, 100 / 3.6, car.gear);
+  const p0 = car.body.translation();
+  let n = 0;
+  while (Math.abs(car.speedMS) > 0.05 && n < 120 * 6) { car.step(H.DT, CTL({ brake: 1 }), null); world.step(); n++; }
+  const p1 = car.body.translation();
+  const d = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+  assert(d > 27 && d < 33, `100-0 ${d}`);
+});

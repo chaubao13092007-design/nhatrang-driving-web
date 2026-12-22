@@ -55,3 +55,13 @@ Siêu xe (ước tính): 0–100 ~3,5 s, 0–200 ~10,6 s, 100–0 ~32 m.
 3. Siêu xe: vỏ va chạm riêng (`spec.collision`), giới hạn lùi 30 km/h (`reverseMaxKmh`). Vios không có hai khoá này nên
    chạy đúng đường code cũ.
 4. Bỏ `w.vxPrev` (chưa từng được gán) trong lực cản nước; điểm lực ép khí động dùng lại một vector thay vì tạo mới mỗi bước.
+
+## Sửa sau bản kiểm tra độc lập vòng 2 (2026-12-22)
+
+1. Siêu xe (hộp số ly hợp kép): không đạp ga mà đang đạp phanh thì mở ly hợp, xe dừng hẳn được (trước bò ~4 km/h, máy 760 v/p).
+2. `dispose()` gỡ cả bóng tiếp xúc dưới gầm (gắn thẳng vào scene) và giải phóng hình/vật liệu của nó.
+3. Siêu xe: cầu 4,97 → 4,71 (tối đa ~292 km/h do gió, xe cùng loại công bố 296 km/h), `gripLongFactor` 1,05 → 1,20
+   (phanh 100–0 ~31 m thay vì 34 m; ước tính cho lốp bán đua).
+4. Không đổi: lực kéo vô lăng ở vũng nước (~3–5 Nm ở trụ lái, tương đương lực tay khi vào cua có trợ lực điện, đủ để cảm nhận);
+   vũng nước trên vạch sơn (hình vẽ giảm vệt nước trên vạch, nhưng vạch sơn ướt lại trơn hơn nhựa, nên giảm hiệu ứng vũng ở đó
+   sẽ làm vạch bám tốt hơn nhựa — ngược với thật).

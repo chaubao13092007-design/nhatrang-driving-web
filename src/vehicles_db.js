@@ -53,7 +53,7 @@ const SUPERCAR_PHYSICS = Object.freeze({
   peakSlipRatio: 0.10,
   peakSlipAngleDegFront: 6.5,
   peakSlipAngleDegRear: 6.0,
-  gripLongFactor: 1.05,
+  gripLongFactor: 1.20, // [sửa vòng kiểm tra 2] lốp bán đua bám dọc cao hơn: phanh 100–0 ~31 m (~1,25 g) thay vì 34 m (1,14 g); ước tính cho lốp loại này, chưa có số đo công bố đúng xe
   slideGripMin: 0.80,
   tyreRelaxLength: 0.18,
   // Máy 4.0L 6 xy-lanh nằm ngang hút khí tự nhiên: ~518 mã lực @ 8500, 465 Nm @ 6300, vạch đỏ 9000
@@ -80,7 +80,7 @@ const SUPERCAR_PHYSICS = Object.freeze({
   // Giới hạn tốc độ lùi kiểu ECU (ước tính; xe thể thao hộp số ly hợp kép thường khoá lùi chậm). Không có thì số lùi 3,0 ×
   // cầu 4,97 cho phép tới ~80 km/h ở vạch đỏ (bản kiểm tra đo được ~59 km/h sau 4 s ga 40%).
   reverseMaxKmh: 30,
-  finalDrive: 4.97, // số 7 ở 9000 v/p ≈ 284 km/h
+  finalDrive: 4.71, // [sửa vòng kiểm tra 2] số 7 ở 9000 v/p ≈ 300 km/h; tối đa ~292 km/h do lực cản gió ở ~8800 v/p (xe cùng loại công bố 296 km/h). Trước 4,97 chạm vạch đỏ ở 284 km/h
   drivetrainEff: 0.90,
   clutchMaxTorque: 750,
   dct: Object.freeze({

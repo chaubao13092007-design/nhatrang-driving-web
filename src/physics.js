@@ -767,6 +767,15 @@ export class SimVehicle {
       }
     });
     if (this.beamTex) for (const t of Object.values(this.beamTex)) t?.dispose?.();
+    // [PHASE 3 sửa vòng kiểm tra 2] bóng tiếp xúc dưới gầm gắn thẳng vào scene (không nằm trong carGroup): gỡ riêng
+    if (this.contactShadow) {
+      const cs = this.contactShadow;
+      cs.removeFromParent();
+      cs.geometry?.dispose();
+      cs.material?.map?.dispose();
+      cs.material?.dispose();
+      this.contactShadow = null;
+    }
     this.carGroup.removeFromParent();
     this.interiorGroup?.removeFromParent?.();
   }
@@ -1473,9 +1482,16 @@ export class SimVehicle {
       } else if (this.getRatio() === 0) {
         target = 1;
       } else if (Math.abs(this.speedMS) < D.launchSpeed && (this.gear <= 1 || this.selector === 'R')) {
-        target = this.throttle > 0.05
-          ? clamp(1.0 - (this.rpm - D.launchRPM) / D.launchSpanRPM, 0, 0.72)
-          : (Math.abs(this.speedMS) < 1.0 ? 1.0 : 0.0);
+        // [PHASE 3 sửa vòng kiểm tra 2] Không đạp ga mà ĐANG đạp phanh: mở ly hợp như hộp số ly hợp kép thật, để xe
+        // phanh dừng hẳn được. Trước đây ly hợp đóng lại ở 1–6 m/s nên xe bò mãi ~4 km/h, máy 760 v/p, phanh hết cỡ vẫn bò.
+        // Không phanh, không ga thì giữ như cũ (đang lăn trên 1 m/s thì ly hợp đóng, xe bò theo vòng cầm chừng như số D).
+        if (this.throttle > 0.05) {
+          target = clamp(1.0 - (this.rpm - D.launchRPM) / D.launchSpanRPM, 0, 0.72);
+        } else if (this.brakePedal > 0.05) {
+          target = 1.0;
+        } else {
+          target = Math.abs(this.speedMS) < 1.0 ? 1.0 : 0.0;
+        }
       }
       const launching = Math.abs(this.speedMS) < D.launchSpeed;
       if (this.dctShiftT > 0 || target > this.clutchPedal || !launching) this.clutchPedal = target; // sang số xong: đóng ngay (ly hợp tự trượt tới khi khớp)
