@@ -12,3 +12,4 @@ import './cockpit_rig.js';
 import './pedestrians.js';
 import './windows.js';
 import './soundscape.js';
+import './gamepad_settings.js';

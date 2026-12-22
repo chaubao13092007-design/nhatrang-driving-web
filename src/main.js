@@ -559,6 +559,9 @@ async function boot() {
         toggleHazard();
       },
       playClick: (hi) => audio.playClick(hi),
+      // View + D-pad: chạy đúng việc của phím X / Y
+      wiper: () => keymap.downFns.get('wiper')?.(),
+      window: () => features?.ctx.cabinWindow?.toggle(false),
       say: (msg) => hud.showToast(msg),
     });
 
@@ -847,7 +850,10 @@ async function boot() {
       // [SỬA chân thật] Vô lăng ảo: bỏ giới hạn góc lái theo tốc độ (trước 34,5°/(1 + 0,18·(v−6)), ~7° ở 100 km/h),
       // thay bằng giới hạn tốc độ quay + đường cong cần theo tốc độ; buông tay thì vô lăng tự về theo mô-men tự cân bằng
       // của lốp. Toàn bộ logic ở SteerController (gamepad.js) để thử nghiệm được.
-      steerAngle = steerCtl.step(frameDt, car, strCmd, kbSteer, steerMode);
+      // vô lăng thật đặt thẳng góc lái; đang bấm phím lái thì phím được ưu tiên
+      steerAngle = gp.wheelAngle != null && kbSteer === 0
+        ? steerCtl.setDirect(car, gp.wheelAngle)
+        : steerCtl.step(frameDt, car, strCmd, kbSteer, steerMode);
       gamepad.wheelFrac = steerCtl.wheelFrac; // cho tay cầm biết vô lăng đã trả về bao nhiêu
 
       // [MỚI tay cầm vòng 4] Bảng hướng dẫn đang mở (Y hoặc /) thì tạm dừng game: xe và thế giới đứng yên trong lúc đọc

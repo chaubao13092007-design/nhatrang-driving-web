@@ -18,31 +18,72 @@
 //   X (btn 2, kiểu 1): Hold 1.0s = Manual <-> Auto
 //   Y (btn 3): Tap = Help/Pause, Hold 0.5s = Auto-Clutch toggle
 //   View/Select (btn 8): Tap = ngoái nhìn sau (số lùi: giữ nguyên; số tiến: 1,2 s), Hold 1.0s = Reset Car
+//   Giữ View rồi chạm D-pad ↑ = đổi nấc gạt mưa; giữ View rồi chạm D-pad ↓ = hạ/nâng kính
+//     (lúc đó View không tính là chạm/giữ, D-pad không đề máy / không kéo phanh tay)
+//   Vô lăng (cơ bản, không phản lực): chọn/dò trục trong bảng "Chỉnh tay cầm / vô lăng" (features/gamepad_settings.js)
 //   R3 (btn 11): Intentionally Unbound (prevents accidental press while pulling right stick for clutch!)
 
-const STICK_DEADZONE = 0.05;
-const STICK_CURVE = 1.12;
-const TRIGGER_DEADZONE = 0.04;
-const TRIGGER_FULL = 0.97;
 const LOOK_MAX_DEG = 110;
 
 function clamp(v, a, b) {
   return Math.max(a, Math.min(b, v));
 }
 
-function triggerValue(v) {
-  if (v <= TRIGGER_DEADZONE) return 0;
-  return clamp((v - TRIGGER_DEADZONE) / (TRIGGER_FULL - TRIGGER_DEADZONE), 0, 1);
+// Cấu hình tay cầm: bảng chỉnh (features/gamepad_settings.js) ghi vào đây, các hàm bên dưới đọc từ đây.
+export const PAD_DEFAULTS = Object.freeze({
+  stickDeadzone: 0.05, // vùng chết cần trái
+  stickCurve: 1.12, // độ cong cần trái
+  steerSens: 1, // độ nhạy lái
+  triggerDeadzone: 0.04, // vùng chết cò
+  triggerFull: 0.97, // cò tới đây là hết
+  brakeGamma: 2.3, // độ cong phanh
+  brakeLinear: 0.1, // phần thẳng ở đầu cò phanh
+  throttleGamma: 1.3, // độ cong ga
+  rumble: 1, // độ mạnh rung (0–1,5)
+  triggerRumble: true, // rung ở cò (nếu tay cầm có)
+});
+export const PAD = {
+  ...PAD_DEFAULTS,
+  device: 'auto', // 'auto' | 'pad' | 'wheel'
+  wheel: {
+    range: 900, // góc quay của vô lăng thật, độ
+    steer: { axis: 0, invert: false },
+    throttle: { axis: -1, invert: false, rest: 1, full: -1 },
+    brake: { axis: -1, invert: false, rest: 1, full: -1 },
+    clutch: { axis: -1, invert: false, rest: 1, full: -1 },
+  },
+};
+
+const WHEEL_RE = /wheel|vô lăng|driving force|g2[579]\b|g92[03]|fanatec|thrustmaster (?!.*(eswap|dual|gamepad))|moza|simagic/i;
+export function isWheelPad(gp) {
+  if (!gp) return false;
+  return PAD.device === 'wheel' || (PAD.device === 'auto' && WHEEL_RE.test(gp.id || ''));
+}
+
+export function triggerValue(v) {
+  if (v <= PAD.triggerDeadzone) return 0;
+  return clamp((v - PAD.triggerDeadzone) / (PAD.triggerFull - PAD.triggerDeadzone), 0, 1);
+}
+
+export function throttleCurve(r) {
+  return Math.pow(r, PAD.throttleGamma);
+}
+
+// Vô lăng thật -> góc bánh trước (rad, + = trái). x: trục -1..1 (+ = trái). Giữ đúng tỉ số lái của xe (Vios 15,2)
+// quanh giữa; vô lăng quay được ít hơn vô lăng xe (~1050°) thì 1/4 cuối hành trình bù dần để vẫn đánh được hết lái.
+export function wheelRoadAngle(x, rangeDeg, C) {
+  const a = Math.min(1, Math.abs(x));
+  const linear = (a * (rangeDeg / 2)) / C.steeringRatio; // độ ở bánh
+  const extra = Math.max(0, C.maxSteerDeg - rangeDeg / 2 / C.steeringRatio);
+  const u = clamp((a - 0.75) / 0.25, 0, 1);
+  return Math.sign(x) * Math.min(C.maxSteerDeg, linear + extra * u * u) * (Math.PI / 180);
 }
 
 // [SỬA tay cầm] Cò có lò xo nhẹ và hành trình ngắn hơn bàn đạp thật, nên cho đường cong:
 // phanh mũ 2,2 (bóp nửa cò ≈ 0,3 g như đạp nhẹ phanh thật — đo trong bài thử, mũ 1,7 cho 0,41 g), ga mũ 1,3.
-const BRAKE_GAMMA = 2.3;
-const THROTTLE_GAMMA = 1.3;
 // [SỬA tay cầm vòng 2] thêm một phần thẳng nhỏ ở đầu cò: bóp nhẹ 20% đã rà phanh ~0,1 g (trước ~0,08 g), nửa cò vẫn ≈ 0,3 g
-const BRAKE_LINEAR = 0.1;
-function brakeCurve(r) {
-  return clamp(Math.pow(r, BRAKE_GAMMA) + BRAKE_LINEAR * r * (1 - r) * (1 - r), 0, 1);
+export function brakeCurve(r) {
+  return clamp(Math.pow(r, PAD.brakeGamma) + PAD.brakeLinear * r * (1 - r) * (1 - r), 0, 1);
 }
 
 // [SỬA tay cầm] Cần phải -> bàn đạp côn: đoạn giữa (vùng côn bắt) được kéo giãn ra cho dễ giữ côn.
@@ -56,11 +97,15 @@ function clutchMap(s) {
 
 const CLUTCH_CONE_DEG = 35; // [SỬA tay cầm vòng 5] 28° -> 35°: kéo cần xuống hơi lệch vẫn nhận côn
 
-function stickValue(x) {
+export function stickValue(x) {
   const m = Math.abs(x);
-  if (m <= STICK_DEADZONE) return 0;
-  const t = clamp((m - STICK_DEADZONE) / (1 - STICK_DEADZONE), 0, 1);
-  return Math.sign(x) * Math.pow(t, STICK_CURVE);
+  if (m <= PAD.stickDeadzone) return 0;
+  const t = clamp((m - PAD.stickDeadzone) / (1 - PAD.stickDeadzone), 0, 1);
+  let v = Math.pow(t, PAD.stickCurve);
+  // độ nhạy: > 1 nhân thẳng; < 1 giảm ở đoạn giữa nhưng đẩy hết cần vẫn đánh được hết lái
+  const k = PAD.steerSens;
+  if (k !== 1) v = k > 1 ? Math.min(1, v * k) : k * v + (1 - k) * v * v * v * v;
+  return Math.sign(x) * v;
 }
 
 // [SỬA chân thật] Vô lăng ảo (tay cầm + bàn phím), tách thành lớp thuần để thử nghiệm được.
@@ -121,6 +166,15 @@ export class SteerController {
       if (SteerController.mapStick(mid, fine, full) < a) lo = mid; else hi = mid;
     }
     return Math.sign(ang) * (lo + hi) / 2;
+  }
+
+  // vô lăng thật: đặt thẳng góc bánh (rad, + = trái), không qua giới hạn tốc độ của vô lăng ảo
+  setDirect(car, ang) {
+    const full = car.C.maxSteerDeg * DEG;
+    this.angle = clamp(ang, -full, full);
+    this.lastSrc = 'pad';
+    this.wheelFrac = SteerController.unmapStick(this.angle, SteerController.fineRad(car.C, Math.abs(car.speedMS || 0)), full);
+    return this.angle;
   }
 
   // dt: giây; cmd: lệnh lái đã chọn (tay cầm hoặc phím, + = trái); kbCmd: phím; mode: 'Pad' | 'Real'
@@ -255,6 +309,11 @@ export class RobloxGamepadController {
 
     // Haptics rate limiter
     this._hapticTimer = 0;
+    // tổ hợp View + D-pad: nút D-pad đang thuộc tổ hợp thì bỏ việc gốc tới khi thả
+    this.viewCombo = { 12: false, 13: false };
+    this.viewUsed = false;
+    // vô lăng: trục bàn đạp đã từng báo giá trị khác 0 chưa (trước đó trình duyệt báo 0 -> tưởng đạp nửa chừng)
+    this.axisSeen = [];
 
     window.addEventListener('gamepadconnected', (e) => {
       this.activeIndex = e.gamepad.index;
@@ -328,18 +387,36 @@ export class RobloxGamepadController {
     const isDown = (i) => !!(btns[i] && (btns[i].pressed || btns[i].value > 0.5));
     const val = (i) => (btns[i] ? btns[i].value : 0);
 
+    // 0. Giữ View + chạm D-pad ↑ = gạt mưa, D-pad ↓ = hạ/nâng kính
+    for (const i of [12, 13]) {
+      if (isDown(8) && isDown(i) && !this.prevBtns[i]) {
+        this.viewCombo[i] = true;
+        this.viewUsed = true;
+        this.actions.playClick?.(true);
+        if (i === 12) this.actions.wiper?.();
+        else this.actions.window?.();
+      }
+    }
+
     // 1. Analog Triggers & Left Stick Steer
-    out.throttle = Math.pow(triggerValue(val(7)), THROTTLE_GAMMA); // RT / R2
-    out.brakeRaw = triggerValue(val(6));                            // LT / L2
-    out.brake = brakeCurve(out.brakeRaw);
-    out.steer = -stickValue(gp.axes[0] || 0); // + = turn left in Three.js, - = turn right
-    out.steer = this.holdSteerForDpad(out.steer, isDown);
+    const wheel = isWheelPad(gp);
+    out.wheel = wheel;
+    if (wheel) {
+      this.readWheel(gp, car, out);
+    } else {
+      out.throttle = throttleCurve(triggerValue(val(7))); // RT / R2
+      out.brakeRaw = triggerValue(val(6));                // LT / L2
+      out.brake = brakeCurve(out.brakeRaw);
+      out.steer = -stickValue(gp.axes[0] || 0); // + = turn left in Three.js, - = turn right
+      out.steer = this.holdSteerForDpad(out.steer, isDown);
+    }
     out.horn = isDown(10);               // L3 (press left stick)
-    out.ignitionHeld = isDown(12);       // Hold D-pad Up = Ignition Start / Stop
+    out.ignitionHeld = isDown(12) && !this.viewCombo[12]; // Hold D-pad Up = Ignition Start / Stop
 
     // 2. Right Stick (axes[2] = X, -axes[3] = Y so Down = -1 exactly like Roblox Thumbstick2!)
-    const rawX = gp.axes[2] || 0;
-    const rawY = -(gp.axes[3] || 0);
+    // (vô lăng: các trục này là bàn đạp, không đọc làm cần phải)
+    const rawX = wheel ? 0 : gp.axes[2] || 0;
+    const rawY = wheel ? 0 : -(gp.axes[3] || 0);
     const mag = Math.hypot(rawX, rawY);
     const ang = (Math.atan2(Math.abs(rawX), Math.max(-rawY, 1e-4)) * 180) / Math.PI; // 0° = straight down, 90° = horizontal
     const ang2 = (Math.atan2(Math.abs(rawX), -rawY) * 180) / Math.PI; // [vòng 6] 0° xuống … 90° ngang … 180° lên
@@ -376,7 +453,7 @@ export class RobloxGamepadController {
       // cần rời khỏi giữa theo hướng khác (quay đầu nhìn gương...) -> không được tính là côn cho tới khi về giữa
       this.stickClutchArmed = false;
     }
-    out.clutch = clutchMap(gpClutch);
+    out.clutch = wheel ? this.wheelClutch : clutchMap(gpClutch);
     // [MỚI tay cầm vòng 5] Kiểu 2: đang giữ côn bằng cần phải mà nhấc ngón cái để bấm B/X thì cần bật về giữa, côn tụt
     // ngay -> chết máy / giật xe. Nếu côn tụt từ ≥ 0,6 về 0 trong ~50 ms (đo theo thời gian, không theo khung hình),
     // giữ côn ở mức cũ tối đa 0,35 s chờ bấm B/X. Bấm thì côn tự nhấp lo tiếp (dừng xe: giữ tới khi kéo lại cần);
@@ -387,7 +464,7 @@ export class RobloxGamepadController {
       for (const h of hist) if (this.t - h.t <= 0.05 + 1e-6) peak = Math.max(peak, h.c);
       hist.push({ t: this.t, c: out.clutch });
       while (hist.length && this.t - hist[0].t > 0.1) hist.shift();
-      const l2 = this.layout === 2 && car.transmission === 'Manual' && !car.autoClutch;
+      const l2 = !wheel && this.layout === 2 && car.transmission === 'Manual' && !car.autoClutch;
       if (l2 && peak >= 0.6 && out.clutch < 0.05 && this.dipT < 0) {
         this.dipT = 0.1; this.dipLevel = peak; this.liftWait = 0.35;
         this.dipHold = false; this.dipRelease = 0.45;
@@ -474,7 +551,8 @@ export class RobloxGamepadController {
     const upNew = isDown(UP) && !this.prevBtns[UP];
     const downNew = isDown(DOWN) && !this.prevBtns[DOWN];
     if (!isDown(UP) && !isDown(DOWN)) this.shiftComboLock = false;
-    const autoDip = this.layout === 2 && car.transmission === 'Manual' && !car.autoClutch;
+    // vô lăng có bàn đạp côn thật thì không tự nhấp côn
+    const autoDip = !(wheel && PAD.wheel.clutch.axis >= 0) && this.layout === 2 && car.transmission === 'Manual' && !car.autoClutch;
     const startDip = () => {
       if (!autoDip) return;
       if (this.dipT < 0 || this.dipT >= 0.1) { this.dipT = 0; this.dipLevel = Math.max(this.dipLevel, 0); }
@@ -545,7 +623,8 @@ export class RobloxGamepadController {
 
     // 3a. Phanh tay (D-pad xuống): dưới ~10 km/h bấm = kéo/nhả (khoá lại như cần phanh tay thật);
     //     nhanh hơn thì chỉ phanh khi đang giữ, buông ra là nhả (không lỡ tay khoá bánh sau khi đang chạy).
-    if (isDown(13) && !this.prevBtns[13]) this.actions.parkingBrakePress?.();
+    if (this.viewCombo[13]) { /* đang là tổ hợp View + D-pad ↓: không đụng phanh tay */ }
+    else if (isDown(13) && !this.prevBtns[13]) this.actions.parkingBrakePress?.();
     else if (!isDown(13) && this.prevBtns[13]) this.actions.parkingBrakeRelease?.();
 
     // 3b. Nút đèn (B ở kiểu 1, D-pad → ở kiểu 2): chạm = bật/tắt đèn (chờ 0,25 s xem có chạm lần hai),
@@ -654,9 +733,12 @@ export class RobloxGamepadController {
         },
         hold: () => this.actions.resetCar?.(),
         holdTime: 1.0,
-        hint: 'Giữ View 1 giây để đặt lại xe (chạm nhanh = ngoái nhìn sau · giữ View + chạm Y = đổi kiểu nút)',
+        hint: 'Giữ View 1 giây để đặt lại xe (chạm nhanh = ngoái nhìn sau · giữ View + chạm Y = đổi kiểu nút · View + D-pad ↑/↓ = gạt mưa / kính)',
       },
     };
+
+    // đã dùng View làm tổ hợp: lần giữ này không còn là "chạm = nhìn sau" / "giữ = đặt lại xe"
+    if (this.viewUsed && this.holds[8]) this.holds[8].fired = true;
 
     for (const key of Object.keys(padDefs)) {
       const idx = Number(key);
@@ -685,6 +767,9 @@ export class RobloxGamepadController {
         if (h && !h.fired && def.tap) def.tap();
       }
     }
+    if (this.viewUsed && this.holds[8]) this.holds[8].fired = true; // View và D-pad xuống cùng một khung
+    if (!isDown(8)) this.viewUsed = false;
+    for (const i of [12, 13]) if (!isDown(i)) this.viewCombo[i] = false;
     // nút vừa đổi vai trò khi đổi kiểu nút: bỏ trạng thái giữ cũ
     for (const k of Object.keys(this.holds)) if (!(k in padDefs)) delete this.holds[k];
 
@@ -765,6 +850,40 @@ export class RobloxGamepadController {
     return steer;
   }
 
+  // vô lăng: đọc trục lái / ga / phanh / côn theo cấu hình đã dò
+  readWheel(gp, car, out) {
+    const cfg = PAD.wheel;
+    const s = gp.axes[cfg.steer.axis] || 0;
+    const left = clamp(cfg.steer.invert ? s : -s, -1, 1);
+    out.wheelAngle = car.C ? wheelRoadAngle(left, cfg.range, car.C) : 0;
+    out.throttle = this.pedal(gp, cfg.throttle);
+    out.brakeRaw = out.brake = this.pedal(gp, cfg.brake);
+    this.wheelClutch = this.pedal(gp, cfg.clutch);
+  }
+
+  pedal(gp, p) {
+    if (p.axis < 0 || p.axis >= gp.axes.length || p.full === p.rest) return 0;
+    const v = gp.axes[p.axis] || 0;
+    if (v !== 0) this.axisSeen[p.axis] = true;
+    else if (p.rest !== 0 && !this.axisSeen[p.axis]) return 0;
+    let r = clamp((v - p.rest) / (p.full - p.rest), 0, 1);
+    if (p.invert) r = 1 - r;
+    return r < 0.03 ? 0 : Math.min(1, r / 0.97);
+  }
+
+  // nút "Rung thử" trong bảng chỉnh: trả về false nếu tay cầm / trình duyệt không rung được
+  testRumble() {
+    const act = this.getActiveGamepad()?.vibrationActuator;
+    if (!act || typeof act.playEffect !== 'function') return false;
+    const k = PAD.rumble;
+    const trig = PAD.triggerRumble && Array.isArray(act.effects) && act.effects.includes('trigger-rumble');
+    const fx = { duration: 400, strongMagnitude: Math.min(1, 0.6 * k), weakMagnitude: Math.min(1, 0.6 * k) };
+    if (trig) { fx.leftTrigger = fx.rightTrigger = Math.min(1, 0.5 * k); }
+    try { act.playEffect(trig ? 'trigger-rumble' : 'dual-rumble', fx)?.catch?.(() => {}); } catch (_) { return false; }
+    this._hTestT = 0.45; // trong lúc thử thì rung của game không đè lên
+    return true;
+  }
+
   // [MỚI tay cầm vòng 4] vào số trượt (kêu rột rột): rung nhẹ 0,15 s
   pulseGrind() { this._hGrindT = 0.15; }
 
@@ -796,15 +915,16 @@ export class RobloxGamepadController {
     const act = gp.vibrationActuator;
     if (!act || typeof act.playEffect !== 'function') {
       // [MỚI rung] trình duyệt / tay cầm không cho rung (vd. Firefox): báo một lần
-      if (!this._noRumbleWarned) {
+      if (!this._noRumbleWarned && !isWheelPad(gp)) {
         this._noRumbleWarned = true;
         this.actions.say?.('Tay cầm sẽ không rung trên trình duyệt này. Rung cần Chrome, Edge hoặc Safari.');
       }
       return;
     }
+    const hasTrig = PAD.triggerRumble && Array.isArray(act.effects) && act.effects.includes('trigger-rumble');
     const send = (strong, weak, lt, rt, dur) => {
       try {
-        if (Array.isArray(act.effects) && act.effects.includes('trigger-rumble')) {
+        if (hasTrig) {
           act.playEffect('trigger-rumble', { duration: dur, strongMagnitude: strong, weakMagnitude: weak, leftTrigger: lt, rightTrigger: rt });
         } else {
           act.playEffect('dual-rumble', { duration: dur, strongMagnitude: strong, weakMagnitude: weak });
@@ -841,6 +961,7 @@ export class RobloxGamepadController {
     this._hEngine = car.engineOn;
     // [MỚI tay cầm vòng 4] chết máy: một cú rung mạnh ~0,2 s
     if (stalledNow) { this._hStall = car.stallSeq || 0; this._hStallT = 0.2; }
+    this._hTestT = Math.max(0, (this._hTestT || 0) - dt);
     for (const k of ['_hStallT', '_hGrindT', '_hGearT', '_hCatchT', '_hOffT', '_hThudT', '_hCrashT']) this[k] = Math.max(0, (this[k] || 0) - dt);
     this._hCrankT = car.cranking && !car.engineOn ? (this._hCrankT || 0) + dt : 0;
 
@@ -883,7 +1004,6 @@ export class RobloxGamepadController {
     if (this._hapticTimer < 0.04) return;
     this._hapticTimer = Math.min(this._hapticTimer - 0.04, 0.04); // nhịp đều 40 ms
     this._absPhase = !this._absPhase;
-    const hasTrig = Array.isArray(act.effects) && act.effects.includes('trigger-rumble');
 
     const lug = car.engineOn && car.rpm < 680 ? clamp((680 - car.rpm) / 260, 0, 1) * 0.45 : 0;
     // [MỚI tay cầm vòng 4] máy ì: số cao, vòng tua dưới ~1300 mà đạp ga trên 40% -> rung nặng, đập chậm
@@ -926,13 +1046,14 @@ export class RobloxGamepadController {
     const over = clamp(((car.rearSlipLat || 0) - 0.8) / 0.5, 0, 1);
     const corner = car.absActive ? 0 : under + over * (this._absPhase ? 0.55 : 0.3);
     // [SỬA tay cầm vòng 3] cò phải chỉ rung khi bánh trước (bánh kéo) quay trượt theo chiều chạy
-    const fLong = car.frontSlipLong || 0;
+    const fLong = car.drivenSlipLong ?? car.frontSlipLong ?? 0;
     const spin = car.throttle > 0.2 && car.brakePedal < 0.05 && fLong > 1.5 ? clamp((fLong - 1.5) * 0.25, 0, 0.8) : 0;
-    // [MỚI rung] vòng tua cao: rè rất nhẹ trên ~5000 v/p; chạm giới hạn vòng tua thì đập
+    // [MỚI rung] vòng tua cao: rè rất nhẹ trên 78% vạch đỏ (Vios ~4900 v/p); chạm giới hạn vòng tua thì đập
     const redline = car.C?.redlineRPM ?? 6300;
+    const revStart = redline * 0.78;
     let revs = 0;
-    if (car.engineOn && car.rpm > 5000) {
-      revs = car.rpm >= redline - 60 ? (this._absPhase ? 0.15 : 0.03) : 0.04 + clamp((car.rpm - 5000) / (redline - 5000), 0, 1) * 0.1;
+    if (car.engineOn && car.rpm > revStart) {
+      revs = car.rpm >= redline - 60 ? (this._absPhase ? 0.15 : 0.03) : 0.04 + clamp((car.rpm - revStart) / (redline - revStart), 0, 1) * 0.1;
     }
     // [MỚI rung] mặt đường: rè nhẹ theo độ giật (0,3–2 m/s), bánh trái -> motor trái (lớn), bánh phải -> motor phải (nhỏ)
     const tex = (v) => clamp((v - 0.3) / 1.7, 0, 1) * 0.35;
@@ -948,10 +1069,25 @@ export class RobloxGamepadController {
     // [MỚI chân thật va chạm] quẹt dọc tường/lan can: rè ở motor nhỏ theo độ mạnh của tiếng cọ
     const scrapeP = clamp(car.scrapeLevel || 0, 0, 1) * clamp((car.scrapeSpeed || 0) / 4, 0, 1) * (this._absPhase ? 0.45 : 0.3);
 
-    const strong = Math.max(clamp(lug + lugLoad + crank + catchP + absPulse + stallP + offP + roadStrong, 0, 0.9), crash);
-    const weak = Math.max(clamp(bite + slip + gearP + crank * 0.6 + corner + grindP + revs + roadWeak + scrapeP, 0, 0.8), crash);
-    const lt = hasTrig ? (absOn ? 0.95 : 0) : 0;
-    const rt = hasTrig ? spin : 0;
+    // cát: rè trầm nặng ở motor lớn, mạnh dần theo tốc độ, đập lợn cợn
+    const sand = car.surfaceName === 'sand' && vMS > 0.5
+      ? (0.1 + clamp(vMS / 12, 0, 1) * 0.3) * (this._absPhase ? 1 : 0.7) : 0;
+    // trượt nước theo từng bánh: nước cản (N) + mức nổi lốp do surface_physics ghi; bánh trái -> motor trái, phải -> phải
+    let waterL = 0, waterR = 0;
+    if (vMS > 3) {
+      for (const w of car.wheels || []) {
+        if (!w.grounded) continue;
+        const s = clamp((w.waterDrag || 0) / 300, 0, 1) * 0.2 + (w.aqua || 0) * 0.25;
+        if (w.isLeft) waterL = Math.max(waterL, s); else waterR = Math.max(waterR, s);
+      }
+    }
+
+    const k = PAD.rumble; // độ mạnh rung người chơi chọn
+    const strong = Math.min(1, k * Math.max(clamp(lug + lugLoad + crank + catchP + absPulse + stallP + offP + roadStrong + sand + waterL + waterR * 0.15, 0, 0.9), crash));
+    const weak = Math.min(1, k * Math.max(clamp(bite + slip + gearP + crank * 0.6 + corner + grindP + revs + roadWeak + scrapeP + sand * 0.25 + waterR + waterL * 0.15, 0, 0.8), crash));
+    const lt = hasTrig ? Math.min(1, k * (absOn ? 0.95 : 0)) : 0;
+    const rt = hasTrig ? Math.min(1, k * spin) : 0;
+    if (this._hTestT > 0) return; // đang rung thử
 
     // [SỬA rung] mỗi lệnh rung kéo dài 100 ms (đủ phủ khung hình 30 khung/giây, không hở); lệnh sau thay lệnh trước.
     // Khi vừa hết rung (hoặc nhịp tắt của ABS / giới hạn vòng tua) thì gửi một lệnh rung 0 để dừng ngay.
