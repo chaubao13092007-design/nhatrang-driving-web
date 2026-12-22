@@ -1,5 +1,6 @@
 import { LaneSim, KINDS, boxHit } from './lane_sim.js';
 import { VehicleFleet } from './vehicles_ai.js';
+import { RuralSim } from './lane_rural.js';
 
 // Xe cộ Nha Trang: nối mô phỏng làn đường (lane_sim.js) với hình xe (vehicles_ai.js), va chạm Rapier và âm thanh.
 // Mô phỏng chạy 30 Hz ngay trong nhịp vật lý 120 Hz (4 bước vật lý một bước giao thông), hình và hộp va chạm nội suy giữa hai
@@ -26,13 +27,31 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
   const sim = new LaneSim(data, (Date.now() & 0xffff) | 1);
   const max = { sedan: 40, hatch: 24, suv: 30, van: 14, truck: 12, bus: 10, scooter: 220 };
   const fleet = new VehicleFleet({ parent, layer: 1, max });
-  const player = { x: 0, z: 0, yaw: 0, v: 0, hl: 2.21, hw: 0.87 };
-  let sub = 0, alpha = 1, level = 1, density = 1, wetK = 1, filled = false, popT = 0;
-
-  // Hộp va chạm động học: dùng chung một bể, gắn vào những xe gần người chơi nhất
+  // Hộp va chạm động học: dùng chung một bể (cả đường núi), gắn vào những xe gần người chơi nhất
   const slots = [];
   const mkSlots = (k, n, h) => { const K = KINDS[k]; for (let i = 0; i < n; i++) { const rb = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500 - slots.length * 5, 0)); world.createCollider(RAPIER.ColliderDesc.cuboid(K.wid / 2, h / 2 + 1, K.len / 2).setFriction(0.5), rb); slots.push({ k, h, rb, v: null }); } };
   if (RAPIER && world) { mkSlots('sedan', 5, 1.4); mkSlots('hatch', 4, 1.45); mkSlots('suv', 5, 1.65); mkSlots('van', 3, 2.2); mkSlots('truck', 3, 2.6); mkSlots('bus', 3, 3.3); mkSlots('scooter', 10, 1.5); }
+  return makeTraffic({
+    sim, fleet, slots,
+    want(level, density, wetK) {
+      const big = [26, 46, 64, 84][level] * density, bike = [50, 110, 150, 190][level] * density * (1 - 0.35 * (1 - wetK));
+      for (const k of Object.keys(MIX)) sim.want[k] = Math.min(max[k], Math.round(big * MIX[k]));
+      sim.want.scooter = Math.min(max.scooter, Math.round(bike));
+    },
+  });
+}
+
+// Xe trên đèo / đường Hòn Bà (src/lane_rural.js): mượn luôn lưới xe, vật liệu và hộp va chạm của thành phố, không tốn thêm bộ nhớ.
+// Chỉ một trong hai bên chạy tại một thời điểm (src/features/traffic.js đổi qua lại, bên nghỉ đã reset()).
+export function buildRuralTraffic(city, mountain) {
+  const sim = new RuralSim(mountain, (Date.now() & 0xffff) | 1);
+  return makeTraffic({ sim, fleet: city.fleet, slots: city.slots, tilt: true, want(level, density) { sim.density = [0.75, 0.9, 1, 1.1][level] * density; } });
+}
+
+function makeTraffic({ sim, fleet, slots, want, tilt = false }) {
+  const player = { x: 0, z: 0, yaw: 0, v: 0, hl: 2.21, hw: 0.87 };
+  let sub = 0, alpha = 1, level = 1, density = 1, wetK = 1, filled = false, popT = 0;
+
   const near = [];
   const release = (v) => { if (v.slot) { v.slot.v = null; v.slot.rb.setTranslation({ x: 0, y: -500, z: 0 }, false); v.slot = null; } };
   const overlap = (v, m) => boxHit(player, v.x, v.z, v.yawOut ?? v.yaw, KINDS[v.k].len / 2, KINDS[v.k].wid / 2, m);
@@ -57,17 +76,13 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
   }
 
   const api = {
-    sim, fleet, stats: sim.stats, horns: [],
+    sim, fleet, slots, stats: sim.stats, horns: [],
     get clock() { return sim.time; },
     get count() { return sim.cars.length; },
     canCross: (x, z, dx, dz) => sim.canCross(x, z, dx, dz),
     setLevel(l) { level = l; api._want(); },
     setConditions(d, wet) { if (Math.abs(d - density) > 0.02) { density = d; api._want(); } wetK = wet; },
-    _want() {
-      const big = [26, 46, 64, 84][level] * density, bike = [50, 110, 150, 190][level] * density * (1 - 0.35 * (1 - wetK));
-      for (const k of Object.keys(MIX)) sim.want[k] = Math.min(max[k], Math.round(big * MIX[k]));
-      sim.want.scooter = Math.min(max.scooter, Math.round(bike));
-    },
+    _want() { want(level, density, wetK); },
     setNight() {}, // đèn xe do fleet.end({ night }) lo
 
     // mỗi bước vật lý 120 Hz
@@ -85,13 +100,13 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
       }
       alpha = (sub + 1) / SUB;
       for (const s of slots) if (s.v) {
-        const q = poseAt(s.v, alpha), t = { x: q.x, y: q.y + s.h / 2, z: q.z }, r = { x: 0, y: Math.sin(q.yaw / 2), z: 0, w: Math.cos(q.yaw / 2) };
+        const q = poseAt(s.v, alpha), t = { x: q.x, y: q.y + s.h / 2, z: q.z }, sy = Math.sin(q.yaw / 2), cy = Math.cos(q.yaw / 2), p = tilt ? -q.pitch / 2 : 0, sp = Math.sin(p), cp = Math.cos(p), r = { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp }; // đường dốc: hộp chúc theo mặt đường
         if (s.fresh) { s.fresh = false; s.rb.setTranslation(t, true); s.rb.setRotation(r, true); }
         s.rb.setNextKinematicTranslation(t); s.rb.setNextKinematicRotation(r);
       }
     },
     // dịch chuyển xa: xoá hết, đổ xe mới quanh điểm đến
-    reset() { filled = false; for (const v of [...sim.cars]) { if (v.slot) { v.slot.v = null; v.slot.rb.setTranslation({ x: 0, y: -500, z: 0 }, false); } sim._remove(v); } sim.cars.length = 0; },
+    reset() { filled = false; api.horns.length = 0; for (const v of [...sim.cars]) { if (v.slot) { v.slot.v = null; v.slot.rb.setTranslation({ x: 0, y: -500, z: 0 }, false); } sim._remove(v); } sim.cars.length = 0; },
 
     // dịch chuyển gần / đặt lại xe: dọn chỗ quanh điểm đến
     clearAround(x, z, r) { for (const v of [...sim.cars]) if ((v.x - x) ** 2 + (v.z - z) ** 2 < r * r) { release(v); sim._remove(v); } },

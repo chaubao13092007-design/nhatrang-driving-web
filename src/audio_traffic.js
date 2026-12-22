@@ -74,8 +74,8 @@ export class TrafficVoices {
       const K = KIND[c.k], dx = c.x - L.x, dz = c.z - L.z, d = Math.max(1.2, Math.hypot(dx, dz));
       if (dt > 0) { s.ax += ((c.v - s.pv) / dt - s.ax) * Math.min(1, dt * 5); s.pv = c.v; }
       const away = ((c.hx * c.v - L.vx) * dx + (c.hz * c.v - L.vz) * dz) / d, dop = 343 / (343 + clamp(away, -60, 60));
-      const rpm = rpmOf(s.type, c.v, s.ax, c.r1);
-      const load = clamp(0.45 + s.ax * 0.35, 0.25, 1);
+      const rpm = rpmOf(s.type, c.v, s.ax, c.r1) * (c.rpmK || 1); // đổ đèo về số thấp: máy rú cao
+      const load = clamp(0.45 + s.ax * 0.35 + Math.max(0, c.grade || 0) * 5, 0.25, 1); // leo dốc: máy gằn
       au._set(s.osc.frequency, (rpm / 120) * dop, 0.04);
       au._set(s.eng.gain, K[1] * load * (0.7 + rpm / 9000), 0.06);
       au._set(s.tyre.gain, K[2] * 0.42 * Math.min(1.4, (c.v / 14) ** 2), 0.06);
