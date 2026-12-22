@@ -38,6 +38,8 @@ Kiểm kê ngày 22/12/2026. Chỉ ghi những gì có bằng chứng trong repo
 
 Biển hiệu, đồng hồ táp-lô, texture thủ tục được vẽ bằng mã lúc chạy (canvas/shader) trong `src/`.
 
+**Vật liệu mặt đất rừng đèo** — `assets/textures/forest/` (`litter`, `soil`, `rock`, `grass`, `gravel`: `_c`, `_n`, `_h` `.webp` và `info.json`): tự dựng trong dự án bằng `tools/biome/bake_forest_pbr.py` (sinh hoàn toàn bằng chương trình, không dùng ảnh hay model bên ngoài).
+
 ## 4. Font
 
 Repo không kèm file font nào. Giao diện và chữ vẽ trên canvas dùng font có sẵn của máy người chơi
