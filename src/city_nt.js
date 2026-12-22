@@ -1,3 +1,4 @@
+import { makeRoadDecals } from './road_decals.js';
 import { makeTrafficSignKit, buildTrafficSigns } from './traffic_signs.js';
 import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
 import * as THREE from 'three';
@@ -120,10 +121,9 @@ function makeRoadMaterial(asphaltMat) {
           _rdAggregate = rdNoise(vRdWPos.xz * 1.95);
           float _rdFine = (rdNoise(vRdWPos.xz * 6.5) - 0.5) * 0.04 * _rdNear;
           float _rdMicro = (_rdAggregate - 0.5) * 0.045 * _rdFade + _rdFine;
-          // Phong hoá mặt đường thực tế (ETS2/BeamNG): mảng vá nhựa tối, vết nứt mảnh cận cảnh & vệt mòn bánh xe
+          // Phong hoá mặt đường thực tế (ETS2/BeamNG): mảng loang tối & vệt mòn (vết nứt, miếng vá: road_decals.js)
           float _tarPatch = smoothstep(0.67, 0.74, rdNoise(vRdWPos.xz * 0.085 + 4.2)) * smoothstep(0.52, 0.70, rdNoise(vRdWPos.xz * 0.23 - 2.1));
-          float _crack = (1.0 - smoothstep(0.0, 0.028, abs(rdNoise(vRdWPos.xz * 0.72 + vec2(rdNoise(vRdWPos.xz * 0.25) * 1.4, 0.0)) - 0.5))) * _rdNear * 0.24;
-          float _trackDark = mix(1.03, 0.87, _rdTrack) * (1.0 - _tarPatch * 0.16 - _crack);
+          float _trackDark = mix(1.03, 0.87, _rdTrack) * (1.0 - _tarPatch * 0.16);
           vec3 _asph = mix(diffuseColor.rgb, vec3(0.140, 0.148, 0.160), 0.58) * _trackDark * (1.0 + _rdMacro + _rdMicro);
           _rdPaint = vColor.a;
           float _pFade = 1.0 - smoothstep(115.0, 250.0, _rdDist);
@@ -230,7 +230,7 @@ function makeRoadMaterial(asphaltMat) {
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad9';
+  m.customProgramCacheKey = () => 'ntRoad10';
   return m;
 }
 
@@ -1926,6 +1926,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   (data.bus_stops || []).forEach((bs) => bucket(bs[0], bs[1]).busStops.push(bs));
   streetSigns.forEach((sg) => bucket(sg[0], sg[1]).signs.push(sg));
   trafficSigns.forEach((sg) => bucket(sg[0], sg[1]).traffic.push(sg));
+  const decals = makeRoadDecals({ roadNames: data.road_names, bridges: data.bridges, tileOf, roadUniforms: mats.NT_Road.userData.roadUniforms, addHeadlightRetro, layer: LAYER_MAIN_ONLY });
   for (const [file, b] of perTile) {
     const t = getTile(file);
     const g = new THREE.Group();
@@ -1937,6 +1938,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     buildLamps(kit, g, b.lamps);
     buildSignals(kit, g, b.signals);
     buildBusStops(kit, g, b.busStops);
+    decals.build(file, g);
     if (trafficKit) buildTrafficSigns(trafficKit, g, b.traffic, data.heights.ground, LAYER_MAIN_ONLY);
     if (signAtlas && b.signs.length) buildStreetSigns(kit, signAtlas.uvMap, g, b.signs);
     props.add(g);

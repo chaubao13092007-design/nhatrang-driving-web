@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// NHÀ ỐNG VIỆT NAM: mỗi căn trong 93.061 căn phát sinh có mặt tiền riêng, đúng ranh nhà.
+// NHÀ ỐNG VIỆT NAM: mỗi căn trong ~93 nghìn căn phát sinh có mặt tiền riêng, đúng ranh nhà.
 //  - Tường: lưới hộp mang thuộc tính aWall (u dọc tường, bề ngang, chiều cao, mã) → shader vẽ cửa, cửa sổ, vữa, vết ố theo
 //    TỪNG căn; tường hông là vữa/xi măng trơn như ngoài đời chứ không đầy cửa sổ.
 //  - Gần xe (HouseFronts): dựng thêm chi tiết 3D: ban công, lan can, ô văng, lam, mái hiên, cục nóng, tường chắn mái, tum.

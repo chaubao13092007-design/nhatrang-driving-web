@@ -1,7 +1,7 @@
 // TỰ SINH bởi tools/stamp_versions.py — KHÔNG sửa tay.
 export const ASSET_VERSIONS = {
-  "assets/data/nt_city.json": '6d29c316',
-  "assets/data/nt_gen_houses.bin": '54190eec',
+  "assets/data/nt_city.json": 'b0e2ac15',
+  "assets/data/nt_gen_houses.bin": '62385703',
   "assets/data/nt_hero_facades.json": 'e37a96e2',
   "assets/data/nt_real_pois.json": '6df93cef',
   "assets/models/longson_buddha.glb": '206cd96a',
