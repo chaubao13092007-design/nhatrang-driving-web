@@ -14,6 +14,7 @@ export class PostChain {
   constructor(composer) {
     this.composer = composer;
     this.items = [];
+    this.gpu = null; // GpuTimer, đo ms GPU từng đoạn khi F3 mở
     this.activeStage = null; // đoạn đang vẽ, để bảng F3 tách phần chính / GTAO / hậu kỳ
   }
 
@@ -23,7 +24,8 @@ export class PostChain {
     pass.render = (...args) => {
       const prev = this.activeStage;
       this.activeStage = stage;
-      try { return orig(...args); } finally { this.activeStage = prev; }
+      const t = this.gpu?.begin(stage);
+      try { return orig(...args); } finally { this.gpu?.end(t); this.activeStage = prev; }
     };
     let at = this.items.findIndex((it) => it.order > order);
     if (at < 0) at = this.items.length;

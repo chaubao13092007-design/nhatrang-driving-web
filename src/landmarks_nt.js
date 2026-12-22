@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261222a';
+import { LAYER_MAIN_ONLY } from './city_nt.js';
 
 // Bảng màu & phong cách biển hiệu thật (từ tên thật OSM)
 const SIGN_STYLES = {

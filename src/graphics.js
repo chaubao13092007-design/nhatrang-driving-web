@@ -7,6 +7,8 @@
 // một bậc (không tự nâng lại, không lưu lại lần tự hạ).
 // =====================================================================================
 
+import { gpuAverage } from './gpu_timer.js';
+
 export const GFX_PRESETS = {
   Thap: {
     label: 'Thấp', drawRadius: 550, propRadius: 260, parkTrees: false,
@@ -104,7 +106,9 @@ export class GraphicsQuality {
 
 // Bảng hiệu năng: FPS, ms khung hình, ms vật lý, ms vẽ (phần JavaScript), lệnh vẽ và tam giác của từng lượt vẽ.
 export class PerfPanel {
-  constructor({ renderer, mirrors, map, gfx, world, postfx = null, assets = null, scene = null }) {
+  constructor({ renderer, mirrors, map, gfx, world, postfx = null, assets = null, scene = null, gpu = null }) {
+    this.gpu = gpu;
+    this.gpuSink = null;
     this.renderer = renderer;
     this.mirrors = mirrors;
     this.map = map;
@@ -175,6 +179,10 @@ export class PerfPanel {
     if (this.el) this.el.style.display = this.visible ? '' : 'none';
     this.acc = this._blank();
     this.t = 0;
+    if (this.gpu) {
+      if (this.visible) this.gpuSink = this.gpu.open();
+      else { this.gpu.close(this.gpuSink); this.gpuSink = null; }
+    }
     return this.visible;
   }
 
@@ -206,9 +214,21 @@ export class PerfPanel {
     const fmtTags = vram
       ? Object.entries(vram.formats).map(([fn, cnt]) => `${fn}:${cnt}`).join(' ')
       : '';
+    // ms GPU trung bình mỗi khung theo từng lượt + kích thước khung vẽ thật
+    let gpuLine = 'GPU: trình duyệt không hỗ trợ đo thời gian';
+    if (this.gpu?.supported) {
+      const g = gpuAverage(this.gpuSink);
+      gpuLine = g
+        ? `GPU ${g.total.toFixed(1)} ms/khung: ` + Object.entries(g.passes).map(([l, v]) => `${l} ${v.toFixed(1)}`).join(' • ')
+        : 'GPU: đang chờ số đo...';
+      if (this.gpuSink) { this.gpuSink.frames = 0; this.gpuSink.ms = {}; }
+    }
+    const cv = this.renderer.domElement;
     const lines = [
       `FPS ${(1000 * n / a.frame).toFixed(0)}  •  khung ${(a.frame / n).toFixed(1)} ms (chậm nhất ${a.frameMax.toFixed(1)})`,
       `Vật lý ${(a.phys / n).toFixed(2)} ms/khung (${(a.steps / n).toFixed(1)} bước)  •  Vẽ (JS) ${(a.draw / n).toFixed(2)} ms`,
+      gpuLine,
+      `Khung vẽ ${cv.width}×${cv.height} (${(cv.width * cv.height / 1e6).toFixed(2)} MP)`,
       main ? `Cảnh chính: ${k(main.calls)} lệnh vẽ, ${k(main.tris)} tam giác` : 'Cảnh chính: —',
       main ? `Bóng đổ:    ${k(main.sCalls)} lệnh vẽ, ${k(main.sTris)} tam giác` : '',
       gtao ? `GTAO:       ${k(gtao.calls)} lệnh vẽ, ${k(gtao.tris)} tam giác` : '',

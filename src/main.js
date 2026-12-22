@@ -1,22 +1,24 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261222a';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261222a';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261222a';
-import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
-import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261221p0ktx2';
-import { DashCluster } from './cluster.js?v=20261219k';
-import { VehicleAudio } from './audio.js?v=20261221aaa4';
-import { VehicleHUD } from './hud.js?v=20261221aaa4';
-import { RobloxGamepadController, SteerController } from './gamepad.js?v=20261220steer2';
-import { CockpitHead } from './cockpitcam.js?v=20261219col';
-import { PostFX } from './postfx.js?v=20261221aaa4';
-import { PlayerCharacter } from './character.js?v=20261221aaa4';
-import { WeatherSystem } from './weather.js?v=20261221aaa4';
-import { VehicleVFX } from './vfx_car.js?v=20261221aaa4';
-import { GPSMinimap } from './minimap.js?v=20261221aaa4';
-import { MissionManager } from './missions.js?v=20261221aaa4';
-import { PlanarRoadReflection } from './road_reflection.js?v=20261221aaa4';
+import { ViosVehicle } from './physics.js';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js';
+import { LAYER_MAIN_ONLY } from './city_nt.js';
+import { RealMirrorSystem } from './mirrors.js';
+import { GraphicsQuality, PerfPanel } from './graphics.js';
+import { DashCluster } from './cluster.js';
+import { VehicleAudio } from './audio.js';
+import { VehicleHUD } from './hud.js';
+import { RobloxGamepadController, SteerController } from './gamepad.js';
+import { CockpitHead } from './cockpitcam.js';
+import { PostFX } from './postfx.js';
+import { PlayerCharacter } from './character.js';
+import { WeatherSystem } from './weather.js';
+import { VehicleVFX } from './vfx_car.js';
+import { GPSMinimap } from './minimap.js';
+import { MissionManager } from './missions.js';
+import { PlanarRoadReflection } from './road_reflection.js';
+import { GpuTimer } from './gpu_timer.js';
+import { assetUrl } from './core/asset_versions.js';
 import { FeatureHost } from './core/features.js';
 import { Keymap } from './core/keymap.js';
 import { VIOS_SPEC } from './core/vehicle_spec.js';
@@ -85,14 +87,14 @@ async function boot() {
     // Load Toyota Vios 1.5E MT GLB & Physics
     setProgress(97, 'Đang lắp ráp xe Toyota Vios 1.5E MT (số sàn 5 cấp)...');
     const car = new ViosVehicle(RAPIER, world, scene, VIOS_SPEC.config);
-    const viosGltf = await map.loadGLB('./assets/models/vios_15emt.glb?v=20261221p0ktx2'); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số + Meshopt -noq + KTX2 UASTC
+    const viosGltf = await map.loadGLB(VIOS_SPEC.model); // [SỬA chân thật] mô hình đã sửa pháp tuyến + biển số + Meshopt -noq + KTX2 UASTC
     car.attachGLB(viosGltf.scene);
     map.prepareAt(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.z); // [HIỆU NĂNG] nạp va chạm quanh điểm xuất phát trước khi đặt xe
     car.teleport(TELEPORTS.nhatrang.x, TELEPORTS.nhatrang.y, TELEPORTS.nhatrang.z, TELEPORTS.nhatrang.yaw);
 
     // [MỚI] Nhân vật 3D đi bộ quanh thành phố (GLB dựng từ Blender, 18 xương + Idle/Walk/Run/Jump)
     const player = new PlayerCharacter({ RAPIER, world, scene, car, map });
-    await player.load(map.loader, './assets/models/player_char.glb?v=20261221p0ktx2').catch((e) => console.warn('Character load error:', e));
+    await player.load(map.loader, assetUrl('./assets/models/player_char.glb')).catch((e) => console.warn('Character load error:', e));
 
     // [MỚI] Gương thật: hình phản chiếu vẽ thẳng lên 3 mặt kính gương gắn trên xe (không còn khung gương nổi)
     // Mắt người lái trong toạ độ mô hình xe = vị trí camera khoang lái bên dưới (-0.34, 1.19, -0.08) đổi trục.
@@ -145,7 +147,9 @@ async function boot() {
     };
     updateGfxAutoBtn();
     elGfxAuto?.addEventListener('click', () => { gfx.setAuto(!gfx.auto); updateGfxAutoBtn(); });
-    const perf = new PerfPanel({ renderer, mirrors, map, gfx, world, postfx, assets: map.assets, scene });
+    const gpu = new GpuTimer(renderer);
+    postfx.gpu = gpu;
+    const perf = new PerfPanel({ renderer, mirrors, map, gfx, world, postfx, assets: map.assets, scene, gpu });
     // [MỚI khuôn thành phố] HUD: tên đường thật (OSM) khi ở Nha Trang; 3 bản đồ kia tính vùng theo toạ độ trước khi dời
     hud.otherOffset = OFS;
     hud.inNhaTrang = (p) => p.x > NT_WEST_LIMIT;
@@ -1036,12 +1040,19 @@ async function boot() {
       ctx.speedKmh = speedKmh;
       features.update(frameDt);
       const tDraw0 = performance.now();
-      if (!player.active && !cinemaMode) mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
+      gpu.beginFrame();
+      if (!player.active && !cinemaMode) {
+        const t = gpu.begin('gương');
+        mirrors.update(camera); // vẽ ảnh trong 3 gương trước, rồi vẽ cảnh chính
+        gpu.end(t);
+      }
       // Phản chiếu gương mặt phẳng trên đường ướt Trần Phú (chỉ chạy khi đường ướt & đồ hoạ >= Vừa!)
       const wantRoadRefl = weather.wetness > 0.42 && gfx.name !== 'Thap' && focusPos.x > NT_WEST_LIMIT && map.city?.getReflectHideList;
       if (wantRoadRefl) {
         const hideList = [...map.city.getReflectHideList(), weather.rainMesh, weather.splashMesh, vfx.smokePoints, vfx.skidMesh];
+        const t = gpu.begin('phản chiếu đường');
         roadRefl.update(renderer, scene, camera, true, hideList, () => map.city.setRoadReflection(null, 0, 1, 1));
+        gpu.end(t);
         map.city.setRoadReflection(
           roadRefl.active ? roadRefl.texture : null,
           roadRefl.active ? (map._isNight ? 0.92 : 0.65) : 0.0,
@@ -1074,6 +1085,13 @@ async function boot() {
     }
 
     requestAnimationFrame(animate);
+
+    // ?perf=1: tự đo hiệu năng 3 góc × 3 chế độ (xem perf_bench.js)
+    if (new URLSearchParams(location.search).get('perf') === '1') {
+      import('./perf_bench.js')
+        .then((m) => m.runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCamMode }))
+        .catch((e) => { window.__PERF_ERROR__ = String(e); console.error(e); });
+    }
   } catch (err) {
     console.error('Simulator boot error:', err);
     if (statusEl) {

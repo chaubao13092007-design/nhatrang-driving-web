@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from './core/asset_versions.js';
 
 const WALK_SPEED = 2.1;
 const RUN_SPEED = 5.1;
@@ -57,7 +58,7 @@ export class PlayerCharacter {
     this._camTarget = new THREE.Vector3();
   }
 
-  load(loader, url = './assets/models/player_char.glb?v=20261220m3d1') {
+  load(loader, url = './assets/models/player_char.glb') {
     if (this.loadingPromise) return this.loadingPromise;
     this.loadingPromise = new Promise((resolve, reject) => {
       loader.load(

@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { assetUrl } from './core/asset_versions.js';
 
 const TRANSCODER_PATH = './vendor/addons/libs/basis/';
 const MIPMAP_FACTOR = 4 / 3; // 1.3333x cho chuỗi mipmap đầy đủ
@@ -222,6 +223,7 @@ export class AssetManager {
    * @param {{ cache?: boolean }} opts
    */
   loadGLB(url, { cache = true } = {}) {
+    url = assetUrl(url);
     if (cache && this._glbCache.has(url)) {
       return this._glbCache.get(url);
     }
@@ -271,6 +273,7 @@ export class AssetManager {
    * @returns {Promise<THREE.Texture>}
    */
   loadTexture(url, opts = {}) {
+    url = assetUrl(url);
     const cache = opts.cache !== false;
     const isKtx2 = stripQuery(url).toLowerCase().endsWith('.ktx2');
 

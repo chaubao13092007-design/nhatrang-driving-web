@@ -241,6 +241,9 @@ export class PostFX {
     this.setQuality(this.quality);
   }
 
+  // GpuTimer (main.js gắn): đo ms từng pass
+  get gpu() { return this.chain.gpu; }
+  set gpu(g) { this.chain.gpu = g; }
   // Đoạn đang vẽ (cho bảng F3)
   get activeStage() { return this.chain.activeStage; }
 
@@ -321,10 +324,12 @@ export class PostFX {
     if (this.quality === 'low') {
       const prev = this.chain.activeStage;
       this.chain.activeStage = 'chính';
+      const t = this.gpu?.begin('chính');
       try {
         this.renderer.setRenderTarget(null);
         this.renderer.render(this.scene, this.camera);
       } finally {
+        this.gpu?.end(t);
         this.chain.activeStage = prev;
       }
       return;

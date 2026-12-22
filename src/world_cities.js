@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createWaterShaderMaterial } from './textures.js?v=20261221aaa4';
+import { createWaterShaderMaterial } from './textures.js';
 
 function toNIWC(g) {
   const r = g.index ? g.toNonIndexed() : g.clone();
