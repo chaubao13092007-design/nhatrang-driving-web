@@ -1041,6 +1041,8 @@ export function makeForestKit() {
     groundMat,
     litterMat: makeGroundMaterial(atlas, U, litterRange),
     impMat: makeImpostorMaterial(U, imp),
+    // rừng trong gương chiếu hậu: ảnh cây từ sát xe tới 300 m, không cần cây nhiều lá
+    mirrorMat: makeImpostorMaterial({ ...U, uImpFade: { value: [new THREE.Vector4(-2, -1, 260, 300), new THREE.Vector4(1e6, 2e6, 3e6, 4e6)] } }, imp),
     ground: { grass: makeGrass(), fern: makeGroundFern(), sapling: makeSapling(), litter: makeLitter() },
     buildMs: 0,
     update(time, windAmp, sunDir) {
@@ -1055,7 +1057,7 @@ export function makeForestKit() {
       for (const v of variants) { v.near.dispose(); v.mid.dispose(); }
       for (const g of clumps) g.dispose();
       for (const g of Object.values(this.ground)) g.dispose();
-      for (const m of [this.nearMat, this.midMat, this.nearPre, this.midPre, this.groundMat, this.litterMat, this.impMat]) m.dispose();
+      for (const m of [this.nearMat, this.midMat, this.nearPre, this.midPre, this.groundMat, this.litterMat, this.impMat, this.mirrorMat]) m.dispose();
       for (const rt of this.impRT) rt?.dispose();
     },
   };

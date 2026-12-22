@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LAYER_MIRROR } from './core/layers.js';
 
 // =====================================================================================
 // GƯƠNG THẬT GẮN TRÊN XE (gương chiếu hậu trong + 2 gương cửa)
@@ -177,6 +178,7 @@ export class RealMirrorSystem {
     // Camera ảo dùng chung cho cả 3 gương (ma trận đặt tay mỗi lần vẽ)
     this.vCam = new THREE.PerspectiveCamera();
     this.vCam.matrixAutoUpdate = false;
+    this.vCam.layers.enable(LAYER_MIRROR);
     this.vCam.matrixWorldAutoUpdate = false;
 
     // Khi tắt phản chiếu: mặt kính chỉ còn phản chiếu bầu trời mờ (không vẽ thêm gì)

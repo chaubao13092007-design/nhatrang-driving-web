@@ -226,7 +226,10 @@ export async function loadGroundTextures(U, assetUrl, renderer) {
   const info = await fetch(assetUrl(base + 'info.json')).then((r) => { if (!r.ok) throw new Error('thiếu ảnh đất rừng'); return r.json(); });
   const S = 1024, n = info.layers.length, C = new Uint8Array(S * S * 4 * n), D = new Uint8Array(S * S * 4 * n);
   const cv = document.createElement('canvas'); cv.width = cv.height = S; const c2 = cv.getContext('2d', { willReadFrequently: true });
-  const px = async (u) => { const bmp = await createImageBitmap(await (await fetch(assetUrl(u))).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); c2.drawImage(bmp, 0, 0, S, S); bmp.close?.(); return c2.getImageData(0, 0, S, S).data; };
+  // tải và giải nén cả 15 ảnh cùng lúc (trước đây lần lượt, máy yếu phải chờ rất lâu mới hết đất trơn)
+  const bmps = new Map(info.layers.flatMap((l) => ['c', 'n', 'h'].map((t) => { const u = `${base}${l.name}_${t}.webp`; return [u, fetch(assetUrl(u)).then((r) => r.blob()).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))]; })));
+  await Promise.all(bmps.values());
+  const px = async (u) => { const bmp = await bmps.get(u); c2.drawImage(bmp, 0, 0, S, S); bmp.close?.(); return c2.getImageData(0, 0, S, S).data; };
   for (let k = 0; k < n; k++) {
     const nm = info.layers[k].name, o = k * S * S * 4;
     const c = await px(`${base}${nm}_c.webp`); for (let i = 0; i < c.length; i += 4) { C[o + i] = c[i]; C[o + i + 1] = c[i + 1]; C[o + i + 2] = c[i + 2]; }

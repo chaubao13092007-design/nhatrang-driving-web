@@ -66,6 +66,7 @@ registerFeature({
       lastX = cam.x; lastZ = cam.z;
       ctx.car.wheels.forEach((w, i) => { if (w.grounded && w.hitPoint) wheels[i].set(w.hitPoint.x, w.hitPoint.y, w.hitPoint.z); else wheels[i].y = -1e4; });
       kit.update(ctx.time, 0.3 + 0.5 * ctx.weather.rainIntensity);
+      field.setMirror(ctx.camMode === 'Cockpit');
       field.update(ctx.camera, wheels, dt);
       M.update(ctx.camera.position, { wet: ctx.weather.wetness, night: !!ctx.map._isNight });
       M.site?.update(!!ctx.map._isNight, ctx.weather.wetness);

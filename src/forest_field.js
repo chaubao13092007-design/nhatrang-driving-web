@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LAYER_MIRROR } from './core/layers.js';
 import { SPECIES, makeImpostorGeometry, rng } from './forest_kit.js';
 
 // BỘ RẢI RỪNG: cây theo ô 48 m (provider) + tầng thấp quanh camera (groundAt).
@@ -109,6 +110,34 @@ export class ForestField {
     this.imp.name = 'forest_far';
     this.group.add(this.imp);
     this.plants = {};
+    // bản chỉ gương chiếu hậu thấy (LAYER_MIRROR): cây phía sau và hai bên, tầm 300 m
+    const mc = 5000, mg = makeImpostorGeometry();
+    this.mirPos = new THREE.InstancedBufferAttribute(new Float32Array(mc * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.mirData = new THREE.InstancedBufferAttribute(new Float32Array(mc * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    mg.setAttribute('iPos', this.mirPos); mg.setAttribute('iData', this.mirData); mg.instanceCount = 0;
+    this.mir = new THREE.Mesh(mg, kit.mirrorMat);
+    this.mir.frustumCulled = false; this.mir.visible = false; this.mir.name = 'forest_mirror';
+    this.mir.layers.set(LAYER_MIRROR);
+    this.group.add(this.mir);
+    this.mirrorOn = false;
+  }
+
+  // Bật khi ngồi trong xe (gương đang vẽ)
+  setMirror(on) { if (on !== this.mirrorOn) { this.mirrorOn = on; this._dirty = true; if (!on) this.mir.visible = false; } }
+
+  _writeMirror() {
+    let k = 0; const cap = this.mirPos.count, fx = this._dir.x, fz = this._dir.z, cx = this._cam.x, cz = this._cam.z;
+    for (const c of this.cells.values()) {
+      if (Math.hypot(c.x - cx, c.z - cz) > 330 || (c.x - cx) * fx + (c.z - cz) * fz > 60) continue; // phía trước thì gương không soi tới
+      const n = Math.min(Math.hypot(c.x - cx, c.z - cz) < 110 ? c.all : c.big, cap - k); // xa thì bỏ bụi thấp
+      if (n <= 0) break;
+      this.mirPos.array.set(c.ip.subarray(0, n * 4), k * 4);
+      this.mirData.array.set(c.id.subarray(0, n * 4), k * 4);
+      k += n;
+    }
+    this.mir.geometry.instanceCount = k;
+    this.mir.visible = k > 0 && this.kit.baked;
+    this._upload(this.mirPos, k); this._upload(this.mirData, k);
   }
 
   _makePlants(max) {
@@ -483,7 +512,7 @@ export class ForestField {
       this._lastDir.copy(this._dir);
       this._fov = cam.projectionMatrix.elements[0];
     }
-    if (moved || this._dirty) this._writeTrees(cx, cy, cz);
+    if (moved || this._dirty) { this._writeTrees(cx, cy, cz); if (this.mirrorOn) { this._cam.set(cx, cy, cz); this._writeMirror(); } }
     if ((moved || this._gdirty) && this._tileOff.length) this._writePlants(cx, cz);
     if (moved) this._lastPos.copy(camPos);
     this._dirty = this._gdirty = false;
@@ -500,7 +529,7 @@ export class ForestField {
 
   dispose() {
     for (const m of [...this.near, ...this.mid, ...Object.values(this.plants)]) m.dispose();
-    this.imp.geometry.dispose();
+    this.imp.geometry.dispose(); this.mir.geometry.dispose();
     this.group.removeFromParent();
     this.cells.clear();
     this.tiles.clear();
