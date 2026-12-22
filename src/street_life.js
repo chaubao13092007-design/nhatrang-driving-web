@@ -368,7 +368,7 @@ function pushDoubleQuad(pos, nor, uv, idx, px, py, pz, yaw, w, h, rect) {
   emitSide([[hw, -hh, -0.02], [-hw, -hh, -0.02], [-hw, hh, -0.02], [hw, hh, -0.02]], 0, 0, -1);
 }
 
-export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.15 }) {
+export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = null, yPlaza = 0.15 }) {
   const group = new THREE.Group();
   group.name = 'NT_StreetLife';
   parent.add(group);
@@ -616,6 +616,13 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, yPlaza = 0.
         acc = len - (d - 22);
       }
     }
+  }
+
+  // Bỏ những món đặt lấn xuống lòng đường (xe cộ sẽ chạy xuyên qua). Số: khoảng cách tối thiểu tới mép đường.
+  if (inRoad) for (const [list, m] of [[motoPlacements, 0.7], [cafePlacements, 1.1], [cabinetPlacements, 0.4], [hydrantPlacements, 0.2], [binPlacements, 0.3], [qcvnPlacements, 0.2]]) {
+    let n = 0;
+    for (const p of list) if (inRoad(p.x, p.z) < -m) list[n++] = p;
+    list.length = n;
   }
 
   const dummy = new THREE.Object3D();

@@ -1,4 +1,3 @@
-import { assetUrl } from './core/asset_versions.js';
 import { LaneSim, KINDS } from './lane_sim.js';
 import { VehicleFleet } from './vehicles_ai.js';
 
@@ -23,8 +22,7 @@ function colorFor(k, r) {
 }
 const lerpA = (a, b, t) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * t; };
 
-export async function buildNhaTrangTraffic({ RAPIER, world, parent }) {
-  const data = await fetch(assetUrl('./assets/data/nt_lane_graph.json')).then((r) => r.json());
+export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
   const sim = new LaneSim(data, (Date.now() & 0xffff) | 1);
   const max = { sedan: 40, hatch: 24, suv: 30, van: 14, truck: 12, bus: 10, scooter: 220 };
   const fleet = new VehicleFleet({ parent, layer: 1, max });

@@ -18,6 +18,7 @@ import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js';
 import { buildTramHuongSquare } from './landmark_tramhuong.js';
 import { buildNhaTrangStreetLife } from './street_life.js';
 import { buildNhaTrangHeroFacades } from './facades_nt.js';
+import { roadArea } from './core/road_area.js';
 import { buildNhaTrangTraffic } from './traffic_nt.js';
 import { SkyLayers } from './sky_clouds.js';
 import { assetUrl } from './core/asset_versions.js';
@@ -526,8 +527,11 @@ export class OpenWorldMap {
     this.city.addTrees([...(sq?.treeSpots || []), ...(lm?.treeSpots || [])], sq?.palmSpots || []);
 
     // Xe máy đỗ vỉa hè, bàn ghế quán cà phê/ăn, cột điện & dây điện phố cũ Nha Trang
+    let laneData = null;
+    try { laneData = await fetch(assetUrl('./assets/data/nt_lane_graph.json')).then((r) => r.json()); } catch (e) { console.warn('Không tải được đồ thị làn:', e); }
     try {
       this.streetLife = buildNhaTrangStreetLife({
+        inRoad: laneData ? roadArea(laneData) : null,
         parent: ntGroup,
         cityData: this.city.data,
         poiData,
@@ -552,7 +556,7 @@ export class OpenWorldMap {
 
     // Xe cộ trên phố (src/traffic_nt.js; chạy trong src/features/traffic.js)
     try {
-      this.trafficNT = await buildNhaTrangTraffic({ RAPIER: this.RAPIER, world: this.world, parent: ntGroup });
+      this.trafficNT = await buildNhaTrangTraffic({ data: laneData, RAPIER: this.RAPIER, world: this.world, parent: ntGroup });
     } catch (e) {
       console.warn('Không dựng được giao thông:', e);
     }
