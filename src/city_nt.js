@@ -3,6 +3,7 @@ import { makeRoadDecals } from './road_decals.js';
 import { makeTrafficSignKit, buildTrafficSigns } from './traffic_signs.js';
 import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
 import * as THREE from 'three';
+import { fadeOutsideGrid } from './light_grid_2d.js';
 import { addTrimeshCollider } from './world_cities.js';
 import { createWaterShaderMaterial } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -791,7 +792,7 @@ function makePropKit() {
       return lm;
     })(),
     lampLedMeshes: [],
-    lampPoolMat: Object.assign(new THREE.MeshBasicMaterial({
+    lampPoolMat: Object.assign(fadeOutsideGrid(new THREE.MeshBasicMaterial({
       map: poolTex,
       transparent: true,
       opacity: 0.0,
@@ -799,7 +800,7 @@ function makePropKit() {
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
-    }), { userData: { keepBasic: true } }),
+    })), { userData: { keepBasic: true } }),
     lampPoolMeshes: [],
     sigPoleMat: new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.45 }),
     sigBoxMat: new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.5 }),
