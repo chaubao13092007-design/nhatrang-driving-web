@@ -8,8 +8,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PostChain, ORDER } from './core/post_chain.js';
 import { TAAPass } from './taa_pass.js';
 import { FSR1 } from './fsr1_pass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
-// Cinematic colour grading + subtle directional sun atmospheric glare (linear HDR space, before ACES)
+// Cinematic colour grading + subtle directional sun atmospheric glare (linear HDR space, before AgX)
 const GradingShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -19,6 +20,7 @@ const GradingShader = {
     uHighlightTint: { value: new THREE.Vector3(1.05, 1.01, 0.95) },
     uVignette: { value: 0.30 },
     uExposure: { value: 1.0 },
+    tAdapt: { value: null }, // 1 điểm ảnh: hệ số phơi sáng tự động
     uSunScreen: { value: new THREE.Vector2(0.5, 0.5) },
     uSunGlare: { value: 0.0 },
     uSunColor: { value: new THREE.Color(0xffd7a0) },
@@ -45,6 +47,7 @@ const GradingShader = {
     uniform vec3 uHighlightTint;
     uniform float uVignette;
     uniform float uExposure;
+    uniform sampler2D tAdapt;
     uniform vec2 uSunScreen;
     uniform float uSunGlare;
     uniform vec3 uSunColor;
@@ -98,7 +101,7 @@ const GradingShader = {
         float shEff = uSharpen * (1.0 - edgeMask * uSpeedFrac * 0.75);
         baseRgb = clamp(baseRgb + (baseRgb - avg) * shEff, mn, mx);
       }
-      vec3 col = max(baseRgb * uExposure, 0.0);
+      vec3 col = max(baseRgb * uExposure * texelFetch(tAdapt, ivec2(0), 0).r, 0.0);
 
       // Soft directional sun veiling glare + sleek horizontal anamorphic flare streak (golden hour cinema lens)
       if (uSunGlare > 0.001) {
@@ -133,15 +136,63 @@ const GradingShader = {
   `,
 };
 
-// Tuned per time of day (exposure stays 1.0 so world.js's TIME_PRESETS.exposure remains single source of truth)
+// Tông màu cho AgX (giữ màu ở vùng sáng như phim/máy ảnh, không cháy trắng). key: độ sáng trung bình chuẩn của cảnh giờ đó.
 const PROFILES = {
-  dawn:   { bloom: [0.20, 0.45, 1.15], sat: 1.10, contrast: 1.06, shadow: [0.95, 0.99, 1.06], high: [1.07, 1.01, 0.92], vignette: 0.28, exposure: 1.00, glare: 0.42 },
-  noon:   { bloom: [0.12, 0.40, 1.30], sat: 1.08, contrast: 1.08, shadow: [0.95, 0.99, 1.06], high: [1.03, 1.01, 0.96], vignette: 0.22, exposure: 1.00, glare: 0.22 },
-  sunset: { bloom: [0.24, 0.50, 1.08], sat: 1.14, contrast: 1.07, shadow: [0.93, 0.96, 1.08], high: [1.10, 0.99, 0.87], vignette: 0.32, exposure: 1.00, glare: 0.55 },
-  night:  { bloom: [0.28, 0.44, 1.14], sat: 1.06, contrast: 1.06, shadow: [0.91, 0.97, 1.12], high: [1.05, 1.00, 0.93], vignette: 0.36, exposure: 1.00, glare: 0.00 },
+  dawn:   { bloom: [0.20, 0.45, 1.15], sat: 1.26, contrast: 1.30, shadow: [0.97, 0.99, 1.04], high: [1.07, 1.01, 0.92], vignette: 0.26, exposure: 1.28, glare: 0.42, key: 0.12 },
+  noon:   { bloom: [0.12, 0.40, 1.60], sat: 1.20, contrast: 1.22, shadow: [1.00, 1.00, 1.01], high: [1.03, 1.01, 0.97], vignette: 0.20, exposure: 1.10, glare: 0.22, key: 0.30 },
+  sunset: { bloom: [0.24, 0.50, 1.08], sat: 1.32, contrast: 1.30, shadow: [0.95, 0.97, 1.06], high: [1.09, 0.99, 0.89], vignette: 0.30, exposure: 1.28, glare: 0.55, key: 0.10 },
+  night:  { bloom: [0.28, 0.44, 1.14], sat: 1.16, contrast: 1.18, shadow: [0.95, 0.98, 1.08], high: [1.05, 1.00, 0.93], vignette: 0.34, exposure: 1.10, glare: 0.00, key: 0.026 },
 };
 
-// Post-processing stack: Scene (MSAA HDR HalfFloat) -> GTAO (ultra) -> Bloom -> Grading + Sun Glare -> ACES OutputPass
+// Post-processing stack: Scene (MSAA HDR HalfFloat) -> GTAO (ultra) -> Bloom -> Grading + Sun Glare -> AgX OutputPass
+// PHƠI SÁNG TỰ ĐỘNG như mắt/máy ảnh: đo độ sáng trung bình (64 điểm, ưu tiên giữa khung), ra nắng thì khép dần, vào chỗ tối
+// thì mở dần. Tính hết trên card đồ hoạ (ảnh 1 điểm), không phải đọc ngược về CPU. Chỉ bù một phần nên đêm vẫn là đêm.
+class AutoExposure {
+  constructor() {
+    const mk = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.rt = [mk(), mk()];
+    this.flip = 0;
+    this.reset = true;
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { tScene: { value: null }, tPrev: { value: null }, uKey: { value: 0.1 }, uK: { value: 1 }, uSeed: { value: 0 } },
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform sampler2D tScene, tPrev;
+        uniform float uKey, uK, uSeed;
+        void main() {
+          float sum = 0.0, ws = 0.0;
+          for (int i = 0; i < 64; i++) {
+            vec2 g = (vec2(float(i & 7), float(i >> 3)) + 0.5 + 0.6 * (fract(vec2(0.7549, 0.5698) * (float(i) + uSeed)) - 0.5)) / 8.0;
+            vec3 c = texture2D(tScene, g).rgb;
+            float l = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0005, 20.0);
+            vec2 d = (g - vec2(0.5, 0.45)) * vec2(1.6, 1.9);
+            float w = exp(-dot(d, d) * 1.6);
+            sum += log(l) * w; ws += w;
+          }
+          float want = clamp(pow(uKey / exp(sum / ws), 0.5), 0.72, 1.7);
+          float prev = texelFetch(tPrev, ivec2(0), 0).r;
+          gl_FragColor = vec4(mix(prev, want, uK), exp(sum / ws), 0.0, 1.0);
+        }`,
+      depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
+    });
+    this.quad = new FullScreenQuad(this.mat);
+  }
+
+  update(renderer, sceneTex, dt, key) {
+    const u = this.mat.uniforms, out = this.rt[this.flip], prev = this.rt[1 - this.flip];
+    this.flip = 1 - this.flip;
+    u.tScene.value = sceneTex; u.tPrev.value = prev.texture; u.uKey.value = key;
+    u.uK.value = this.reset ? 1 : 1 - Math.exp(-dt / 0.8);
+    u.uSeed.value = (u.uSeed.value + 1) % 64;
+    this.reset = false;
+    const old = renderer.getRenderTarget();
+    renderer.setRenderTarget(out); this.quad.render(renderer);
+    renderer.setRenderTarget(old);
+    return out.texture;
+  }
+}
+
 export class PostFX {
   constructor(renderer, scene, camera) {
     this.renderer = renderer;
@@ -228,6 +279,12 @@ export class PostFX {
 
     this.grading = new ShaderPass(GradingShader);
     this.grading.uniforms.uAspect.value = w / Math.max(1, h);
+    this.auto = new AutoExposure();
+    const gradeRender = this.grading.render.bind(this.grading);
+    this.grading.render = (r, writeBuffer, readBuffer, dt, ...rest) => {
+      this.grading.uniforms.tAdapt.value = this.auto.update(r, readBuffer.texture, Math.min(0.1, dt || 0.016), (PROFILES[this._mode] || PROFILES.dawn).key);
+      gradeRender(r, writeBuffer, readBuffer, dt, ...rest);
+    };
     this.chain.add('grading', ORDER.GRADE, this.grading);
 
     this.output = new OutputPass();
@@ -269,6 +326,8 @@ export class PostFX {
 
   setQuality(q) {
     this.quality = q;
+    // Chế độ Thấp vẽ thẳng ra màn hình, không qua bước chỉnh màu nên dùng tông ACES (đậm sẵn)
+    this.renderer.toneMapping = q === 'low' ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
     this.taa.enabled = q !== 'low';
     this.taa.reset = true;
     this.gtao.enabled = q === 'ultra' || q === 'max';
@@ -293,6 +352,7 @@ export class PostFX {
 
   setTimeProfile(mode) {
     this._mode = mode;
+    this.auto.reset = true;
     const p = PROFILES[mode] || PROFILES.dawn;
     this.bloom.strength = p.bloom[0];
     this.bloom.radius = p.bloom[1];

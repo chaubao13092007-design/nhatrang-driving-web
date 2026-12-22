@@ -174,6 +174,7 @@ export class OpenWorldMap {
     this.sunColor.setHex(P.sunCol);
     this.sun.intensity = P.sun;
     this._baseSunIntensity = P.sun; // độ sáng gốc theo giờ, main.js cộng chớp sét lên trên
+    this._baseHemi = P.hemi;
     this.ambient.color.setHex(ambSky);
     this.ambient.groundColor.setHex(P.ambGround);
     this.ambient.intensity = P.hemi;

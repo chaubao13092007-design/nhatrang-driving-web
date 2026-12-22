@@ -16,7 +16,7 @@ export class SkyLayers {
   constructor(scene) {
     this.scene = scene;
 
-    const geo = new THREE.SphereGeometry(2600, 64, 24, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const geo = new THREE.SphereGeometry(2600, 64, 28, 0, Math.PI * 2, 0, Math.PI * 0.56);
     this.cloudMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
@@ -26,6 +26,11 @@ export class SkyLayers {
         uShade: { value: new THREE.Color(0x9aa6b8) },
         uCoverage: { value: 0.46 },
         uOpacity: { value: 0.92 },
+        uOver: { value: 0 },
+        uOverHor: { value: new THREE.Color() },
+        uOverZen: { value: new THREE.Color() },
+        uSunMul: { value: 1 },
+        uFlash: { value: 0 },
       },
       vertexShader: /* glsl */ `
         varying vec3 vDir;
@@ -44,6 +49,11 @@ export class SkyLayers {
         uniform vec3 uShade;
         uniform float uCoverage;
         uniform float uOpacity;
+        uniform float uOver;
+        uniform vec3 uOverHor;
+        uniform vec3 uOverZen;
+        uniform float uSunMul;
+        uniform float uFlash;
         varying vec3 vDir;
 
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -62,12 +72,27 @@ export class SkyLayers {
 
         void main() {
           vec3 d = normalize(vDir);
-          if (d.y <= 0.0) discard;
+          // [Trời âm u] lớp mây xám phủ kín, đặc hoàn toàn khi uOver = 1 (che hẳn đĩa mặt trời HDR của Sky)
+          float over = smoothstep(0.0, 0.97, uOver);
+          vec3 overCol = uOverHor;
+          if (over > 0.0 && d.y > 0.0) {
+            vec2 q = d.xz / (d.y + 0.22) + vec2(uTime * 0.006, uTime * 0.002);
+            float m = fbm(q * 1.1) * 0.7 + fbm(q * 2.9 - vec2(uTime * 0.004)) * 0.3;
+            vec3 deck = uOverZen * (0.62 + 0.80 * smoothstep(0.25, 0.70, m));
+            overCol = mix(uOverHor, deck, smoothstep(0.01, 0.28, d.y));
+          }
+          overCol += vec3(0.55, 0.62, 0.85) * uFlash * 0.45 * smoothstep(0.0, 0.3, d.y);
+          vec4 overOut = linearToOutputTexel(vec4(overCol, 1.0));
+          if (d.y <= 0.0) {
+            if (over <= 0.0) discard;
+            gl_FragColor = vec4(overOut.rgb, over);
+            return;
+          }
           vec2 wind = vec2(uTime * 0.0035, uTime * 0.0012);
           vec2 uv = d.xz / (d.y + 0.12) * 1.15 + wind;
           float n = fbm(uv * 1.3);
           float density = smoothstep(1.0 - uCoverage, 1.0 - uCoverage + 0.32, n);
-          if (density <= 0.005) discard; // [TỐI ƯU] bỏ hẳn lượt lấy mẫu fbm thứ 2 trên nền trời quang
+          if (density <= 0.005 && over <= 0.0) discard; // [TỐI ƯU] bỏ hẳn lượt lấy mẫu fbm thứ 2 trên nền trời quang
           // Self-shadowing: sample again offset towards the sun
           vec2 toSun = normalize(uSunDir.xz + 1e-4) * 0.06;
           float n2 = fbm(uv * 1.3 + toSun);
@@ -75,10 +100,11 @@ export class SkyLayers {
           vec3 col = mix(uShade, uLit, lightAmt);
           // Silver lining / forward scattering around the sun
           float sunAmt = pow(max(dot(d, normalize(uSunDir)), 0.0), 6.0);
-          col += uSunColor * sunAmt * (1.0 - density * 0.6) * 0.9;
+          col += uSunColor * sunAmt * (1.0 - density * 0.6) * 0.9 * uSunMul * uSunMul;
           float horizon = smoothstep(0.0, 0.16, d.y);
           float a = density * uOpacity * horizon;
-          gl_FragColor = vec4(col, a);
+          float outA = mix(a, 1.0, over);
+          gl_FragColor = vec4(mix(col * a, overOut.rgb, over) / max(outA, 1e-4), outA);
         }
       `,
       transparent: true,
@@ -244,6 +270,15 @@ export class SkyLayers {
     const starClear = Math.max(0, 1.0 - Math.min(1, (cloudBoost + rain * 0.9 - 0.08) / 0.36));
     if (this.starMat?.uniforms?.uStarFade) this.starMat.uniforms.uStarFade.value = starClear;
     this.stars.visible = (this._mode === 'night') && starClear > 0.02;
+  }
+
+  setOvercast(over, horizon, zenith, sunMul, flash) {
+    const u = this.cloudMat.uniforms;
+    u.uOver.value = over;
+    u.uOverHor.value.copy(horizon);
+    u.uOverZen.value.copy(zenith);
+    u.uSunMul.value = sunMul;
+    u.uFlash.value = flash;
   }
 
   update(timeSec, camPos) {

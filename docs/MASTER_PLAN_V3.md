@@ -34,6 +34,8 @@
   - Không có lượt prepass/velocity riêng. GTAO và TAA dùng thẳng độ sâu của lượt vẽ chính (pháp tuyến dựng lại từ độ sâu); xe người chơi dời điểm ảnh theo hộp bao → bớt hẳn 1 lượt vẽ cảnh.
   - Chưa nâng three.js khỏi r170: không có tính năng nào đang cần, mà nhiều shader phụ thuộc bản này.
   - TAA bật từ `Vừa` trở lên (thay SMAA). Vật trong suốt bay nhanh phải gọi `markReactive()` trong `src/taa_pass.js`.
+- **Giai đoạn 2: xong phần chính.** `src/csm_shadows.js` (bóng 1–3 tầng + PCSS; bộ số ở `graphics.js`), `src/env_probe.js` + `src/features/car_probe.js` (phản chiếu quanh xe, từ `Cao`), AgX + phơi sáng tự động trong `src/postfx.js`, thời tiết `overcast` và mây che nắng trong `src/weather.js`. Bỏ LUT 3D (chỉnh màu sẵn có đủ dùng) và contact shadow màn hình (PCSS tầng 0 đã sát gầm).
+- `sw.js` lưu tệp game trên máy người chơi theo `?v=`; thư mục `vendor/` không có `?v=` nên đổi thư viện thì phải tăng số `CACHE`.
 - Shader dùng `gl_FragCoord` phải chia cho `postfx.mainSize`, không dùng cỡ màn hình.
 - Số đo mốc: `test/perf/baseline_igpu_780m_nho.json` (card tích hợp Radeon 780M, cửa sổ nhỏ).
 

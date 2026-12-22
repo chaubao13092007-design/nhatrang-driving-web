@@ -1054,7 +1054,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
 
   // Vạch sang đường phẳng sát mặt nhựa y = 0.008 (xoá hộp dày 3 cm từng nuốt bóng tiếp xúc gầm xe!)
   const matZebra = trackMat(new THREE.MeshStandardMaterial({
-    color: 0xe6ecf2,
+    color: 0xc4c6c4,
     roughness: 0.48,
     polygonOffset: true,
     polygonOffsetFactor: -3,
