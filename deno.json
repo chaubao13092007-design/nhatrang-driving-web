@@ -13,6 +13,7 @@
     "export-report": "deno run --allow-all scripts/export-report.ts",
     "replay": "deno run --allow-all scripts/replay.ts",
     "visual:run": "deno run --allow-all test/visual/run.ts run",
-    "visual:accept": "deno run --allow-all test/visual/run.ts accept"
+    "visual:accept": "deno run --allow-all test/visual/run.ts accept",
+    "perf:gpu": "deno run --allow-all test/perf/run_gpu.ts"
   }
 }

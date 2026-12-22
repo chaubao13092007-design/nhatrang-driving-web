@@ -236,18 +236,21 @@ export class PostFX {
 
     // Track which post-processing stage is rendering so PerfPanel (F3) breaks down Main vs GTAO vs Bloom/FX cleanly
     this.activeStage = null;
+    this.gpu = null; // GpuTimer (main.js gắn)
     const tagPass = (pass, stage) => {
       const orig = pass.render.bind(pass);
       pass.render = (...args) => {
         const prev = this.activeStage;
         this.activeStage = stage;
-        try { return orig(...args); } finally { this.activeStage = prev; }
+        const t = this.gpu?.begin(stage);
+        try { return orig(...args); } finally { this.gpu?.end(t); this.activeStage = prev; }
       };
     };
     tagPass(this.renderPass, 'chính');
     tagPass(this.gtao, 'GTAO');
     tagPass(this.bloom, 'hậu kỳ');
     tagPass(this.grading, 'hậu kỳ');
+    tagPass(this.smaa, 'hậu kỳ');
     tagPass(this.output, 'hậu kỳ');
 
     this.composer.setSize(w, h);
@@ -332,10 +335,12 @@ export class PostFX {
     if (this.quality === 'low') {
       const prev = this.activeStage;
       this.activeStage = 'chính';
+      const t = this.gpu?.begin('chính');
       try {
         this.renderer.setRenderTarget(null);
         this.renderer.render(this.scene, this.camera);
       } finally {
+        this.gpu?.end(t);
         this.activeStage = prev;
       }
       return;
