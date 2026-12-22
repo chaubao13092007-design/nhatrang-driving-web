@@ -5,7 +5,7 @@ import { LaneSim } from '../src/lane_sim.js';
 const data = JSON.parse(fs.readFileSync(new URL('../assets/data/nt_lane_graph.json', import.meta.url)));
 const [cx = -50, cz = -40, T = 240] = process.argv.slice(2).map(Number);
 const sim = new LaneSim(data, 7);
-Object.assign(sim.want, { sedan: 22, hatch: 10, suv: 14, van: 6, truck: 5, bus: 5, scooter: 90 });
+Object.assign(sim.want, { sedan: 17, hatch: 8, suv: 12, van: 5, truck: 3, bus: 2, scooter: 110 });
 sim.populate(cx, cz, null, true);
 if (process.env.P) { const [px, pz, yaw] = process.env.P.split(',').map(Number); sim.player = { x: px, z: pz, yaw, v: 0, hl: 2.2, hw: 0.86 }; }
 const box = (v, s = 0) => { const hx = Math.sin(v.yaw), hz = Math.cos(v.yaw), l = v.K.len / 2 - s, w = v.K.wid / 2 - s; return [[l, w], [l, -w], [-l, -w], [-l, w]].map(([a, b]) => [v.x + hx * a + hz * b, v.z + hz * a - hx * b]); };

@@ -26,7 +26,7 @@ const lerpA = (a, b, t) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos
 export async function buildNhaTrangTraffic({ RAPIER, world, parent }) {
   const data = await fetch(assetUrl('./assets/data/nt_lane_graph.json')).then((r) => r.json());
   const sim = new LaneSim(data, (Date.now() & 0xffff) | 1);
-  const max = { sedan: 40, hatch: 24, suv: 30, van: 14, truck: 12, bus: 10, scooter: 170 };
+  const max = { sedan: 40, hatch: 24, suv: 30, van: 14, truck: 12, bus: 10, scooter: 220 };
   const fleet = new VehicleFleet({ parent, layer: 1, max });
   const player = { x: 0, z: 0, yaw: 0, v: 0, hl: 2.21, hw: 0.87 };
   let sub = 0, alpha = 1, level = 1, density = 1, wetK = 1, filled = false, popT = 0;
@@ -63,7 +63,7 @@ export async function buildNhaTrangTraffic({ RAPIER, world, parent }) {
     setLevel(l) { level = l; api._want(); },
     setConditions(d, wet) { if (Math.abs(d - density) > 0.02) { density = d; api._want(); } wetK = wet; },
     _want() {
-      const big = [24, 40, 56, 72][level] * density, bike = [36, 64, 96, 130][level] * density * (1 - 0.35 * (1 - wetK));
+      const big = [26, 46, 64, 84][level] * density, bike = [50, 110, 150, 190][level] * density * (1 - 0.35 * (1 - wetK));
       for (const k of Object.keys(MIX)) sim.want[k] = Math.min(max[k], Math.round(big * MIX[k]));
       sim.want.scooter = Math.min(max.scooter, Math.round(bike));
     },

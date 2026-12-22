@@ -6,7 +6,7 @@ import { signalState } from './core/signals.js';
 //  - Ngang đường: ô tô giữ làn, chọn làn theo hướng sắp rẽ; xe máy chạy sát lề phải, luồn khe khi kẹt, dồn lên đầu lúc đèn đỏ.
 //  - Ngã tư: muốn vào phải được "cho phép": đèn xanh, có chỗ trống phía bên kia, không cắt mặt xe đang ở trong hoặc xe ưu tiên
 //    sắp tới. Đường nhỏ nhường đường lớn.
-//  - Chỉ có xe trong ~380 m quanh người chơi; ra xa thì thu lại, sinh xe mới ở rìa.
+//  - Chỉ có xe trong ~320 m quanh người chơi; ra xa thì thu lại, sinh xe mới ở rìa.
 // Toạ độ ngang `lat`: mét, dương về bên PHẢI chiều đi, tính từ tim đoạn đường.
 
 export const KINDS = {
@@ -166,7 +166,7 @@ export class LaneSim {
       if (!list) continue;
       const e = list[Math.floor(this.rand() * list.length)];
       if ((kind !== 'scooter' && e.moto) || (kind === 'bus' && e.rk < 3) || (kind === 'truck' && e.rk < 2) || e.t1 - e.t0 < 14) continue;
-      if (this.rand() > [0.10, 0.24, 0.4, 0.75, 0.95, 1][e.rk] * (kind === 'scooter' ? 1.15 : 1)) continue;
+      if (this.rand() > [0.03, 0.10, 0.26, 0.62, 0.9, 1][e.rk] * (kind === 'scooter' ? 1.15 : 1)) continue;
       const K = KINDS[kind], s = e.t0 + K.len / 2 + this.rand() * (e.t1 - e.t0 - K.len - 2);
       const v = { id: ++this.uid, k: kind, K, e, s, turning: false, r1: this.rand(), r2: this.rand(), v: 0, a: 0, lane: undefined, latT: undefined, lat: 0, yaw: 0, steer: 0, roll: 0, spin: 0, stop: 0, wait: 0, horn: 0, brake: 0, blink: 0, x: 0, y: 0, z: 0, hx: 0, hz: 1, pitch: 0, adm: false, admT: 0, pick: this.rand() };
       v.vf = K.vf[0] + (K.vf[1] - K.vf[0]) * v.r2;
@@ -195,18 +195,18 @@ export class LaneSim {
   }
   // vis(x, z, d) → true nếu chỗ đó đang trong tầm nhìn (không được mọc xe)
   populate(cx, cz, vis, first = false) {
-    const R1 = 360;
+    const R1 = 285;
     for (const v of this.cars) { const d = Math.hypot(v.x - cx, v.z - cz); if (d > R1 + 40 || (v.stop > 25 && d > 70 && !(vis && vis(v.x, v.z, d)))) this._remove(v); }
     this.cars = this.cars.filter((v) => !v.dead);
     const n = {}; for (const v of this.cars) n[v.k] = (n[v.k] || 0) + 1;
     let budget = first ? 1e9 : 3;
     for (const k of Object.keys(this.want)) {
       let miss = this.want[k] - (n[k] || 0);
-      while (miss-- > 0 && budget-- > 0) this._spawn(k, cx, cz, first ? 14 : 150, first ? 340 : R1, first ? null : vis);
+      while (miss-- > 0 && budget-- > 0) this._spawn(k, cx, cz, first ? 14 : 150, first ? 280 : R1, first ? null : vis);
     }
     if (!first) for (const k of Object.keys(this.want)) { // mật độ giảm (đêm, mưa): bớt xe ở xa
       let extra = (n[k] || 0) - this.want[k];
-      for (let i = this.cars.length - 1; i >= 0 && extra > 2; i--) { const v = this.cars[i]; if (v.k === k && Math.hypot(v.x - cx, v.z - cz) > 220) { this._remove(v); extra--; } }
+      for (let i = this.cars.length - 1; i >= 0 && extra > 2; i--) { const v = this.cars[i]; if (v.k === k && Math.hypot(v.x - cx, v.z - cz) > 180) { this._remove(v); extra--; } }
     }
     this.cars = this.cars.filter((v) => !v.dead);
   }

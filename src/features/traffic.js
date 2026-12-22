@@ -8,7 +8,7 @@ const f = new THREE.Vector3(), cam = new THREE.Vector3(), cf = new THREE.Vector3
 let hornCar = null, hornMoto = null, lx = null, lz = 0, crash = 0;
 
 // không cho xe hiện ra ngay trong tầm nhìn
-const vis = (x, z, d) => { if (d > 300) return false; const dx = x - cam.x, dz = z - cam.z, l = Math.hypot(dx, dz) || 1; return (dx * cf.x + dz * cf.z) / l > 0.55 || d < 60; };
+const vis = (x, z, d) => { if (d > 225) return false; const dx = x - cam.x, dz = z - cam.z, l = Math.hypot(dx, dz) || 1; return (dx * cf.x + dz * cf.z) / l > 0.55 || d < 60; };
 
 function makeHorn(ac, f1, f2, dur) {
   const n = Math.floor(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), s = (p) => Math.tanh(Math.sin(p) * 2.2);
