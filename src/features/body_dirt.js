@@ -157,5 +157,6 @@ export const bodyDirt = registerFeature({
       u.z = (u.z + dt * (0.35 + rain)) % 4096;
     }
     u.x = s.dirt; u.w = s.mud;
+    if (ctx.gfx?.name === 'Thap') u.y = 0; // mức Thấp: bỏ giọt nước cho nhẹ
   },
 });
