@@ -8,7 +8,7 @@ import { SHOULDER, DITCH, vnoise } from './mountain_field.js';
 import { terrainMaterial, roadMaterial, sideMaterial, ridgeMaterial, rockMaterial } from './mountain_materials.js';
 
 const N = 48, N1 = N + 1, ROOT = N * 32;         // ô lớn nhất 32 m
-const SPLIT = 1.0;                              // chia nhỏ khi gần hơn SPLIT × cạnh tấm
+const SPLIT = 0.88;                              // chia nhỏ khi gần hơn SPLIT × cạnh tấm
 const PIECE = 60;                                // số mẫu (4 m) mỗi khúc đường
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -237,6 +237,47 @@ export class Mountain {
     if ((this._pt = (this._pt || 0) + 1) % 60 === 0) for (const [k, b] of this.phys) { const i = Math.floor(k / 1024) - 512, j = k % 1024 - 512; if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) > 4) { this.world.removeRigidBody(b); this.phys.delete(k); } }
   }
   prepareAt(x, z) { if (!this.contains(x, z)) return; this.streamPhysics({ x, z }, 60); this.updateTerrain({ x, y: this.f.height(x - this.off.x, z - this.off.z) + 2, z }, 60); }
+
+  // Rải cây cho ForestField (toạ độ thế giới). Ven đường: bụi rậm phủ taluy; vào trong: rừng nhiều tầng; trên cao: thông.
+  provider(ci, cj, size, rnd) {
+    const f = this.f, ox = this.off.x, oz = this.off.z, out = [], cx = (ci + 0.5) * size - ox, cz = (cj + 0.5) * size - oz;
+    if (Math.max(Math.abs(cx), Math.abs(cz)) > 3560) return out;
+    const nearRoad = f.near(cx, cz).d < 58 || f.near(cx - 20, cz - 20).d < 40 || f.near(cx + 20, cz + 20).d < 40;
+    const bam0 = vnoise(cx / 90 + 9, cz / 90), cy = f.dem(cx, cz), pine0 = smooth(430, 640, cy + (vnoise(cx / 260, cz / 260 + 5) - 0.5) * 260);
+    const put = (x, z, k, s, lean = 0.12) => { out.push({ x: x + ox, y: f.height(x, z) - 0.25 * s, z: z + oz, s, yaw: rnd() * 6.283, k, tint: rnd(), lean: (rnd() - 0.5) * lean }); };
+    const grid = (step, fn) => { const n = Math.round(size / step); for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const x = (ci + (a + 0.1 + rnd() * 0.8) / n) * size - ox, z = (cj + (b + 0.1 + rnd() * 0.8) / n) * size - oz, r = rnd(); let e = 99, q = null; if (nearRoad) { q = f.near(x, z); e = q.d - q.w - SHOULDER; if (f.S.hill[q.i] * q.lat > 0) e -= DITCH; } fn(x, z, e, r, q); } };
+    grid(6.4, (x, z, e, r) => {
+      if (e < 4.5) return;
+      const s = 0.8 + rnd() * 0.42, pine = rnd() < pine0, bam = bam0 > 0.66 && !pine;
+      if (bam && r < 0.55) return put(x, z, 4, s);
+      if (pine) return put(x, z, r < 0.72 ? 3 : r < 0.86 ? 1 : 7, s * (r < 0.72 ? 1 : 0.8), 0.06);
+      if (e < 9) return put(x, z, r < 0.45 ? 1 : r < 0.72 ? 2 : r < 0.84 ? 5 : 4, s * 0.85, 0.22);
+      put(x, z, r < 0.2 ? 0 : r < 0.88 ? 1 : r < 0.97 ? 2 : 5, s);
+    });
+    grid(9, (x, z, e, r) => { if (e < 4) return; if (r < 0.4) put(x, z, 2, 0.6 + rnd() * 0.5); else if (r < 0.75) put(x, z, 7, 0.7 + rnd() * 0.6); else if (r < 0.83) put(x, z, 5, 0.8 + rnd() * 0.4); else if (r < 0.86) put(x, z, 6, 0.7 + rnd() * 0.5); });
+    if (nearRoad) grid(2.2, (x, z, e, r, q) => {
+      if (e < 0.9 || e > 15) return;
+      const cut = f.S.hill[q.i] * q.lat > 0, bare = cut ? smooth(0.60, 0.74, vnoise(x * 0.045 + 3, z * 0.045)) : 0; // chừa vách đá, đất lộ
+      if (rnd() < bare * 0.8) return;
+      if (e < 2.2) { if (rnd() < 0.5) put(x, z, 7, 0.35 + rnd() * 0.3); } else if (r < 0.80) put(x, z, 7, 0.6 + rnd() * 0.65); else if (r < 0.86) put(x, z, 5, 0.6 + rnd() * 0.4); else if (r < 0.91) put(x, z, 2, 0.5 + rnd() * 0.4);
+    });
+    return out;
+  }
+  groundAt(x, z, G) {
+    const f = this.f; x -= this.off.x; z -= this.off.z;
+    const h = f.height(x, z), a = f.height(x + 0.8, z), b = f.height(x, z + 0.8), nx = (h - a) / 0.8, nz = (h - b) / 0.8, l = 1 / Math.sqrt(nx * nx + nz * nz + 1);
+    G.y = h; G.nx = nx * l; G.ny = l; G.nz = nz * l; G.kind = f.kind(x, z, l);
+  }
+  // thân cây ven đường, để va chạm
+  forestTrunks(p, CELL, rngOf) {
+    const S = this.f.S, seen = new Set(), out = [];
+    for (let i = p.i0; i <= p.i1; i += 3) for (const o of [-14, 0, 14]) {
+      const a = Math.floor((S.x[i] - S.tz[i] * o + this.off.x) / CELL), b = Math.floor((S.z[i] + S.tx[i] * o + this.off.z) / CELL), k = a * 65536 + b;
+      if (seen.has(k)) continue; seen.add(k);
+      for (const t of this.provider(a, b, CELL, rngOf(a, b))) { if (t.k !== 0 && t.k !== 1 && t.k !== 3 && t.k !== 4) continue; const x = t.x - this.off.x, z = t.z - this.off.z; if (this.f.near(x, z).d > 19) continue; out.push({ x, y: t.y, z, r: (t.k === 0 ? 0.45 : t.k === 4 ? 0.5 : 0.24) * t.s, h: 4 }); }
+    }
+    return out;
+  }
 
   // vị trí trên đường: s (m từ chân đèo), lat (m, dương = bên phải khi lên đèo) → toạ độ thế giới + yaw độ (0 = bắc)
   at(s, lat = 0, dir = 1) {

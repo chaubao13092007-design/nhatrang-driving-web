@@ -1,8 +1,21 @@
 // Khu đèo Khánh Lê: điểm dịch chuyển, bản đồ nhỏ, cập nhật địa hình mỗi khung, và nối đường ở hai đầu đèo.
+import * as THREE from 'three';
+import { makeForestKit, ForestField } from '../forest_kit.js';
+import { FOREST_CELL, cellRng } from '../forest_field.js';
+import { LAYER_MAIN_ONLY } from '../city_nt.js';
 import { registerFeature } from '../core/features.js';
 import { OTHER_MAPS_OFFSET as OFS } from '../world.js';
 
-let armed = false, note = '';
+const LEVEL = { Thap: 0, Vua: 1, Cao: 2, SieuThuc: 3 };
+let armed = false, kit = null, field = null, lastX = 1e9, lastZ = 1e9;
+const wheels = [0, 1, 2, 3].map(() => new THREE.Vector3(0, -1e4, 0));
+
+function buildForest(ctx, M) {
+  kit = makeForestKit(); kit.bake(ctx.renderer);
+  for (const m of [kit.nearMat, kit.midMat, kit.groundMat, kit.impMat]) m.color.setRGB(0.84, 0.73, 0.80); // lá ngoài đời xỉn hơn ảnh vẽ
+  field = new ForestField({ kit, parent: ctx.scene, layer: LAYER_MAIN_ONLY, camera: ctx.camera, provider: (i, j, s, r) => M.provider(i, j, s, r), groundAt: (x, z, G) => M.groundAt(x, z, G) });
+  field.setQuality(LEVEL[ctx.gfx.name] ?? 1);
+}
 
 function minimapCanvas(M) {
   const f = M.f, n = 1024, h = 3600, cv = document.createElement('canvas'); cv.width = cv.height = n;
@@ -24,16 +37,26 @@ registerFeature({
   init(ctx) {
     const M = ctx.map.mountain;
     if (!M) return;
+    M.trunks = (p) => M.forestTrunks(p, FOREST_CELL, cellRng);
     const L = M.f.S.len, a = M.at(60, 2.0), T = ctx.teleports;
     Object.assign(T.pass, { x: a.x, y: a.y + 0.65, z: a.z, yaw: a.yaw });
     const top = M.at(L - 90, -2.0, -1);
     T.passTop = { x: top.x, y: top.y + 0.65, z: top.z, yaw: top.yaw, label: 'Đỉnh đèo Khánh Lê — xuống dốc về Khánh Vĩnh, Nha Trang' };
     ctx.minimap?.setAlt?.(minimapCanvas(M), { x0: M.off.x - 3600, x1: M.off.x + 3600, z0: M.off.z - 3600, z1: M.off.z + 3600 });
   },
+  onPresetChange(name) { field?.setQuality(LEVEL[name] ?? 1); },
   update(dt, ctx) {
     const M = ctx.map.mountain, p = ctx.car.carGroup.position;
     if (!M) return;
+    if (field) field.group.visible = ctx.map.inMountain;
     if (ctx.map.inMountain) {
+      const cam = ctx.camera.position;
+      if (!field) buildForest(ctx, M);
+      if (Math.hypot(cam.x - lastX, cam.z - lastZ) > 150) field.prime(ctx.camera); // vừa dịch chuyển: dựng đủ rừng ngay
+      lastX = cam.x; lastZ = cam.z;
+      ctx.car.wheels.forEach((w, i) => { if (w.grounded && w.hitPoint) wheels[i].set(w.hitPoint.x, w.hitPoint.y, w.hitPoint.z); else wheels[i].y = -1e4; });
+      kit.update(ctx.time, 0.3 + 0.5 * ctx.weather.rainIntensity);
+      field.update(ctx.camera, wheels, dt);
       M.update(ctx.camera.position, { wet: ctx.weather.wetness, night: !!ctx.map._isNight });
       const S = M.f.S, q = M.f.near(p.x - M.off.x, p.z - M.off.z);
       const end = q.d < 12 && !ctx.paused ? (q.s > S.len - 28 ? 1 : q.s < 26 ? -1 : 0) : 0;

@@ -24,6 +24,9 @@ const PKEYS = ['grass', 'fern', 'sapling', 'litter'];
 const cellKey = (i, j) => (i + 32768) * 65536 + (j + 32768);
 const hash = (i, j, s = 0) => (Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(s + 1, 83492791)) >>> 0;
 
+export const FOREST_CELL = CELL;
+export const cellRng = (i, j) => rng(hash(i, j)); // cùng dãy số với lúc dựng ô (để đặt va chạm đúng thân cây)
+
 export class ForestField {
   // camera (tuỳ chọn): để cắt theo khung nhìn. Không có thì vẽ đủ 360°.
   constructor({ kit, parent, layer = 0, provider, groundAt, camera = null }) {

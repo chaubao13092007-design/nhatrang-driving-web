@@ -12,8 +12,8 @@ vec4 mtCanopy(vec2 p) {
   vec2 g = p / 9.0, id = floor(g), f = fract(g); float best = 9.0; vec2 bid = id; vec2 bo = vec2(0.0);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = vec2(float(i), float(j)); float h = mtHash(id + c), h2 = mtHash(id + c + 17.3); vec2 o = c + vec2(h, h2) * 0.8 + 0.1 - f; float d = dot(o, o) / (0.55 + 0.75 * h2); if (d < best) { best = d; bid = id + c; bo = o; } }
   float h = mtHash(bid + 5.7), big = mtN(p * 0.006);
-  vec3 c = mix(vec3(0.020, 0.042, 0.014), vec3(0.052, 0.080, 0.022), h * 0.7 + big * 0.3);
-  c = mix(c, vec3(0.085, 0.100, 0.034), step(0.93, h) * 0.7);
+  vec3 c = mix(vec3(0.014, 0.030, 0.011), vec3(0.036, 0.058, 0.018), h * 0.7 + big * 0.3);
+  c = mix(c, vec3(0.055, 0.068, 0.024), step(0.95, h) * 0.6);
   return vec4(c * mix(1.15, 0.38, smoothstep(0.15, 0.85, best)), 0.0);
 }
 vec3 mtCanopyN(vec2 p) { float e = 1.4; float a = mtCanopy(p).g, b = mtCanopy(p + vec2(e, 0.0)).g, c = mtCanopy(p + vec2(0.0, e)).g; return vec3(a - b, 0.0, a - c) * 9.0; }
@@ -69,7 +69,7 @@ export function terrainMaterial(U) {
             float steep = smoothstep(0.30, 0.46, slope); vec4 ca, na, cb, nb; vec3 da, db;
             mtLayer(float(i0), steep, _wn, ca, na, da);
             float r = w[i1] / max(w[i0], 1e-3);
-            ca.rgb = i0 == 0 ? mix(vec3(dot(ca.rgb, vec3(0.33))), ca.rgb, 0.72) * vec3(0.90, 0.95, 0.92) : ca.rgb; vec4 c = ca, n = na; vec3 d = da;
+            if (i0 == 1) ca.rgb = mix(vec3(dot(ca.rgb, vec3(0.33))), ca.rgb, 0.68) * vec3(0.88, 0.86, 0.84); ca.rgb = i0 == 0 ? mix(vec3(dot(ca.rgb, vec3(0.33))), ca.rgb, 0.72) * vec3(0.90, 0.95, 0.92) : ca.rgb; vec4 c = ca, n = na; vec3 d = da;
             if (r > 0.45) { mtLayer(float(i1), steep, _wn, cb, nb, db); float ha = ca.a + 1.0, hb = cb.a + smoothstep(0.45, 1.0, r); float t = clamp((hb - ha + 0.22) / 0.44, 0.0, 1.0); c = mix(ca, cb, t); n = mix(na, nb, t); d = mix(da, db, t); }
             float moss = smoothstep(0.5, 0.8, n2 + dip * 0.35) * (1.0 - cut * 0.7) * smoothstep(0.0, 0.3, slope);
             c.rgb = mix(c.rgb, c.rgb * vec3(0.55, 0.85, 0.35) + vec3(0.004, 0.012, 0.002), moss * 0.55);
@@ -120,7 +120,7 @@ export function ridgeMaterial(U) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMP = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMP;\n${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        { float a = mtN(vMP.xz * 0.012), b = mtN(vMP.xz * 0.0031 + 4.0), c = mtN(vMP.xz * 0.05); diffuseColor.rgb = mix(vec3(0.022, 0.044, 0.016), vec3(0.055, 0.078, 0.026), a * 0.6 + b * 0.4) * (0.65 + 0.6 * c);
+        { float a = mtN(vMP.xz * 0.012), b = mtN(vMP.xz * 0.0031 + 4.0), c = mtN(vMP.xz * 0.05); diffuseColor.rgb = mix(vec3(0.016, 0.032, 0.013), vec3(0.038, 0.056, 0.020), a * 0.6 + b * 0.4) * (0.65 + 0.6 * c);
           float low = smoothstep(-60.0, -200.0, vMP.y); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.10, 0.13, 0.045), vec3(0.17, 0.14, 0.08), step(0.6, a)), low * 0.8); }`);
   };
   m.customProgramCacheKey = () => 'mtNui1';
@@ -200,7 +200,7 @@ export function sideMaterial(U) {
           if (uTex > 0.5) { vec4 g = texture(tC, vec3(vMP.xz / uMeters[4], 4.0)), l = texture(tC, vec3(vMP.xz / uMeters[0], 0.0)); vec2 t = texture(tN, vec3(vMP.xz / uMeters[4], 4.0)).xy * 2.0 - 1.0; grav = g.rgb; lit = l.rgb; hg = g.a; hl = l.a; _dn = vec3(t.x, 0.0, -t.y) * 0.8; }
           // bê tông rãnh: xám ố, rêu bám, khe nối 2 m
           vec3 con = mix(vec3(0.20, 0.195, 0.18), vec3(0.075, 0.085, 0.055), smoothstep(0.35, 0.75, n1 * 0.7 + n2 * 0.3)) * (0.85 + 0.25 * n2); con *= 1.0 - 0.6 * smoothstep(0.03, 0.0, abs(mod(vS.z, 2.0) - 1.0));
-          float k = step(0.5, vS.x) * step(vS.x, 1.5), so = smoothstep(1.5, 1.6, vS.x); vec3 c = mix(grav, con, k); _dn *= 1.0 - k; if (uTex > 0.5) c = mix(c, texture(tC, vec3(vMP.xz / uMeters[1], 1.0)).rgb, so); else c = mix(c, vec3(0.11, 0.07, 0.04), so);
+          float k = step(0.5, vS.x) * step(vS.x, 1.5), so = smoothstep(1.5, 1.6, vS.x); vec3 c = mix(grav, con, k); _dn *= 1.0 - k; if (uTex > 0.5) c = mix(c, mix(vec3(dot(texture(tC, vec3(vMP.xz / uMeters[1], 1.0)).rgb, vec3(0.33))), texture(tC, vec3(vMP.xz / uMeters[1], 1.0)).rgb, 0.68) * 0.86, so); else c = mix(c, vec3(0.11, 0.07, 0.04), so);
           float deep = smoothstep(0.3, 0.42, vS.y - ${SHOULDER_STR}) * smoothstep(0.75, 0.6, vS.y - ${SHOULDER_STR}) * k; // lá mục đọng đáy rãnh
           float cover = mix(0.28 + 0.4 * n1, 0.75, deep); float a = smoothstep(1.0 - cover, 1.15 - cover, hl); c = mix(c, lit * 1.1, a);
           float wet = smoothstep(0.35, 0.95, uWet); c *= mix(1.0, 0.55, wet); _rr = mix(0.92, 0.5, wet); _rr = mix(_rr, 0.08, deep * smoothstep(0.7, 0.95, uWet) * (1.0 - a));
