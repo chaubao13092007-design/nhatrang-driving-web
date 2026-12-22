@@ -34,6 +34,7 @@ registerFeature({
   update(dt, ctx) {
     ctx.road.setWeather(ctx.weather.wetness);
     ctx.road.sand = ctx.surface === 'sand';
+    ctx.road.loose = ctx.map.inMountain ? ctx.map.mountain : null;
     hotWarned = Math.max(0, hotWarned - dt);
     const t = Math.max(ctx.car.wheels[0].discT || 0, ctx.car.wheels[1].discT || 0);
     if (t > (ctx.car.C.brakeHotC ?? HOT_C) && hotWarned === 0 && !ctx.paused) {

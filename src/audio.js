@@ -203,6 +203,18 @@ export class VehicleAudio {
     this.puddleBP = filt('bandpass', 950, 0.5); this.puddleG = gain();
     noise().connect(this.puddleBP); this.puddleBP.connect(this.puddleG); send(this.puddleG, 1.0, 0.8);
     this._sand = 0; this._pave = 0; this._pud = 0;
+    // lề đá dăm / đất: tiếng nghiến lạo xạo + đá văng lộp cộp vào gầm; đất rừng: lá khô giòn. Vòng lặp dựng sẵn, chỉ đổi mức + tốc độ phát.
+    const loop = (buf) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start(0, Math.random() * buf.duration); return s; };
+    this.gravBP = filt('bandpass', 2300, 0.7); this.gravG = gain();
+    this.gravSrc = loop(this._makeGrains(sr, 260, 0.0022, 0, 11)); this.gravSrc.connect(this.gravBP); this.gravBP.connect(this.gravG); send(this.gravG, 1.0, 0.7);
+    this.gravLowG = gain(); const gravLow = filt('lowpass', 420, 0.8);
+    noise().connect(gravLow); gravLow.connect(this.gravLowG); send(this.gravLowG, 0.8, 0.9);
+    this.stoneG = gain();
+    this.stoneSrc = loop(this._makeGrains(sr, 9, 0.006, 1, 23)); this.stoneSrc.connect(this.stoneG); send(this.stoneG, 0.45, 1.0);
+    this.leafG = gain(); const leafHP = filt('highpass', 2600, 0.6);
+    this.leafSrc = loop(this._makeGrains(sr, 90, 0.0016, 0, 37)); this.leafSrc.connect(leafHP); leafHP.connect(this.leafG); send(this.leafG, 1.0, 0.45);
+    this._grav = 0; this._leaf = 0;
+    this.bufJoint = [this._makeJoint(sr, 96), this._makeJoint(sr, 78)]; // trục trước, trục sau
 
     // --- lốp rít: hai giọng (trục trước, trục sau), âm sắc gần như một nốt (600–1200 Hz) có rung ---
     this.sq = [0, 1].map((k) => {
@@ -479,7 +491,19 @@ export class VehicleAudio {
     let pave = 0, pud = 0;
     for (const w of wheels) if (w.grounded) { if (w.hitPoint && w.hitPoint.y > 0.1 && w.hitPoint.y < 0.3 && state.inCity) pave += 0.25; pud += w.waterDrag || 0; }
     const ks = Math.min(1, dt * 10);
-    this._sand += ((state.surfaceName === 'sand' ? gnd : state.surfaceName === 'dirt' ? gnd * 0.8 : 0) - this._sand) * ks;
+    this._sand += ((state.surfaceName === 'sand' ? gnd : 0) - this._sand) * ks;
+    let grav = 0, leaf = 0; // phần bánh đang nằm trên đá dăm / trên lá
+    for (const w of wheels) if (w.grounded) { if (w.loose === 1) grav += 0.25; else if (w.loose === 2) { grav += 0.12; leaf += 0.25; } }
+    this._grav += (grav - this._grav) * ks;
+    this._leaf += (leaf - this._leaf) * ks;
+    const roll = Math.min(1, v / 7), sg = Math.sqrt(this._grav);
+    this._set(this.gravG.gain, 1.5 * sg * roll, 0.04);
+    this._set(this.gravLowG.gain, 0.9 * sg * Math.min(1, v / 12), 0.05);
+    this._set(this.gravSrc.playbackRate, 0.55 + Math.min(v, 25) / 14, 0.1);
+    this._set(this.stoneG.gain, 0.8 * sg * clamp((v - 2) / 14, 0, 1), 0.06);
+    this._set(this.stoneSrc.playbackRate, 0.6 + Math.min(v, 30) / 12, 0.15); // càng nhanh đá văng càng dày
+    this._set(this.leafG.gain, 1.4 * Math.sqrt(this._leaf) * roll, 0.05);
+    this._set(this.leafSrc.playbackRate, 0.6 + Math.min(v, 20) / 16, 0.1);
     this._pave += ((this._sand > 0.3 ? 0 : pave) - this._pave) * ks;
     this._pud += (clamp(pud / 900, 0, 1) - this._pud) * Math.min(1, dt * 14);
     this._set(this.sandG.gain, 1.1 * this._sand * Math.min(1, v / 9), 0.05);
@@ -488,7 +512,7 @@ export class VehicleAudio {
     if (this._pave > 0.01) this._set(this.paveOsc.frequency, Math.max(1.5, v / 0.4), 0.05);
     this._set(this.puddleG.gain, 0.75 * this._pud, 0.03);
     this._set(this.puddleBP.frequency, 700 + 500 * this._pud, 0.05);
-    this._set(this.treadG.gain, Math.min(1.5, 0.5 * vr * vr) * gnd * (1 - 0.85 * this._sand), 0.08);
+    this._set(this.treadG.gain, Math.min(1.5, 0.5 * vr * vr) * gnd * (1 - 0.85 * this._sand) * (1 - 0.6 * this._grav), 0.08);
     this._set(this.treadBP.frequency, 650 + 9 * v, 0.1);
     this._rough += (clamp(cg / 1.5, 0, 1) - this._rough) * Math.min(1, dt * 12);
     this._set(this.roughG.gain, 2.0 * this._rough * Math.min(1, v / 3), 0.04);
@@ -620,6 +644,44 @@ export class VehicleAudio {
         + low * 0.4 * Math.sin(2 * Math.PI * 190 * tt) * Math.exp(-tt / 0.006);
     }
     return b;
+  }
+
+  // vòng lặp 2 giây gồm các hạt ngắn rải ngẫu nhiên (mỗi giây `rate` hạt): sỏi nghiến, lá khô; ring = 1: đá gõ tôn gầm
+  _makeGrains(sr, rate, tau, ring, seed) {
+    const len = Math.floor(sr * 2), b = this.ctx.createBuffer(1, len, sr), d = b.getChannelData(0);
+    let s = seed;
+    const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) | 0; return (s >>> 0) / 4294967296; };
+    for (let k = 0; k < rate * 2; k++) {
+      const at = Math.floor(rnd() * len), a = 0.25 + 0.75 * rnd() ** 2, t = tau * (0.5 + rnd()), f = 900 + 2200 * rnd();
+      for (let i = 0; i < sr * t * 6; i++) {
+        const tt = i / sr, e = Math.exp(-tt / t) * a;
+        d[(at + i) % len] += e * (ring ? 0.45 * (rnd() * 2 - 1) * Math.exp(-tt / 0.001) + 0.55 * Math.sin(6.2832 * f * tt) : rnd() * 2 - 1);
+      }
+    }
+    return b;
+  }
+
+  // một bánh qua khe co giãn: 'cộp' = cao su đập khe thép (trầm) + tiếng thép ngắn
+  _makeJoint(sr, f0) {
+    const len = Math.floor(sr * 0.11), b = this.ctx.createBuffer(1, len, sr), d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      d[i] = Math.sin(6.2832 * (f0 - 180 * t) * t) * Math.exp(-t / 0.028) * Math.min(1, t / 0.002)
+        + 0.3 * (Math.random() * 2 - 1) * Math.exp(-t / 0.004) + 0.18 * Math.sin(6.2832 * 620 * t) * Math.exp(-t / 0.012);
+    }
+    return b;
+  }
+
+  // trục `rear` (0 trước, 1 sau) vừa qua khe, tốc độ v (m/s), phát sau `delay` giây (đúng nhịp vật lý, không dồn theo khung hình)
+  playJoint(rear, v, delay = 0) {
+    if (!this.started || !this.ctx) return;
+    const ctx = this.ctx, s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = this.bufJoint[rear];
+    s.playbackRate.value = 0.94 + Math.random() * 0.12;
+    g.gain.value = clamp(0.18 + v / 30, 0.18, 0.95);
+    s.connect(g); g.connect(this.extBus); g.connect(this.cabBus);
+    s.onended = () => g.disconnect();
+    s.start(ctx.currentTime + delay);
   }
 
   // vào số 'cạch': đồng tốc khớp + cần số chạm khấc: tiếng kim loại ngắn + tiếng 'cục' trầm

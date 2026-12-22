@@ -2,6 +2,7 @@
 //  - Dội sớm: 4 hướng (trái, phải, trước, sau), trễ = 2 × khoảng cách / 343 m/s. Chạy sát tường, qua cột đèn hay hàng xe đỗ
 //    với kính hạ sẽ nghe "vù, vù" đúng nhịp từng vật.
 //  - Vang dài: phố hẹp hai dãy nhà (~1,1 s) và gầm cầu / hầm (~2,3 s), to nhỏ theo độ kín xung quanh.
+//    Rừng rậm: đuôi vang mềm, tán xạ dày, tiếng cao tắt nhanh. Biển trống: chỉ vài tiếng vọng thưa, xa, rất nhỏ.
 // Đầu vào chỉ lấy tiếng NGOÀI xe; đầu ra đổ vào audio.worldBus (không quay lại đầu vào nên không hú).
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -52,6 +53,8 @@ export class StreetEcho {
     this.late = [
       { buf: impulse(ctx, 1.3, 0.30, 0.16, [[0.031, 0.8], [0.047, 0.6], [0.071, 0.5], [0.096, 0.35]], 7), lvl: 0 },   // phố hẹp
       { buf: impulse(ctx, 2.6, 0.62, 0.40, [[0.012, 0.9], [0.021, 0.8], [0.034, 0.6], [0.052, 0.5]], 21), lvl: 0 },   // gầm cầu, hầm
+      { buf: impulse(ctx, 1.8, 0.34, 0.07, [], 33), lvl: 0 },                                                      // rừng rậm
+      { buf: impulse(ctx, 1.6, 0.07, 0.03, [[0.19, 0.5], [0.34, 0.32], [0.57, 0.2], [0.92, 0.12]], 45), lvl: 0 }, // biển trống
     ].map((o) => { const cv = ctx.createConvolver(), g = gain(0); cv.buffer = o.buf; cv.connect(g); g.connect(this.out); return { cv, g, on: false }; });
     this._lp = lp;
   }
@@ -73,13 +76,14 @@ export class StreetEcho {
     this.audio._set(tap.g.gain, g, near ? 0.018 : 0.06);
   }
 
-  // street, roof: 0–1
-  setSpace(street, roof) {
-    [0.55 * street * (1 - roof), 0.95 * roof].forEach((v, i) => {
+  // street, roof, forest, sea: 0–1
+  setSpace(street, roof, forest = 0, sea = 0) {
+    for (let i = 0; i < 4; i++) {
+      const v = i === 0 ? 0.55 * street * (1 - roof) : i === 1 ? 0.95 * roof : i === 2 ? 0.5 * forest * (1 - roof) : 0.35 * sea * (1 - roof) * (1 - street);
       const L = this.late[i], on = v > 0.004;
       if (on !== L.on) { L.on = on; if (on) this._lp.connect(L.cv); else setTimeout(() => { if (!L.on) try { this._lp.disconnect(L.cv); } catch { /* đã tháo */ } }, 1500); }
       this.audio._set(L.g.gain, v, 0.35);
-    });
+    }
   }
 }
 

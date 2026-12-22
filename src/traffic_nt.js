@@ -122,6 +122,7 @@ function makeTraffic({ sim, fleet, slots, want, tilt = false }) {
         const o = v.dr || (v.dr = { seed: v.id, id: v.id, color: v.color, taxi: TAXI.includes(v.color) && (v.k === 'hatch' || v.k === 'sedan') && v.pick < 0.45 });
         o.x = q.x; o.y = q.y; o.z = q.z; o.yaw = q.yaw; o.pitch = -q.pitch; o.roll = v.roll; o.spin = v.spin; o.steer = -v.steer; o.brake = v.brake;
         o.left = v.blink < 0; o.right = v.blink > 0;
+        o.flash = v.flash > 0.48 || (v.flash > 0.12 && v.flash < 0.34); // nháy pha 2 cái (v.flash đếm lùi từ 0,7 s, xem lane_sim.js)
         fleet.add(v.k, o);
       }
       fleet.end({ night, time });

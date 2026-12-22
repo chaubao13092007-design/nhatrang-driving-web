@@ -1082,6 +1082,12 @@ export class RobloxGamepadController {
     // cát: rè trầm nặng ở motor lớn, mạnh dần theo tốc độ, đập lợn cợn
     const sand = car.surfaceName === 'sand' && vMS > 0.5
       ? (0.1 + clamp(vMS / 12, 0, 1) * 0.3) * (this._absPhase ? 1 : 0.7) : 0;
+    // lề đá dăm / đất: xét từng bánh, bánh trái -> motor trái, bánh phải -> motor phải
+    let gravL = 0, gravR = 0;
+    if (vMS > 0.5) {
+      const g = (0.14 + clamp(vMS / 14, 0, 1) * 0.3) * (this._absPhase ? 1 : 0.65);
+      for (const w of car.wheels || []) if (w.grounded && (w.loose === 1 || w.loose === 2)) { if (w.isLeft) gravL += g * 0.5; else gravR += g * 0.5; }
+    }
     // trượt nước theo từng bánh: nước cản (N) + mức nổi lốp do surface_physics ghi; bánh trái -> motor trái, phải -> phải
     let waterL = 0, waterR = 0;
     if (vMS > 3) {
@@ -1093,8 +1099,8 @@ export class RobloxGamepadController {
     }
 
     const k = PAD.rumble; // độ mạnh rung người chơi chọn
-    const strong = Math.min(1, k * Math.max(clamp(lug + lugLoad + crank + catchP + absPulse + stallP + offP + roadStrong + sand + waterL + waterR * 0.15, 0, 0.9), crash));
-    const weak = Math.min(1, k * Math.max(clamp(bite + slip + gearP + crank * 0.6 + corner + grindP + revs + roadWeak + scrapeP + sand * 0.25 + waterR + waterL * 0.15, 0, 0.8), crash));
+    const strong = Math.min(1, k * Math.max(clamp(lug + lugLoad + crank + catchP + absPulse + stallP + offP + roadStrong + sand + gravL + gravR * 0.25 + waterL + waterR * 0.15, 0, 0.9), crash));
+    const weak = Math.min(1, k * Math.max(clamp(bite + slip + gearP + crank * 0.6 + corner + grindP + revs + roadWeak + scrapeP + sand * 0.25 + gravR + gravL * 0.25 + waterR + waterL * 0.15, 0, 0.8), crash));
     const lt = hasTrig ? Math.min(1, k * (absOn ? 0.95 : 0)) : 0;
     const rt = hasTrig ? Math.min(1, k * spin) : 0;
     if (this._hTestT > 0) return; // đang rung thử

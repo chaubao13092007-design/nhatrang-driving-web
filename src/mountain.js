@@ -296,6 +296,18 @@ export class Mountain {
     return { x: S.x[i] - S.tz[i] * lat + this.off.x, y: S.y[i] + lat * S.bank[i], z: S.z[i] + S.tx[i] * lat + this.off.z, yaw: Math.atan2(-S.tx[i] * dir, -S.tz[i] * dir) * 180 / Math.PI, i };
   }
 
+  // Nền dưới MỘT bánh: 0 nhựa / sân, 1 đá dăm lề, 2 đất rừng phủ lá khô, 3 bê tông rãnh. looseBlend = 0..1 theo độ xa mép nhựa.
+  groundKind(x, z) {
+    x -= this.off.x; z -= this.off.z;
+    const f = this.f, q = f.near(x, z), e = q.d - q.w;
+    if (e <= 0.02 || (f.pads.length && f.padAt(x, z) > 0.55)) return 0;
+    const t = Math.min(1, (e - 0.02) / 0.25);
+    this.looseBlend = t * t * (3 - 2 * t);
+    if (e > 30) return 2;
+    if (f.S.hill[q.i] * q.lat > 0) return e <= SHOULDER ? 1 : e <= SHOULDER + DITCH ? 3 : 2; // phía núi: lề → rãnh → bờ
+    return e <= SHOULDER * 0.75 ? 1 : 2; // phía vực: mép lề đã lẫn lá
+  }
+
   offRoad(x, z) { x -= this.off.x; z -= this.off.z; const q = this.f.near(x, z); return q.d > q.w + 0.5 && !(this.f.pads.length && this.f.padAt(x, z) > 0.95); }
 
   update(cam, { wet = 0, night = false } = {}) {
