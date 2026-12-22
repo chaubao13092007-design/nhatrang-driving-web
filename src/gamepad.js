@@ -387,12 +387,22 @@ export class RobloxGamepadController {
     const isDown = (i) => !!(btns[i] && (btns[i].pressed || btns[i].value > 0.5));
     const val = (i) => (btns[i] ? btns[i].value : 0);
 
-    // 0. Giữ View + chạm D-pad ↑ = gạt mưa, D-pad ↓ = hạ/nâng kính
-    for (const i of [12, 13]) {
+    // Bảng chọn đang mở (garage): D-pad, A, B điều khiển bảng; xe chỉ còn nhận phanh
+    if (this.menu) {
+      for (const i of [0, 1, 12, 13, 14, 15]) if (isDown(i) && !this.prevBtns[i]) { this.actions.playClick?.(true); this.menu?.(i); }
+      out.brakeRaw = triggerValue(val(6)); out.brake = brakeCurve(out.brakeRaw);
+      this.holds = {}; this.viewUsed = false;
+      for (let i = 0; i < Math.min(btns.length, 20); i++) this.prevBtns[i] = isDown(i);
+      return out;
+    }
+
+    // 0. Giữ View + chạm D-pad ← = chọn xe, D-pad ↑ = gạt mưa, D-pad ↓ = hạ/nâng kính
+    for (const i of [12, 13, 14]) {
       if (isDown(8) && isDown(i) && !this.prevBtns[i]) {
         this.viewCombo[i] = true;
         this.viewUsed = true;
         this.actions.playClick?.(true);
+        if (i === 14) { this.actions.garage?.(); for (let k = 0; k < Math.min(btns.length, 20); k++) this.prevBtns[k] = isDown(k); return out; }
         if (i === 12) this.actions.wiper?.();
         else this.actions.window?.();
       }
@@ -733,7 +743,7 @@ export class RobloxGamepadController {
         },
         hold: () => this.actions.resetCar?.(),
         holdTime: 1.0,
-        hint: 'Giữ View 1 giây để đặt lại xe (chạm nhanh = ngoái nhìn sau · giữ View + chạm Y = đổi kiểu nút · View + D-pad ↑/↓ = gạt mưa / kính)',
+        hint: 'Giữ View 1 giây để đặt lại xe (chạm nhanh = ngoái nhìn sau · giữ View + chạm Y = đổi kiểu nút · View + D-pad ↑/↓ = gạt mưa / kính · View + D-pad ← = chọn xe)',
       },
     };
 

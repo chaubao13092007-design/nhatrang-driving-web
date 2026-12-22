@@ -590,6 +590,7 @@ async function boot() {
       playClick: (hi) => audio.playClick(hi),
       // View + D-pad: chạy đúng việc của phím X / Y
       wiper: () => keymap.downFns.get('wiper')?.(),
+      garage: () => keymap.downFns.get('garage')?.(),
       window: () => features?.ctx.cabinWindow?.toggle(false),
       say: (msg) => hud.showToast(msg),
     });

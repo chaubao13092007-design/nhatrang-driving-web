@@ -8,25 +8,57 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 //   từng giọt; giọt mọc dần lại sau mỗi lần gạt.
 // - Vẽ sau TAA (giọt không bị nhoè), trước bloom và tông màu (đèn đêm qua giọt nước vẫn chói thật).
 
-const O = new THREE.Vector3(0, 0.90, 1.20);
-const EV = new THREE.Vector3(0, 0.48610661, -0.87389952);
+// Mặt kính của một xe: gốc O, trục dọc ev, pháp tuyến en, 12 hệ số đa thức K và khung ảnh gạt box
+export class GlassSurface {
+  constructor(o) { Object.assign(this, o); }
+  height(u, v) {
+    const K = this.K, a = u * u, b = a * a;
+    return (K[0] + v * (K[1] + v * (K[2] + v * K[3]))) + a * (K[4] + v * (K[5] + v * (K[6] + v * K[7]))) + b * (K[8] + v * (K[9] + v * (K[10] + v * K[11])));
+  }
+  // (u, v, h) → toạ độ mô hình xe
+  point(u, v, h, out = new THREE.Vector3()) { const y = this.height(u, v) + h, { O, ev, en } = this; return out.set(u, O.y + ev.y * v + en.y * y, O.z + ev.z * v + en.z * y); }
+  // toạ độ mô hình → (u, v, h)
+  to(p, out = new THREE.Vector3()) { const { O, ev, en } = this, y = p.y - O.y, z = p.z - O.z, v = y * ev.y + z * ev.z; return out.set(p.x, v, y * en.y + z * en.z - this.height(p.x, v)); }
+
+  // Khớp mặt cong vào kính trước của xe bất kỳ. tris: Float32Array toạ độ mô hình (9 số mỗi tam giác), chỉ gồm kính trước
+  static fit(tris) {
+    const n = tris.length / 9, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), en = new THREE.Vector3();
+    for (let i = 0; i < n; i++) { a.fromArray(tris, i * 9); b.fromArray(tris, i * 9 + 3).sub(a); c.fromArray(tris, i * 9 + 6).sub(a); b.cross(c); if (b.y < 0) b.negate(); en.add(b); }
+    en.x = 0; en.normalize();
+    const ev = new THREE.Vector3(0, en.z, -en.y); if (ev.y < 0) ev.negate();
+    let v0 = 1e9, v1 = -1e9, um = 0, O = null;
+    for (let i = 0; i < n * 3; i++) { a.fromArray(tris, i * 3); const v = a.dot(ev); if (Math.abs(a.x) < 0.12 && v < v0) { v0 = v; O = a.clone().setX(0); } um = Math.max(um, Math.abs(a.x)); }
+    // bình phương tối thiểu 12 ẩn; lấy thêm trung điểm cạnh và trọng tâm để đều mật độ
+    const M = Array.from({ length: 12 }, () => new Float64Array(13)), row = new Float64Array(12);
+    const eat = (x, y, z) => { const v = (y - O.y) * ev.y + (z - O.z) * ev.z, h = (y - O.y) * en.y + (z - O.z) * en.z, uu = x * x; v1 = Math.max(v1, v); let k = 0; for (const p of [1, uu, uu * uu]) { let q = p; for (let j = 0; j < 4; j++) { row[k++] = q; q *= v; } } for (let i = 0; i < 12; i++) { for (let j = 0; j < 12; j++) M[i][j] += row[i] * row[j]; M[i][12] += row[i] * h; } };
+    for (let i = 0; i < n; i++) { const t = tris, j = i * 9, W = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [1 / 3, 1 / 3, 1 / 3]]; for (const w of W) eat(...[0, 1, 2].map((d) => t[j + d] * w[0] + t[j + 3 + d] * w[1] + t[j + 6 + d] * w[2])); }
+    for (let i = 0; i < 12; i++) M[i][i] += 1e-7 * n;
+    for (let i = 0; i < 12; i++) { let p = i; for (let r = i + 1; r < 12; r++) if (Math.abs(M[r][i]) > Math.abs(M[p][i])) p = r; [M[i], M[p]] = [M[p], M[i]]; for (let r = 0; r < 12; r++) if (r !== i) { const f = M[r][i] / M[i][i]; if (f) for (let j = i; j < 13; j++) M[r][j] -= f * M[i][j]; } }
+    const s = new GlassSurface({ O, ev, en, K: M.map((r, i) => r[12] / r[i]), uMax: um, vMax: v1, box: { u0: -um - 0.05, u1: um + 0.05, v0: -0.08, v1: v1 + 0.05 } });
+    let err = 0; for (let i = 0; i < n * 3; i++) err = Math.max(err, Math.abs(s.to(a.fromArray(tris, i * 3), b).z)); s.err = err;
+    return s;
+  }
+}
 const EN = new THREE.Vector3(0, 0.87389952, 0.48610661);
 const K = [0.01393, 0.07778, -0.06537, -0.04004, -0.1076, 0.00212, -0.10327, 0.08896, 0.00966, -0.07097, 0.22797, -0.17807];
-export const WIPE_BOX = { u0: -0.72, u1: 0.72, v0: -0.04, v1: 1.0 };
+export const VIOS_GLASS = new GlassSurface({ O: new THREE.Vector3(0, 0.90, 1.20), ev: new THREE.Vector3(0, 0.48610661, -0.87389952), en: EN, K, box: { u0: -0.72, u1: 0.72, v0: -0.04, v1: 1.0 } });
+export const toGlass = (p, out) => VIOS_GLASS.to(p, out);
 
-export function glassHeight(u, v) {
-  const a = u * u, b = a * a;
-  return (K[0] + v * (K[1] + v * (K[2] + v * K[3]))) + a * (K[4] + v * (K[5] + v * (K[6] + v * K[7]))) + b * (K[8] + v * (K[9] + v * (K[10] + v * K[11])));
-}
-// (u, v, h) → toạ độ mô hình xe
-export function glassPoint(u, v, h, out = new THREE.Vector3()) {
-  const y = glassHeight(u, v) + h;
-  return out.set(u, O.y + EV.y * v + EN.y * y, O.z + EV.z * v + EN.z * y);
-}
-// toạ độ mô hình → (u, v, h)
-export function toGlass(p, out = new THREE.Vector3()) {
-  const y = p.y - O.y, z = p.z - O.z, v = y * EV.y + z * EV.z;
-  return out.set(p.x, v, y * EN.y + z * EN.z - glassHeight(p.x, v));
+// Tam giác kính trước (mặt ngoài) của xe có vật liệu kính tên `matName`: thành phần kính lớn nhất ngửa ra trước
+export function frontGlass(wrap, isGlass) {
+  wrap.updateWorldMatrix(true, true);
+  const inv = wrap.matrixWorld.clone().invert(), out = [], v = [0, 1, 2].map(() => new THREE.Vector3()), a = new THREE.Vector3(), b = new THREE.Vector3();
+  wrap.traverse((o) => {
+    if (!o.isMesh || !isGlass(o)) return;
+    const M = inv.clone().multiply(o.matrixWorld), P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count;
+    for (let i = 0; i < n; i += 3) {
+      for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(P, I ? I.getX(i + k) : i + k).applyMatrix4(M);
+      a.subVectors(v[1], v[0]).cross(b.subVectors(v[2], v[0])).normalize();
+      if (a.z < 0.2 || a.y < 0.25 || Math.abs(a.x) > 0.72) continue; // chỉ mặt ngoài, ngửa lên và ra trước
+      out.push(v[0].x, v[0].y, v[0].z, v[1].x, v[1].y, v[1].z, v[2].x, v[2].y, v[2].z);
+    }
+  });
+  return new Float32Array(out);
 }
 
 const VERT = /* glsl */ `
@@ -155,15 +187,24 @@ function shieldGeometry(glass, toModel) {
   return geo;
 }
 
+function triGeometry(tris, s) {
+  const n = tris.length / 3, pos = new Float32Array(tris.length), guv = new Float32Array(n * 2), p = new THREE.Vector3(), g = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { s.to(p.fromArray(tris, i * 3), g); p.addScaledVector(s.en, 0.001).toArray(pos, i * 3); guv[i * 2] = g.x; guv[i * 2 + 1] = g.y; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('guv', new THREE.BufferAttribute(guv, 2));
+  return geo;
+}
+
 export class RainGlass {
-  constructor({ renderer, postfx, car, layer = 1 }) {
-    this.renderer = renderer; this.postfx = postfx;
+  // surface + tris: mặt kính đã khớp và tam giác của nó (xe khác Vios); bỏ trống = kính Vios
+  constructor({ renderer, postfx, car, layer = 1, surface = VIOS_GLASS, tris = null }) {
+    this.renderer = renderer; this.postfx = postfx; this.surface = surface;
     const wrap = car.modelWrap;
     wrap.updateWorldMatrix(true, true);
     let glass = null;
     wrap.traverse((o) => { if (o.name === 'Vios_Glass') glass = o; });
-    if (!glass) throw new Error('không thấy kính xe');
-    const geo = shieldGeometry(glass, wrap.matrixWorld.clone().invert().multiply(glass.matrixWorld));
+    if (!glass && !tris) throw new Error('không thấy kính xe');
+    const geo = tris ? triGeometry(tris, surface) : shieldGeometry(glass, wrap.matrixWorld.clone().invert().multiply(glass.matrixWorld));
     this.tris = geo.attributes.position.count / 3;
 
     const linear = renderer.extensions.has('OES_texture_float_linear');
@@ -171,7 +212,7 @@ export class RainGlass {
       minFilter: linear ? THREE.LinearFilter : THREE.NearestFilter, magFilter: linear ? THREE.LinearFilter : THREE.NearestFilter });
     this.water = 0; this.dry = 1; this.run = 0; this.up = 0; this._clear = true;
 
-    const B = WIPE_BOX;
+    const B = surface.box;
     this.uniforms = {
       tScene: { value: null }, tDepth: { value: null }, tWipe: { value: this.wipe.texture }, uBox: { value: new THREE.Vector4(B.u0, B.u1, B.v0, B.v1) },
       uWater: { value: 0 }, uDry: { value: 1 }, uRun: { value: 0 }, uUp: { value: 0 }, uTime: { value: 0 }, uRefract: { value: 1 }, uSky: { value: new THREE.Color(0.8, 0.85, 0.9) },
@@ -237,7 +278,7 @@ export class RainGlass {
 
   // blades: [{ pivot:[u,v], a:[u,v], b:[u,v] (hai đầu lưỡi, so với chốt, lúc nằm), from, to }] góc quay rad
   wipeSweep(blades) {
-    const p = this.sweep.geometry.attributes.position, B = WIPE_BOX, N = 8;
+    const p = this.sweep.geometry.attributes.position, B = this.surface.box, N = 8;
     let i = 0;
     p.array.fill(0);
     const put = (w, e, t) => {

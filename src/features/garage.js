@@ -21,6 +21,7 @@ const css = `
 #garage-panel button b{display:block;font-size:15px}
 #garage-panel button span{color:#94a3b8;font-size:12px}
 #garage-panel button[aria-pressed="true"]{border-color:#38bdf8;background:#10283f}
+#garage-panel button.pad{outline:3px solid #f59e0b;outline-offset:1px}
 #garage-panel .paints{display:flex;gap:10px;margin-top:12px}
 #garage-panel .credit{margin:12px 0 0;font-size:11px;color:#64748b}
 #garage-panel .credit a{color:#94a3b8}
@@ -132,7 +133,7 @@ function buildPanel(ctx) {
   panel = document.createElement('div');
   panel.id = 'garage-panel';
   panel.hidden = true;
-  panel.innerHTML = '<h3>Chọn xe<small>Tab / Esc để đóng</small></h3>';
+  panel.innerHTML = '<h3>Chọn xe<small>Tab / Esc để đóng · tay cầm: D-pad, A chọn, B đóng</small></h3>';
   for (const [id, spec] of Object.entries(VEHICLES)) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -172,6 +173,16 @@ registerFeature({
     buildPanel(ctx);
     ctx.keymap.on('garage', () => { panel.hidden = !panel.hidden; });
     window.addEventListener('keydown', (e) => { if (e.code === 'Escape') panel.hidden = true; });
+    // tay cầm: D-pad ↑↓ chọn xe, ←→ đổi màu sơn, A lấy xe, B đóng
+    let at = 0;
+    const btns = [...panel.querySelectorAll('button')], mark = () => btns.forEach((b, i) => b.classList.toggle('pad', !panel.hidden && !!ctx.gamepad?.connected && i === at));
+    const nav = (i) => {
+      if (i === 1) panel.hidden = true;
+      else if (i === 0) btns[at].click();
+      else if (i === 12 || i === 13) { at = (at + (i === 12 ? btns.length - 1 : 1)) % btns.length; mark(); }
+      else { const P = entries.get(currentId)?.paints; if (P) { const k = P.list.findIndex((p) => p.id === P.current); P.set(P.list[(k + (i === 14 ? P.list.length - 1 : 1)) % P.list.length].id); refresh(); } }
+    };
+    new MutationObserver(() => { if (!panel.hidden) at = Math.max(0, btns.findIndex((b) => b.dataset.car === currentId)); if (ctx.gamepad) ctx.gamepad.menu = panel.hidden ? null : nav; mark(); }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
     ctx.garage = {
       select, get current() { return currentId; }, entries,
       // gọi 1 lần sau khi mọi tính năng đã sẵn sàng: lấy lại xe đã chọn lần trước
