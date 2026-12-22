@@ -292,7 +292,9 @@ export class VehicleVFX {
       const cy = this._tmpW.y - this._tmpUp.y * R + 0.032;
       const cz = this._tmpW.z - this._tmpUp.z * R;
       const slip = w.slip || 0;
-      const isSmoking = slip > 0.52 || (car.parkingBrake && speed > 4.2 && !w.front) || (this.forceSmoke && !w.front);
+      // lốp chỉ bốc khói khi mặt lốp thật sự miết nhanh trên đường (xe đang đứng thì tỉ lệ trượt nhảy lung tung, không tính)
+      const rub = Math.hypot((w.omega || 0) * R - (w.vx || 0), w.vy || 0);
+      const isSmoking = (slip > 0.52 && rub > 2.2) || (car.parkingBrake && speed > 4.2 && !w.front) || (this.forceSmoke && !w.front);
       const isSpraying = surface !== 'sand' && wetness > 0.52 && speed > 10.5 && !w.front;
       const isSandKick = surface === 'sand' && speed > 3.5;
 
