@@ -12,7 +12,7 @@ import {
   buildHaNoiCity,
 } from './world_cities.js?v=20261221aaa4';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js?v=20261221aaa4';
-import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
+import { buildNhaTrangCity, LAYER_MAIN_ONLY } from './city_nt.js?v=20261222a';
 import { buildGaNhaTrang } from './landmark_ga.js?v=20261220real6';
 import { buildNhaTrangLandmarksAndPois } from './landmarks_nt.js?v=20261221p0ktx2';
 import { buildTramHuongSquare } from './landmark_tramhuong.js?v=20261221p0ktx2';
@@ -195,6 +195,7 @@ export class OpenWorldMap {
     this.sun.color.setHex(P.sunCol);
     this.sunColor.setHex(P.sunCol);
     this.sun.intensity = P.sun;
+    this._baseSunIntensity = P.sun; // độ sáng gốc theo giờ, main.js cộng chớp sét lên trên
     this.ambient.color.setHex(ambSky);
     this.ambient.groundColor.setHex(P.ambGround);
     this.ambient.intensity = P.hemi;

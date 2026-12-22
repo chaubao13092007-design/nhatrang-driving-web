@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261222a';
 
 function makeSoftBlobTex() {
   const cv = document.createElement('canvas');

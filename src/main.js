@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ViosVehicle } from './physics.js?v=20261221aaa4';
-import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261221p0ktx2';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
+import { ViosVehicle } from './physics.js?v=20261222a';
+import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.js?v=20261222a';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261222a';
 import { RealMirrorSystem } from './mirrors.js?v=20261220perf2';
 import { GraphicsQuality, PerfPanel } from './graphics.js?v=20261221p0ktx2';
 import { DashCluster } from './cluster.js?v=20261219k';
@@ -760,7 +760,7 @@ async function boot() {
 
     function animate(now) {
       requestAnimationFrame(animate);
-      const frameDt = Math.min(0.05, (now - lastTime) / 1000);
+      const frameDt = THREE.MathUtils.clamp((now - lastTime) / 1000, 0, 0.05); // [SỬA] khung đầu có thể ra số âm → chớp giả lúc vào game
       lastTime = now;
 
       // Poll Roblox-identical Gamepad + Keyboard inputs (isolated while on foot)
@@ -1047,9 +1047,8 @@ async function boot() {
       if (map.city?.setWind) map.city.setWind(now / 1000, 0.35 + weather.rainIntensity * 1.45);
       if (map.skyLayers?.setWeather) map.skyLayers.setWeather(weather.cloudBoost, weather.darken, weather.rainIntensity);
       if (scene.fog && map._baseFogDensity) scene.fog.density = map._baseFogDensity * weather.fogMult;
-      if (weather.lightningFlash > 0.01 && map.sun) {
-        map.sun.intensity = 1.0 + weather.lightningFlash * 9.5;
-      }
+      // [SỬA] Chớp CỘNG THÊM lên độ sáng gốc của giờ hiện tại rồi trả lại (trước đây ghi đè và bỏ mặc → nắng/trăng sai mãi)
+      if (map.sun) map.sun.intensity = map._baseSunIntensity + weather.lightningFlash * 9.5;
       vfx.update(frameDt, weather.wetness, !!map._isNight, weather.rainIntensity, paused, curSurface);
 
       map.update(now / 1000, focusPos, camera, paused); // [SỬA chân thật] paused dừng cả xe AI, cờ, nước, mây!

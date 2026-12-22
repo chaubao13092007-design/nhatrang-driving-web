@@ -16,6 +16,18 @@ const UV_SCALE = 0.12;
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
 
+// [MỚI chân thật] Mặt đường khô hắt đèn pha NGƯỢC về phía người lái (hạt đá nhám) — tán xạ Lambert ở góc là là
+// tối hơn thực tế ~20 lần. Cộng thêm L = E_đứng · R_L, R_L đo ngoài đời: nhựa khô ~0,02 cd/m²/lx, vạch sơn ~0,12, ướt thì mất gần hết.
+// Chỉ áp cho SpotLight (đèn pha), đèn đường/nắng không đổi. `rl` là biểu thức GLSL.
+function addHeadlightRetro(sh, rl) {
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  const at = chunk.indexOf('getSpotLightInfo(');
+  const re = chunk.indexOf('RE_Direct( directLight', at);
+  if (at < 0 || re < 0) { console.warn('[city_nt] không gắn được phản quang đèn pha'); return; }
+  const patched = chunk.slice(0, re) + `reflectedLight.directDiffuse += directLight.color * (${rl});\n\t\t` + chunk.slice(re);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', () => patched);
+}
+
 // Nhựa đường + vạch sơn trong CÙNG một lưới: vạch được cắt sẵn khỏi mặt nhựa (không chồng hình → không nhấp nháy).
 // Làm dịu độ rỗ hạt cao, thêm vệt mòn bánh xe & sắc độ nhựa đường thật tự nhiên.
 function makeRoadMaterial(asphaltMat) {
@@ -38,6 +50,7 @@ function makeRoadMaterial(asphaltMat) {
   m.userData.roadUniforms = roadUniforms;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, roadUniforms);
+    addHeadlightRetro(sh, 'mix(0.020, 0.120, _rdPaint) * (1.0 - 0.85 * _rdPuddle * _rdWetEff) * (1.0 - 0.45 * _rdDamp * _rdWetEff)');
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRdWPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRdWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
@@ -225,6 +238,7 @@ function makeGroundMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
   m.name = 'NT_Ground';
   m.onBeforeCompile = (sh) => {
+    addHeadlightRetro(sh, '0.020');
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGrWPos;\nvarying vec3 vGrRPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 _gw = modelMatrix * vec4(transformed, 1.0);\nvGrWPos = _gw.xyz;\nvGrRPos = _gw.xyz - cameraPosition;');

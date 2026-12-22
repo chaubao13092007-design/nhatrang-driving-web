@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261221p0ktx2';
+import { LAYER_MAIN_ONLY } from './city_nt.js?v=20261222a';
 
 const V_FACADE = '20261221p0ktx2';
 

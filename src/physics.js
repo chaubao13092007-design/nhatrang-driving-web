@@ -284,8 +284,8 @@ function ackermann(steerRad, isLeft, wb, track) {
 // bên phải như Việt Nam), điểm nóng chúc xuống ~1,3°, trên đường cắt chỉ còn ~1 % (chống loá).
 // Pha: điểm nóng hẹp ngay trục ngang, không có đường cắt.
 const BEAM_HALF_ANGLE = THREE.MathUtils.degToRad(40);
-const HEAD_LOW_CD = 145; // cường độ cân chỉnh theo ánh sáng cảnh tối mới (chiếu ~50 m trên nhựa ướt không cháy cột đèn)
-const HEAD_HIGH_CD = 320; // pha mạnh gấp >2× cốt, chiếu xa ~80 m không nổ bloom trên thân dừa
+const HEAD_LOW_CD = 1800; // cân theo thang sáng cảnh đêm; mặt đường bắt đèn nhờ addHeadlightRetro() trong city_nt.js
+const HEAD_HIGH_CD = 5000; // pha mạnh ~2,8× cốt, soi ~100 m
 function makeBeamTexture(kind) {
   const N = 512;
   const cv = document.createElement('canvas');
@@ -927,7 +927,7 @@ export class ViosVehicle {
     // Trục đèn song song mặt đường, độ chúc của chùm cốt nằm trong ảnh chiếu.
     this.beamTex = { low: makeBeamTexture('low'), high: makeBeamTexture('high') };
     const mkHeadSpot = (x) => {
-      const s = new THREE.SpotLight(0xfff1dc, 0, 95, BEAM_HALF_ANGLE, 0.16, 1.55);
+      const s = new THREE.SpotLight(0xfff1dc, 0, 0, BEAM_HALF_ANGLE, 0.16, 2);
       s.map = this.beamTex.low;
       s.position.set(x, 0.22, -2.08);
       s.target.position.set(x, 0.22, -40);
