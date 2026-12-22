@@ -76,9 +76,9 @@ export class RoadSurface {
   height(x, z, y) {
     if (!this.enabled) return 0;
     if (this.sand) return (rdNoise(x * 0.55, z * 0.55) - 0.5) * 0.050 + (rdNoise(x * 1.7 + 9, z * 1.7) - 0.5) * 0.018;
-    let h = (rdNoise(x * 0.16 + 31, z * 0.16) - 0.5) * 0.0070
-      + (rdNoise(x * 0.62, z * 0.62 + 17) - 0.5) * 0.0034
-      + (rdNoise(x * 2.2 + 5, z * 2.2) - 0.5) * 0.0014;
+    let h = (rdNoise(x * 0.16 + 31, z * 0.16) - 0.5) * 0.0100
+      + (rdNoise(x * 0.62, z * 0.62 + 17) - 0.5) * 0.0056
+      + (rdNoise(x * 2.2 + 5, z * 2.2) - 0.5) * 0.0020;
     if (y < 0.07 && this.inCity(x)) {
       h += tarPatch(x, z) * 0.005;
       if (this.covers.size) h -= this._cover(x, z) * 0.009;
