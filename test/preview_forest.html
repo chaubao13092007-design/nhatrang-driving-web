@@ -1,0 +1,237 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Xem thử rừng đèo</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script>
+</head><body>
+<script type="module">
+// Trang thử rừng: window.shot(cfg) vẽ một cảnh. cfg.mode = 'forest' | 'species' | 'lods'
+import * as THREE from 'three';
+import { makeForestKit, ForestField, SPECIES, makeImpostorGeometry } from '../src/forest_kit.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+// trời âm u sáng
+const SKY = new THREE.Color(0.62, 0.69, 0.74);
+const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
+  vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `varying vec3 d; void main(){ float h = normalize(d).y;
+    vec3 c = h > 0.0 ? mix(vec3(0.86,0.9,0.93), vec3(0.42,0.55,0.72), pow(h,0.6)) : mix(vec3(0.35,0.37,0.3), vec3(0.1,0.11,0.08), -h*3.0);
+    gl_FragColor = vec4(c, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment> }` });
+const scene = new THREE.Scene();
+const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 16), skyMat);
+sky.frustumCulled = false;
+scene.add(sky);
+const pm = new THREE.PMREMGenerator(renderer);
+{ const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMat)); scene.environment = pm.fromScene(s, 0, 0.1, 500).texture; }
+scene.fog = new THREE.FogExp2(SKY, 0.00075);
+const sun = new THREE.DirectionalLight(0xfff1dd, 2.6);
+const SUN = new THREE.Vector3(0.45, 0.72, 0.35).normalize();
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 260 });
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.08;
+scene.add(sun, sun.target, new THREE.HemisphereLight(0xcfe0ff, 0x3a3a28, 0.9));
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.15, 4000);
+
+let t0 = performance.now();
+const kit = makeForestKit();
+const tBuild = performance.now() - t0;
+t0 = performance.now();
+kit.bake(renderer);
+const tBake = performance.now() - t0;
+
+// ---------------- địa hình thử: đồi nhiễu + đường 8 m
+const hash = (i, j) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v); };
+function noise(x, z) {
+  const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j, s = (t) => t * t * (3 - 2 * t);
+  const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1);
+  return a + (b - a) * s(u) + (c - a) * s(v) + (a - b - c + d) * s(u) * s(v);
+}
+const roadX = (z) => 14 * Math.sin(z * 0.016) + 5 * Math.sin(z * 0.047);
+const roadY = (z) => 3 * Math.sin(z * 0.008);
+const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function height(x, z) {
+  const d = x - roadX(z), ad = Math.abs(d);
+  // bên trái (d<0) là taluy dương dốc lên, bên phải đổ xuống thung lũng rồi lên núi
+  const side = d < 0 ? 11 * sm(5, 20, ad) + (ad > 20 ? Math.min(ad - 20, 260) * 0.28 : 0) : -16 * sm(6, 50, ad) + Math.max(0, ad - 120) * 0.3 * sm(120, 250, ad);
+  const hills = ((noise(x / 130, z / 130) - 0.5) * 55 + (noise(x / 41, z / 41) - 0.5) * 12) * sm(8, 70, ad);
+  return roadY(z) + side + hills;
+}
+function groundAt(x, z, out) {
+  out.y = height(x, z);
+  const gx = (height(x + 0.6, z) - height(x - 0.6, z)) / 1.2, gz = (height(x, z + 0.6) - height(x, z - 0.6)) / 1.2;
+  const l = 1 / Math.hypot(gx, 1, gz);
+  out.nx = -gx * l; out.ny = l; out.nz = -gz * l;
+  const d = Math.abs(x - roadX(z));
+  out.kind = d < 4.1 ? 3 : d < 5.6 ? 2 : 0;
+  return out;
+}
+let pineMode = false;
+function provider(ci, cj, size, rnd) {
+  const out = [];
+  const push = (x, z, k, s) => out.push({ x, y: height(x, z) - 0.25, z, s, yaw: rnd() * 6.283, k, tint: rnd(), lean: (rnd() - 0.5) * 0.12 });
+  const jitterGrid = (step, fn) => {
+    const n = Math.round(size / step);
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      const x = (ci + (a + 0.1 + rnd() * 0.8) / n) * size, z = (cj + (b + 0.1 + rnd() * 0.8) / n) * size;
+      fn(x, z, x - roadX(z));
+    }
+  };
+  // tầng tán
+  jitterGrid(6.4, (x, z, d) => {
+    const ad = Math.abs(d), r = rnd();
+    if (ad < 9) return;
+    const bam = noise(x / 37 + 9, z / 37) > 0.68;
+    const pine = pineMode || noise(x / 300 + 4, z / 300 + 7) > 0.93;
+    const s = 0.8 + rnd() * 0.4;
+    if (bam && ad < 60 && r < 0.6) return push(x, z, 4, s);
+    if (pine) return push(x, z, r < 0.75 ? 3 : r < 0.85 ? 1 : 7, s * (r < 0.75 ? 1 : 0.8));
+    if (ad < 14) return push(x, z, r < 0.45 ? 1 : r < 0.75 ? 2 : r < 0.85 ? 5 : 4, s * 0.85);
+    push(x, z, r < 0.2 ? 0 : r < 0.88 ? 1 : r < 0.97 ? 2 : 5, s);
+  });
+  // tầng dưới trong rừng
+  jitterGrid(9, (x, z, d) => {
+    const ad = Math.abs(d), r = rnd();
+    if (ad < 9) return;
+    if (r < 0.4) push(x, z, 2, 0.6 + rnd() * 0.5);
+    else if (r < 0.75) push(x, z, 7, 0.7 + rnd() * 0.6);
+    else if (r < 0.83) push(x, z, 5, 0.8 + rnd() * 0.4);
+    else if (r < 0.86) push(x, z, 6, 0.7 + rnd() * 0.5);
+  });
+  // bìa đường: bụi rậm, dây leo phủ taluy
+  jitterGrid(2.6, (x, z, d) => {
+    const ad = Math.abs(d), r = rnd();
+    if (ad < 6 || ad > 13) return;
+    if (ad < 7.6) { if (r < 0.75) push(x, z, 7, 0.45 + rnd() * 0.35); }
+    else if (r < 0.68) push(x, z, 7, 0.75 + rnd() * 0.65);
+    else if (r < 0.72 && ad > 8.5) push(x, z, 5, 0.7 + rnd() * 0.4);
+    else if (r < 0.76 && ad > 9) push(x, z, 2, 0.6 + rnd() * 0.4);
+  });
+  return out;
+}
+
+// lưới đất + đường
+const world = new THREE.Group(); scene.add(world);
+function sheet(x0, x1, z0, z1, nx, nz, fx, color, lift = 0) {
+  const g = new THREE.PlaneGeometry(1, 1, nx, nz), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) + 0.5, v = 0.5 - p.getY(i), z = z0 + (z1 - z0) * v, x = fx(u, z, x0, x1);
+    p.setXYZ(i, x, height(x, z) + lift, z);
+  }
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
+  m.receiveShadow = true; world.add(m);
+  return m;
+}
+sheet(-1800, 1800, -1800, 1800, 500, 500, (u, z, a, b) => a + (b - a) * u, 0x222a14, -0.6);
+sheet(-60, 60, -250, 250, 160, 660, (u, z, a, b) => roadX(z) + a + (b - a) * u, 0x3a3420);
+sheet(-5.4, 5.4, -600, 600, 8, 800, (u, z, a, b) => roadX(z) + a + (b - a) * u, 0x8a7a5c, 0.04);
+sheet(-4, 4, -600, 600, 6, 800, (u, z, a, b) => roadX(z) + a + (b - a) * u, 0x45464a, 0.09);
+sheet(-0.08, 0.08, -600, 600, 1, 800, (u, z, a, b) => roadX(z) + a + (b - a) * u, 0xd8b23a, 0.11);
+
+const layerGroup = new THREE.Group(); scene.add(layerGroup);
+const extra = new THREE.Group(); scene.add(extra);
+let field = new ForestField({ kit, parent: layerGroup, layer: 0, provider, groundAt, camera });
+
+function aim(cam, look, fov = 62) {
+  camera.position.set(...cam); camera.fov = fov; camera.updateProjectionMatrix(); camera.lookAt(...look);
+  camera.updateMatrixWorld();
+  sun.target.position.set(...(look)); sun.target.position.lerp(camera.position, 0.5);
+  sun.position.copy(sun.target.position).addScaledVector(SUN, 130);
+}
+function draw() {
+  renderer.info.autoReset = false; renderer.info.reset();
+  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+  renderer.render(scene, camera);
+  const total = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+  // tách riêng lượt chính
+  renderer.info.reset();
+  renderer.render(scene, camera);
+  const main = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+  return { main, shadow: { calls: total.calls - main.calls, tris: total.tris - main.tris } };
+}
+// số liệu chỉ của rừng (ẩn đất, trời)
+function forestOnly() {
+  world.visible = sky.visible = false;
+  const r = draw();
+  world.visible = sky.visible = true;
+  return r;
+}
+
+const single = (geo, mat, x, z, yaw = 0, s = 1, y = 0) => {
+  const im = new THREE.InstancedMesh(geo, mat, 1);
+  const o = new THREE.Object3D(); o.position.set(x, y, z); o.rotation.y = yaw; o.scale.setScalar(s); o.updateMatrix();
+  im.setMatrixAt(0, o.matrix); im.setColorAt(0, new THREE.Color(0.93, 0.96, 0.9));
+  im.castShadow = im.receiveShadow = true; im.frustumCulled = false;
+  extra.add(im);
+  return im;
+};
+const flatGround = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: 0x55503c, roughness: 1 }));
+flatGround.rotation.x = -Math.PI / 2; flatGround.receiveShadow = true;
+
+window.info = () => ({
+  tBuild: Math.round(tBuild), tBake: Math.round(tBake),
+  tris: kit.variants.map((v) => [v.near.userData.triangles, v.mid.userData.triangles]),
+  ground: Object.fromEntries(Object.entries(kit.ground).map(([k, g]) => [k, g.userData.triangles])),
+});
+
+window.shot = (cfg) => {
+  extra.clear(); renderer.setScissorTest(false);
+  const forest = cfg.mode === 'forest';
+  world.visible = forest; layerGroup.visible = forest; flatGround.visible = !forest;
+  if (!forest) extra.add(flatGround);
+  if (forest) {
+    if (!!cfg.pine !== pineMode || cfg.quality !== undefined) {
+      pineMode = !!cfg.pine;
+      field.dispose();
+      field = new ForestField({ kit, parent: layerGroup, layer: 0, provider, groundAt, camera });
+      field.setQuality(cfg.quality ?? 1);
+    }
+    const c = cfg.cam.slice(), l = cfg.look.slice();
+    c[0] += roadX(c[2]); l[0] += roadX(l[2]);
+    c[1] += height(c[0], c[2]); l[1] += height(l[0], l[2]);
+    aim(c, l, cfg.fov);
+    field.prime(camera.position);
+    kit.nearFade && kit.update(cfg.time ?? 0.5, 0.3);
+    if (cfg.wheels) {
+      const w = cfg.wheels.map(([x, z]) => { const xx = x + roadX(z); return new THREE.Vector3(xx, height(xx, z), z); });
+      field.update(camera.position, w, 0.016);
+    }
+    const stats = forestOnly();
+    const full = draw();
+    // đo thời gian ghi buffer (lấy trung vị) khi camera nhích
+    const ms = [];
+    for (let i = 0; i < 9; i++) { field._lastPos.set(1e9, 0, 0); field.update(camera.position, null, 0.016); ms.push(field.stats.writeMs); }
+    ms.sort((a, b) => a - b);
+    return { forest: stats, scene: full, field: { ...field.stats, writeMs: ms[4] } };
+  }
+  // cảnh trưng bày
+  const lodMat = { near: kit.nearMat, mid: kit.midMat };
+  const saved = [kit.nearFade.clone(), kit.midFade.clone(), kit.uniforms.uImpFade.value[0].clone()];
+  kit.nearFade.set(-2, -1, 1e5, 2e5); kit.midFade.set(-2, -1, 1e5, 2e5); kit.uniforms.uImpFade.value[0].set(-2, -1, 1e5, 2e5);
+  aim(cfg.cam, cfg.look, cfg.fov);
+  for (const it of cfg.items) {
+    const v = kit.variants[it.v];
+    if (it.lod === 'far') {
+      const g = makeImpostorGeometry();
+      g.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array([it.x, 0, it.z, 1]), 4));
+      g.setAttribute('iData', new THREE.InstancedBufferAttribute(new Float32Array([it.yaw || 0, it.row ?? v.row, 0.5, 0]), 4));
+      g.instanceCount = 1;
+      const m = new THREE.Mesh(g, kit.impMat); m.frustumCulled = false; extra.add(m);
+    } else if (it.ground) single(kit.ground[it.ground], it.ground === 'litter' ? kit.litterMat : kit.groundMat, it.x, it.z, it.yaw, it.s);
+    else single(v[it.lod || 'near'], lodMat[it.lod || 'near'], it.x, it.z, it.yaw, it.s);
+  }
+  kit.groundRange.value = 1000; kit.litterRange.value = 1000;
+  const r = draw();
+  kit.nearFade.copy(saved[0]); kit.midFade.copy(saved[1]); kit.uniforms.uImpFade.value[0].copy(saved[2]);
+  return r;
+};
+window.ready = true;
+</script>
+</body></html>
