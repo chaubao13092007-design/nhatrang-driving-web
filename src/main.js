@@ -754,7 +754,7 @@ async function boot() {
     const ctx = {
       THREE, RAPIER, world, scene, camera, renderer, postfx, map, car, player, mirrors, dash, audio, hud, weather, vfx,
       minimap, missions, gfx, head, keymap, gamepad, spec: VIOS_SPEC, cityWestLimit: NT_WEST_LIMIT, teleportTo, teleports: TELEPORTS,
-      camMode, paused: false, hour: null, seat: { x: 0, y: 0, z: 0, fov: 60 }, frame: 0, time: 0, speedKmh: 0, surface: 'asphalt', input: {},
+      camMode, paused: false, freeze: null, hour: null, seat: { x: 0, y: 0, z: 0, fov: 60 }, frame: 0, time: 0, speedKmh: 0, surface: 'asphalt', input: {},
     };
     // Đổi sang xe khác đã dựng sẵn (features/garage.js): mọi nơi giữ tham chiếu xe được trỏ lại ở đây
     ctx.useVehicle = (e) => {
@@ -780,6 +780,9 @@ async function boot() {
       snapChaseCam();
       features?.vehicle(car);
     };
+    // Móc cho tua lại / xem lại (features/replay.js): ctx.freeze = { frame(dt) } thì vật lý đứng yên, frame() tự đặt xe
+    ctx.setSteer = (a) => { steerAngle = steerCtl.angle = a; };
+    ctx.syncTransUi = () => syncTransUi();
     const viosGlass = { mesh: mirrors.windowMesh };
     features = new FeatureHost(ctx);
     await features.initAll();
@@ -799,6 +802,7 @@ async function boot() {
       new THREE.Vector3(0, 2.3, 6.5).applyQuaternion(car.carGroup.quaternion)
     );
     const chaseLookAt = new THREE.Vector3();
+    ctx.moveChaseCam = (x, y, z) => { chaseCamPos.x += x; chaseCamPos.y += y; chaseCamPos.z += z; };
     let prevCarVel = new THREE.Vector3();
     let smoothLongG = 0, smoothLatG = 0;
     let impactPulse = 0, lastCrashSeqFX = car.crashSeq || 0;
@@ -905,7 +909,8 @@ async function boot() {
       gamepad.wheelFrac = steerCtl.wheelFrac; // cho tay cầm biết vô lăng đã trả về bao nhiêu
 
       // [MỚI tay cầm vòng 4] Bảng hướng dẫn đang mở (Y hoặc /) thì tạm dừng game: xe và thế giới đứng yên trong lúc đọc
-      const paused = !!elHelpPanel && !elHelpPanel.classList.contains('hidden');
+      const frozen = !!ctx.freeze; // đang tua lại / xem lại
+      const paused = frozen || (!!elHelpPanel && !elHelpPanel.classList.contains('hidden'));
       if (paused) accumulator = 0;
       else accumulator += frameDt;
       const tPhys0 = performance.now();
@@ -933,14 +938,15 @@ async function boot() {
         accumulator -= FIXED_DT;
       }
       const physMs = performance.now() - tPhys0;
+      ctx.freeze?.frame(frameDt); // đặt xe theo băng ghi, trước khi camera tính
       // đèn pha nháy (giữ F = sáng pha liên tục), xi-nhan tự tắt
       if (keys['KeyF'] || gp.flashHeld) car.flashTimer = Math.max(car.flashTimer, 0.05);
       car.flashTimer = Math.max(0, car.flashTimer - frameDt);
-      updateSignal();
+      if (!frozen) updateSignal();
       car.syncVisuals();
 
       // [SỬA] Nhớ chỗ an toàn mỗi 0,5 giây, và tự cứu xe khi rơi khỏi bản đồ
-      {
+      if (!frozen) {
         const cp = car.carGroup.position;
         const upY = new THREE.Vector3(0, 1, 0).applyQuaternion(car.carGroup.quaternion).y;
         const groundedCount = car.wheels.reduce((n, w) => n + (w.grounded ? 1 : 0), 0);
