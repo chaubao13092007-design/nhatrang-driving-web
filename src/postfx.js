@@ -372,7 +372,7 @@ export class PostFX {
     this.taa.enabled = q !== 'low';
     this.taa.reset = true;
     this.atmos.enabled = q !== 'low';
-    this.gtao.enabled = q === 'ultra' || q === 'max';
+    this.gtao.enabled = false; // che khuất + ánh dội giờ do src/ssgi.js làm (trong atmosphere_pass.js)
     if (q === 'ultra' || q === 'max') {
       this._gtaoScale = 0.5;
       this.gtao.blendIntensity = 0.65;

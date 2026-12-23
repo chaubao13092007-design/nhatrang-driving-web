@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TROI_GLSL, troiUniforms } from './bau_troi.js';
 
 // Fast procedural PBR texture & reflective water shader generator (<40ms startup, zero extra downloads)
 function makeCanvasTex(size, drawFn, repeatX = 1, repeatY = 1, isColor = true) {
@@ -176,6 +177,7 @@ export function createWaterShaderMaterial(opts = {}) {
   const skyTint = new THREE.Color(opts.skyTint || 0xb7dcf2);
   return new THREE.ShaderMaterial({
     uniforms: {
+      ...troiUniforms,
       uTime: { value: 0 },
       uSunDir: { value: opts.sunDir || new THREE.Vector3(0.85, 0.35, 0.3) },
       uSunCol: { value: new THREE.Color(opts.sunCol || 0xfff6e0) },
@@ -205,6 +207,7 @@ export function createWaterShaderMaterial(opts = {}) {
       }
     `,
     fragmentShader: `
+      ${TROI_GLSL}
       uniform vec3 uSunDir;
       uniform vec3 uSunCol;
       uniform vec3 uShallow;
@@ -341,17 +344,17 @@ export function createWaterShaderMaterial(opts = {}) {
 
         // Phản chiếu bầu trời Fresnel mềm tự nhiên
         float fresnel = pow(1.0 - max(dot(viewDir, N), 0.0), 4.2);
-        vec3 skyRefl = mix(uSkyTint * 0.92, vec3(0.05, 0.09, 0.16), uNight);
-        vec3 col = mix(baseCol, skyRefl, clamp(fresnel * mix(0.62, 0.42, uNight), 0.0, 0.68));
-
-        // Vệt lóa mặt trời hoàng hôn/ban ngày lấp lánh trên sóng & dải phản chiếu đèn phố/Tháp Trầm Hương ban đêm
-        vec3 L = normalize(uSunDir);
-        vec3 H = normalize(L + viewDir);
-        float lowSun = smoothstep(0.45, 0.04, L.y) * (1.0 - uNight);
-        float specSharp = pow(max(dot(N, H), 0.0), 220.0);
-        float specTrail = pow(max(dot(N, H), 0.0), 42.0) * (0.35 + 1.15 * lowSun);
-        float specBroad = pow(max(dot(N, H), 0.0), 18.0);
-        vec3 glint = uSunCol * (specSharp * 1.55 + specTrail * 0.58 + specBroad * 0.15) * (1.0 - uNight * 0.88) * (1.0 + lowSun * 0.35);
+        // Mặt nước soi đúng bầu trời đang có (bau_troi.js); càng nhìn xiên càng giống gương. Trời âm u thì ngả về màu mây.
+        vec3 R = reflect(-viewDir, N); R.y = abs(R.y) + 0.01;
+        vec3 skyRefl = mix(troiMau(normalize(R), 0.0), uSkyTint * 0.92, max(uTroi[0].w, uNight));
+        float sang = clamp((uTroi[1].g + uTroi[2].g) * 0.55 + max(uSunDir.y, 0.0) * 0.55, 0.12, 1.0); // nắng thấp thì lòng nước tối dần
+        float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(viewDir, N), 0.0, 1.0), 5.0);
+        vec3 col = mix(baseCol * mix(sang, 1.0, uNight), skyRefl, clamp(F * 0.92, 0.0, 1.0));
+        // Vệt nắng trên sóng: xác suất mặt sóng nghiêng đúng góc để hắt mặt trời vào mắt (sóng nhỏ nghiêng ngẫu nhiên quanh N)
+        vec3 L = normalize(uSunDir), H = normalize(L + viewDir), Hs = H - N * dot(H, N);
+        float c2 = max(dot(H, N), 0.05); float ts = dot(Hs, Hs) / (c2 * c2), Fs = 0.02 + 0.98 * pow(1.0 - max(dot(viewDir, H), 0.0), 5.0);
+        float lap = wNoise(wp * 2.3 + uTime * vec2(0.9, -0.7)) * wNoise(wp * 5.1 - uTime * vec2(1.1, 0.6)); // lấp lánh từng đốm khi ở gần
+        vec3 glint = uSunCol * step(0.0, L.y) * Fs * (exp(-ts * 70.0) * 9.0 * mix(1.0, lap * 3.6, rippleFade) + exp(-ts * 14.0) * 0.9) * (1.0 - uNight);
         // Phản chiếu đường chân trời khách sạn ven biển (chuyển mượt KHÔNG dùng floor gây sọc ngang!)
         float cityMask = uNight * smoothstep(340.0, 28.0, shoreDist) * step(uNight, 0.5);
         if (cityMask > 0.005) {
@@ -377,7 +380,7 @@ export function createWaterShaderMaterial(opts = {}) {
           float surf2 = smoothstep(0.74, 0.97, wavePhase2) * smoothstep(32.0, 9.0, shoreDist);
           float wash = smoothstep(4.8, 0.0, shoreDist) * (0.35 + 0.65 * lace);
           float foam = clamp((surf1 * 0.68 + surf2 * 0.46) * (0.30 + 0.85 * lace) + wash * 0.78, 0.0, 0.88);
-          vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), vec3(0.055, 0.058, 0.060), smoothstep(0.3, 0.9, uNight));
+          vec3 foamCol = mix(mix(vec3(0.95, 0.98, 1.0), uSunCol * 0.8 + 0.12, 0.6) * mix(0.55, 1.0, sang), vec3(0.055, 0.058, 0.060), smoothstep(0.3, 0.9, uNight));
           col = mix(col, foamCol, foam);
         }
 

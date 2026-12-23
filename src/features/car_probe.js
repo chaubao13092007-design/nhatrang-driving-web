@@ -16,6 +16,8 @@ function collect(car, mirrors) {
   if (mirrors?.fallbackMat) set.add(mirrors.fallbackMat);
   mats = [...set];
 }
+let muon = false;
+function tra(ctx) { muon = false; ctx.scene.environment = ctx.map.envRT.texture; ctx.weather._envOn = false; }
 function apply(tex) {
   for (const m of mats) { m.envMap = tex; m.needsUpdate = true; }
   applied = !!tex;
@@ -26,9 +28,10 @@ registerFeature({
   order: 80,
   init(ctx) { collect(ctx.car, ctx.mirrors); },
   onVehicleChange(car, ctx) { if (applied) apply(null); collect(car, ctx?.mirrors); },
-  onPresetChange(name) {
+  onPresetChange(name, ctx) {
     on = name === 'Cao' || name === 'SieuThuc';
     if (!on && applied) apply(null);
+    if (!on && muon && ctx) tra(ctx);
   },
   update(dt, ctx) {
     if (!on || ctx.paused) return;
@@ -43,6 +46,9 @@ registerFeature({
     hide[4] = vfx.smokePoints; hide[5] = player.active ? null : player.root || null;
     probe.update(dt, _p, `${map._timeMode}|${Math.round(weather.overcast * 12)}|${Math.round(weather.darken * 12)}`, hide, () => map.city?.setRoadReflection?.(null, 0, 1, 1));
     if (!applied && probe.texture && probe.t >= 1) apply(probe.texture);
+    // ảnh chụp quanh xe cũng làm ánh nền cho cả cảnh: hẻm nhỏ thì tối và ám màu tường, ngã tư thì sáng, mặt đường nắng hắt ấm lên nhà
+    if (probe.texture && probe.t >= 1 && !map._isNight) { if (ctx.scene.environment !== probe.texture) ctx.scene.environment = probe.texture; muon = true; }
+    else if (muon && map._isNight) tra(ctx);
   },
 });
 import { Vector3 } from 'three';

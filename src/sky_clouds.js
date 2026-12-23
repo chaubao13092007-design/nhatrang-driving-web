@@ -225,13 +225,13 @@ export class SkyLayers {
     u.uSunColor.value.copy(sunColor);
     // Brightness scaled to match origin/main's calibrated Preetham sky (uSkyGain)
     if (mode === 'noon') {
-      u.uLit.value.setRGB(1.0, 1.0, 1.0);
-      u.uShade.value.setRGB(0.50, 0.55, 0.63);
+      u.uLit.value.setRGB(1.30, 1.27, 1.20);
+      u.uShade.value.setRGB(0.52, 0.58, 0.68);
       u.uCoverage.value = 0.50;
       u.uOpacity.value = 0.94;
     } else if (mode === 'sunset') {
-      u.uLit.value.setRGB(0.95, 0.62, 0.42);
-      u.uShade.value.setRGB(0.32, 0.24, 0.34);
+      u.uLit.value.setRGB(1.55, 0.78, 0.42);
+      u.uShade.value.setRGB(0.38, 0.26, 0.34);
       u.uCoverage.value = 0.5;
       u.uOpacity.value = 0.85;
     } else if (mode === 'night') {
@@ -240,8 +240,8 @@ export class SkyLayers {
       u.uCoverage.value = 0.38;
       u.uOpacity.value = 0.52;
     } else {
-      u.uLit.value.setRGB(0.92, 0.78, 0.66);
-      u.uShade.value.setRGB(0.38, 0.44, 0.56);
+      u.uLit.value.setRGB(1.40, 1.00, 0.70);
+      u.uShade.value.setRGB(0.40, 0.38, 0.46);
       u.uCoverage.value = 0.46;
       u.uOpacity.value = 0.82;
     }

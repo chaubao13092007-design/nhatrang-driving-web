@@ -2,24 +2,30 @@ import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { SSR, uMask } from './ssr_pass.js';
 import { Volumetrics } from './volumetrics.js';
+import { SSGI } from './ssgi.js';
+import { TROI_GLSL, troiUniforms, troi } from './bau_troi.js';
 
-// Ghép phản chiếu (ssr_pass) + không khí (volumetrics) vào ảnh cảnh, TRƯỚC khi TAA cộng dồn (TAA làm mịn hạt nhiễu của cả hai).
+// Ghép ánh sáng dội (ssgi) + mù xa theo hướng nắng + phản chiếu (ssr_pass) + không khí (volumetrics) vào ảnh cảnh, TRƯỚC khi TAA cộng dồn (TAA làm mịn hạt nhiễu của cả hai).
 // Vẽ ra ảnh riêng rồi đưa cho TAA đọc: pass này cần độ sâu của lượt chính nên không được vẽ vào ảnh đang giữ độ sâu đó.
 export class AtmospherePass extends Pass {
   constructor(postfx) {
     super();
     this.postfx = postfx;
     this.needsSwap = false;
-    this.ssr = new SSR(); this.vol = new Volumetrics();
-    this.ssrOn = false; this.volOn = false; // mức đồ hoạ
+    this.ssr = new SSR(); this.vol = new Volumetrics(); this.gi = new SSGI();
+    this.ssrOn = false; this.volOn = false; this.giOn = false; // mức đồ hoạ
+    this.mu = null; // { map, scene }: features/atmosphere.js gắn; mù xa tính ở đây thay cho sương của từng vật liệu
     this.wet = 0; this.sun = null;
     this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tColor: { value: null }, tDepth: { value: null }, tSsr: { value: null }, tVol: { value: null }, uUse: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSsrXf: { value: new THREE.Vector4(1, 1, 0, 0) } },
+      uniforms: { ...troiUniforms, tGi: { value: null }, uGi: { value: new THREE.Vector4() }, uNen: { value: new THREE.Color() }, uMuXa: { value: new THREE.Vector4() }, uXam: { value: new THREE.Vector4() }, uInvVP: { value: new THREE.Matrix4() }, uCamY: { value: 0 }, tColor: { value: null }, tDepth: { value: null }, tSsr: { value: null }, tVol: { value: null }, uUse: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSsrXf: { value: new THREE.Vector4(1, 1, 0, 0) } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
       fragmentShader: /* glsl */ `
         precision highp float;
         varying vec2 vUv;
+        ${TROI_GLSL}
+        uniform sampler2D tGi; uniform vec4 uGi; // x: bật, y: độ mạnh ánh dội, z: độ mạnh che khuất
+        uniform vec3 uNen; uniform vec4 uMuXa, uXam; uniform mat4 uInvVP; uniform float uCamY; // uMuXa: đặc (1/m), tắt theo cao, cao độ gốc, phần tối đa
         uniform sampler2D tColor, tSsr, tVol; uniform highp sampler2D tDepth;
         uniform vec2 uUse, uHalf, uNF; // uHalf: 1 / cỡ ảnh nửa độ phân giải; uNF: hai hệ số đổi độ sâu
         uniform vec4 uSsrXf; // Photo Mode: tSsr là phản chiếu của cả khung, ô đang vẽ nằm ở xy·uv + zw
@@ -40,43 +46,83 @@ export class AtmospherePass extends Pass {
             }
             c.rgb = c.rgb * ( 1.0 - r * s.a ) + s.rgb * r;
           }
-          if ( uUse.y > 0.5 ) {
+          float d0 = texelFetch( tDepth, ivec2( gl_FragCoord.xy ), 0 ).r;
+          vec4 v = vec4( 0.0 ), gi = vec4( 0.0 );
+          if ( uUse.y > 0.5 || uGi.x > 0.5 ) {
             // phóng lên 3 × 3 có xét độ sâu: vừa làm mịn hạt nhiễu, vừa không để sương sau lưng cột đèn/xe lem ra mép
             float z = lin( texture2D( tDepth, vUv ).r );
-            vec2 p = vUv / uHalf, b = floor( p ); vec4 v = vec4( 0.0 ); float w = 0.0;
+            vec2 p = vUv / uHalf, b = floor( p ); float w = 0.0;
             for ( int i = 0; i < 9; i ++ ) {
               vec2 q = b + vec2( float( i % 3 ), float( i / 3 ) ) - 0.5, t = q * uHalf;
               vec2 g = 1.6 - abs( q - p );
               float zz = lin( textureLod( tDepth, t, 0.0 ).r ), k = g.x * g.y / ( 0.03 + abs( zz - z ) / z );
-              v += textureLod( tVol, t, 0.0 ) * k; w += k;
+              if ( uUse.y > 0.5 ) v += textureLod( tVol, t, 0.0 ) * k;
+              if ( uGi.x > 0.5 ) gi += textureLod( tGi, t, 0.0 ) * k;
+              w += k;
             }
-            v /= w;
-            c.rgb = c.rgb * v.a + v.rgb;
+            v /= w; gi /= w;
           }
+          if ( uGi.x > 0.5 && d0 < 1.0 ) {
+            // màu vật: chỗ râm có màu ≈ màu vật × ánh trời nên chia ngược lại; chỗ nắng thì kẹp trần
+            float m = max( c.r, max( c.g, c.b ) ), n = max( uNen.r, max( uNen.g, uNen.b ) ), l = dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+            vec3 vat = c.rgb / max( m, 1e-4 ) * 0.8 * ( 1.0 - exp( - m / ( n * 0.8 ) ) );
+            float che = mix( 1.0, pow( clamp( gi.a * 1.06, 0.0, 1.0 ), 1.25 ), uGi.z * mix( 1.0, 0.4, smoothstep( n * 0.8, n * 3.5, l ) ) );
+            c.rgb = c.rgb * che + vat * gi.rgb * uGi.y;
+          }
+          if ( uMuXa.x > 0.0 && d0 < 1.0 ) { // mù xa: nhìn về phía nắng thì vàng rực, phía kia thì hồng xanh
+            vec4 q = uInvVP * vec4( vec3( vUv, d0 ) * 2.0 - 1.0, 1.0 ); vec3 ray = q.xyz / q.w; float s = length( ray ); ray /= s;
+            float k = uMuXa.y, h = ray.y * s * k, tau = uMuXa.x * s * exp( - max( uCamY - uMuXa.z, 0.0 ) * k ) * ( abs( h ) > 1e-3 ? ( 1.0 - exp( - clamp( h, -40.0, 40.0 ) ) ) / h : 1.0 );
+            float f = uMuXa.w * ( 1.0 - exp( - tau ) );
+            vec3 mu = mix( troiMau( normalize( vec3( ray.x, max( ray.y, 0.0 ) + 0.03, ray.z ) ), 0.0 ) * 0.92, uXam.rgb, uXam.w );
+            c.rgb = mix( c.rgb, mu, f );
+          }
+          if ( uUse.y > 0.5 ) c.rgb = c.rgb * v.a + v.rgb;
           gl_FragColor = c;
         }`,
       depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
     });
-    this.quad = new FullScreenQuad(this.mat);
+    this.quad = new FullScreenQuad(this.mat); this._m = new THREE.Matrix4();
   }
   // mặt đường có cần ghi độ bóng không (postfx bật/tắt quanh lượt vẽ chính)
   get wantMask() { return this.enabled && this.ssrOn && this.wet > 0.3; }
-  beginMain() { uMask.value[0] = this.wantMask ? 1 : 0; }
-  endMain() { this._mask = uMask.value[0] > 0; uMask.value[0] = 0; }
-  configure({ ssr = 0, vol = 0, lights = 3 } = {}) {
+  // Trong lượt vẽ chính tắt sương của vật liệu (một màu cho mọi hướng), mù xa do pass này lo. Gương và ảnh phản chiếu vẫn dùng sương cũ.
+  beginMain() {
+    uMask.value[0] = this.wantMask ? 1 : 0;
+    const M = this.mu, f = M?.scene.fog; this._f = null;
+    if (!this.enabled || !f || M.map._isNight || !M.dac) return;
+    this._f = [f, f.density]; f.density = 0;
+    if (M.map._vistaHazeU) M.map._vistaHazeU.value = 0;
+    for (const w of M.map.waterMaterials) if (w.uniforms.uFogDensity) w.uniforms.uFogDensity.value = 0;
+  }
+  endMain() {
+    this._mask = uMask.value[0] > 0; uMask.value[0] = 0;
+    if (!this._f) return; const M = this.mu, [f, d] = this._f; f.density = d;
+    if (M.map._vistaHazeU) M.map._vistaHazeU.value = 1;
+    for (const w of M.map.waterMaterials) if (w.uniforms.uFogDensity) w.uniforms.uFogDensity.value = d;
+  }
+  configure({ ssr = 0, vol = 0, lights = 3, gi = null } = {}) {
+    this.giOn = !!gi; if (gi) this.gi.setMuc(gi[0], gi[1]);
     this.ssrOn = ssr > 0; this.volOn = vol > 0;
     if (ssr) this.ssr.setSteps(ssr);
     if (vol) this.vol.setSteps(vol, lights);
   }
   setSize(w, h) {
-    this.rt.setSize(w, h); this.ssr.setSize(w, h); this.vol.setSize(w, h);
+    this.rt.setSize(w, h); this.ssr.setSize(w, h); this.vol.setSize(w, h); this.gi.setSize(w, h);
     this.mat.uniforms.uHalf.value.set(1 / Math.max(1, w >> 1), 1 / Math.max(1, h >> 1));
   }
   render(renderer, writeBuffer, readBuffer) {
     const { taa, camera, frame } = this.postfx, depth = taa.sceneDepth, a = this._mask, b = this.volOn && this.vol.active;
-    if (!a && !b) return;
+    const g = this.giOn, M = this.mu, f = !!this._f;
+    if (!a && !b && !g && !f) return;
     const u = this.mat.uniforms, ac = renderer.autoClear;
     renderer.autoClear = false;
+    if (g) this.gi.render(renderer, camera, readBuffer.texture, depth, frame);
+    const dem = M?.map._isNight;
+    u.uGi.value.set(+g, dem ? 1.0 : this.giManh ?? 1.5, dem ? 0.75 : this.aoManh ?? 0.95, 0); u.tGi.value = this.gi.rt.texture; this.gi.u.uTran.value = dem ? 2 : 5;
+    u.uNen.value.copy(troi.nen); if (dem) u.uNen.value.setScalar(0.05);
+    u.uMuXa.value.set(0, 0, 0, 0);
+    if (f) { u.uMuXa.value.set(M.dac, M.tat, M.goc, M.tran); const c = M.scene.fog.color; u.uXam.value.set(c.r, c.g, c.b, M.am); }
+    this._m.copy(camera.matrixWorld).setPosition(0, 0, 0); u.uInvVP.value.multiplyMatrices(this._m, camera.projectionMatrixInverse); u.uCamY.value = camera.matrixWorld.elements[13];
     const fix = this.ssrFix; // { tex, xf }: Photo Mode đưa sẵn phản chiếu của cả khung
     if (a && !fix) this.ssr.render(renderer, camera, readBuffer.texture, depth, frame);
     u.uSsrXf.value.set(...(fix ? fix.xf : [1, 1, 0, 0]));

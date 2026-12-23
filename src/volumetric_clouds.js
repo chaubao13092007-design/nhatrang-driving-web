@@ -364,11 +364,13 @@ export class VolumetricClouds {
     if (!this.ready) return false;
     if (!paused) this.time += dt;
     this.dome.position.copy(domePos);
+    const L = sky.uLit.value; if (this.prev && this._lit && Math.abs(L.r - this._lit[0]) + Math.abs(L.b - this._lit[1]) > 0.15) this.prev = null; // đổi giờ: dựng lại ngay, không để mây trưa trôi trong đêm
+    this._lit = [L.r, L.b];
     if (!this.prev) { // lần đầu: dựng trọn một ảnh
       this._snapshot(sky, camPos, fogColor, weather, night);
-      this._march(this.build, 0, W);
+      this.build ||= this.targets[0]; this._march(this.build, 0, W);
       this.prev = this.next = this.build;
-      this.build = this.targets[1];
+      this.build = this.targets.find((t) => t !== this.next);
       this.strip = 0;
     } else {
       if (this.strip === STRIPS) { // ảnh đang dựng đã xong: xoay vòng

@@ -69,7 +69,9 @@ export class GraphicsQuality {
     this._win = 0; // thời gian đã gom (s)
     this._frames = 0;
     this._cool = 0; // chờ sau khi đổi chế độ rồi mới xét tiếp
-    this.set(GFX_PRESETS[saved] ? saved : 'Vua', { persist: false });
+    // Người chơi chưa chọn gì mà máy có card rời mạnh thì vào thẳng mức Cao (chậm thì "Tự hạ khi giật" lo)
+    let manh = false; try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); manh = !!x && /RTX [2-9]0|RTX 50|RX [6-9]\d{3}|Apple M[1-9] (Pro|Max|Ultra)/i.test(gl.getParameter(x.UNMASKED_RENDERER_WEBGL)); } catch (_) { /* không đọc được tên card */ }
+    this.set(GFX_PRESETS[saved] ? saved : manh ? 'Cao' : 'Vua', { persist: false });
   }
 
   get preset() { return GFX_PRESETS[this.name]; }

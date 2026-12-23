@@ -1,6 +1,7 @@
 import { buildSignalLights } from './signal_lights.js';
 import { makeRoadDecals } from './road_decals.js';
 import { makeTrafficSignKit, buildTrafficSigns, makeDirSignKit, buildDirSigns } from './traffic_signs.js';
+import { TROI_GLSL } from './bau_troi.js';
 import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
 import * as THREE from 'three';
 import { fadeOutsideGrid } from './light_grid_2d.js';
@@ -439,6 +440,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         uniform float uShopFlipY;
         uniform sampler2D uZoneMask;
         uniform float uHasZoneMask;
+        ${TROI_GLSL}
         uniform vec4 uZoneBounds;
         varying vec3 vBldWPos;
         varying vec3 vBldRPos;
@@ -632,7 +634,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             roomBase = mix(roomBase, mix(vec3(0.18, 0.22, 0.26), vec3(0.32, 0.26, 0.22), fract(seed * 11.1)) * cornerAO, backArt);
             roomBase = mix(roomBase, vec3(0.44, 0.43, 0.40) * cornerAO, curtain * 0.65);
             vec3 interiorDay = roomBase * mix(0.28, 0.62, 1.0 - wUv.y) * mix(0.65, 1.0, smoothstep(wy1, wy1 - 0.12, fy));
-            skyReflCol = mix(interiorDay, vec3(0.38, 0.54, 0.70), clamp(0.18 + fres * 0.65, 0.0, 0.85) * (1.0 - uNight));
+            skyReflCol = mix(interiorDay, min(troiMau(normalize(reflect(rayW, wN) * vec3(1.0, 1.0, 1.0) + vec3(0.0, 0.05, 0.0)), 0.0) * 1.15, vec3(1.3)), clamp(0.24 + fres * 0.70, 0.0, 0.92) * (1.0 - uNight));
             shade = 1.0;
             float isLit = step(mix(0.76, 0.66, hi), seed);
             vec3 lightHue = mix(vec3(1.0, 0.77, 0.44), vec3(0.78, 0.89, 1.0), fract(seed * 13.7));

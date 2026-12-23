@@ -47,7 +47,7 @@ export const HOUSE_GLSL_PARS = /* glsl */ `
   // Kính: phòng tối + phản chiếu trời theo góc nhìn (ảnh môi trường lo phần bóng loáng)
   vec3 hzGlass(vec3 room, vec3 wN, float tint) {
     float f = pow(1.0 - abs(dot(normalize(vBldRPos), wN)), 4.0);
-    vec3 sky = mix(vec3(0.20, 0.29, 0.36), vec3(0.42, 0.52, 0.60), f) * (1.0 - uNight * 0.96);
+    vec3 soi = reflect(normalize(vBldRPos), wN), sky = troiMau(normalize(vec3(soi.x, abs(soi.y) + 0.06, soi.z)), 0.0) * (0.7 + 0.5 * f); sky = min(sky, vec3(0.95)); // kính soi đúng màu trời phía đối diện
     return mix(room, sky, clamp(0.22 + 0.62 * f + tint, 0.0, 0.92));
   }
 

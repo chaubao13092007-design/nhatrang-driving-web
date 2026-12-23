@@ -16,7 +16,7 @@ registerFeature({
   id: 'clouds3d',
   order: 75, // trước car-probe (80) để ảnh phản chiếu xe thấy mây mới
   onPresetChange(name, ctx) {
-    on = name === 'SieuThuc';
+    on = name === 'SieuThuc' || name === 'Cao';
     if (!on) stop(ctx);
   },
   update(dt, ctx) {

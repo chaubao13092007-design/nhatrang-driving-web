@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
+import { taoVomTroi, datTroi } from './bau_troi.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AssetManager } from './asset_manager.js';
 import {
@@ -43,29 +43,17 @@ const H_PLAZA = 0.15; // mặt quảng trường/vỉa hè của khuôn phố OS
 // không xoay, tâm trùng gốc) nhưng trước đây bị thu nhỏ 2,28 lần (STUD × 3,5). Tỉ lệ thật = STUD × 3,5 × 2,28 ≈ 2,234 m/đơn vị.
 const VISTA_SCALE = STUD * 3.5 * 2.28;
 
-// [SỬA chân thật] Bầu trời Preetham (Sky.js) cho ra độ sáng rất lớn (mẫu của three dùng phơi sáng 0,5). Thêm hệ số
-// uSkyGain để hạ độ sáng trời nhìn thấy VÀ trời dùng để nướng phản chiếu, giữ hai thứ khớp nhau.
-// desat: ánh sáng trời dùng để chiếu bóng râm pha thêm phần hắt từ nhà, đất, mây → bớt xanh gắt (ảnh chụp thật: bóng râm chỉ hơi xanh)
-function addSkyGain(sky, desat = 0) {
-  const m = sky.material;
-  m.uniforms.uSkyGain = { value: 1 };
-  m.fragmentShader = m.fragmentShader
-    .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float uSkyGain;')
-    .replace('gl_FragColor = vec4( retColor, 1.0 );', `gl_FragColor = vec4( mix(retColor, vec3(dot(retColor, vec3(0.2126, 0.7152, 0.0722))), ${desat.toFixed(2)}) * uSkyGain, 1.0 );`);
-  m.needsUpdate = true;
-}
 
-// [SỬA chân thật] Thông số ánh sáng theo giờ. skyGain: độ sáng trời; hemi/fill: ánh sáng nền phụ; exposure: phơi sáng;
-// fog: mật độ sương FogExp2; groundRad: độ sáng mặt đất trong ảnh phản chiếu (thay nửa dưới trời Preetham vốn sáng như trời).
-const TIME_PRESETS = {
-  dawn: { elev: 14, azim: 85, sun: 3.4, sunCol: 0xffe2b5, ambSky: 0xdde8f0, ambGround: 0x6b6258, fogCol: 0xcbe0ef,
-    skyGain: 0.24, hemi: 0.36, fill: 0.04, exposure: 1.08, fog: 0.00024, groundRad: [0.12, 0.10, 0.08] },
-  noon: { elev: 52, azim: 112, sun: 5.0, sunCol: 0xfff7e2, ambSky: 0xdbe8f2, ambGround: 0x736b5e, fogCol: 0xafd0ee,
-    skyGain: 0.21, hemi: 0.30, fill: 0.03, exposure: 0.96, fog: 0.00018, groundRad: [0.30, 0.29, 0.26] },
-  sunset: { elev: 11, azim: 265, sun: 3.4, sunCol: 0xffa05e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xd8a88c,
-    skyGain: 0.30, hemi: 0.31, fill: 0.03, exposure: 1.28, fog: 0.00026, groundRad: [0.10, 0.075, 0.055] },
+// Ánh sáng theo giờ. Màu trời, chân trời, quầng nắng nằm trong src/bau_troi.js; ở đây là nắng, ánh nền phụ, phơi sáng, sương cho gương.
+const TIME_PRESETS = { // azim: 90 = đông, 180 = bắc, 270 = tây. Nắng sớm chếch phía biển trước mặt khi chạy ra bắc dọc Trần Phú
+  dawn: { elev: 13, azim: 124, sun: 6.4, sunCol: 0xffb877, ambSky: 0xc4d4ea, ambGround: 0x8a7258, fogCol: 0xd9c3b4,
+    hemi: 0.10, fill: 0.0, exposure: 1.0, fog: 0.00024, groundRad: [0.20, 0.155, 0.11] },
+  noon: { elev: 52, azim: 112, sun: 6.2, sunCol: 0xfff1d6, ambSky: 0xcfe0f4, ambGround: 0x857a68, fogCol: 0xb4cde2,
+    hemi: 0.12, fill: 0.0, exposure: 0.92, fog: 0.00018, groundRad: [0.36, 0.34, 0.30] },
+  sunset: { elev: 9.5, azim: 238, sun: 6.2, sunCol: 0xff9148, ambSky: 0xd8c4d8, ambGround: 0x7d604c, fogCol: 0xd9a184,
+    hemi: 0.10, fill: 0.0, exposure: 1.05, fog: 0.00026, groundRad: [0.17, 0.115, 0.08] },
   night: { elev: -12, azim: 260, sun: 0.30, sunCol: 0x7da7e0, ambSky: 0x182538, ambGround: 0x141820, fogCol: 0x071022,
-    skyGain: 0.0, hemi: 0.34, fill: 0.06, exposure: 1.08, fog: 0.00058, groundRad: [0.025, 0.032, 0.048],
+    hemi: 0.34, fill: 0.06, exposure: 1.08, fog: 0.00058, groundRad: [0.025, 0.032, 0.048],
     moonElev: 40, moonAzim: 215 },
 };
 
@@ -125,10 +113,8 @@ export class OpenWorldMap {
     this.towerFloodlights = [];
 
     // Sky & Sun Lighting
-    this.sky = new Sky();
+    this.sky = taoVomTroi();
     this.sky.scale.setScalar(18000);
-    this.sky.userData.ignoreGTAO = true;
-    addSkyGain(this.sky);
     this.scene.add(this.sky);
     this.skyLayers = new SkyLayers(this.scene);
 
@@ -157,19 +143,12 @@ export class OpenWorldMap {
   }
 
   setTimePreset(mode) {
-    const u = this.sky.material.uniforms;
-    u['turbidity'].value = mode === 'noon' ? 3.2 : (mode === 'dawn' ? 3.8 : 5.5);
-    u['rayleigh'].value = mode === 'sunset' ? 3.2 : 1.85;
-    u['mieCoefficient'].value = mode === 'noon' ? 0.003 : 0.0045;
-    u['mieDirectionalG'].value = 0.80;
-
     const P = TIME_PRESETS[mode] || TIME_PRESETS.dawn;
     const isNight = mode === 'night';
     const ambSky = P.ambSky;
 
     this.sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - P.elev), THREE.MathUtils.degToRad(P.azim));
-    u['sunPosition'].value.copy(this.sunDir);
-    u.uSkyGain.value = P.skyGain;
+    datTroi(mode, this.sunDir, P.groundRad);
     this.sky.visible = !isNight; // đêm: vòm trời đêm (sky_clouds.js) lo, bầu trời ngày vẽ đè màu đen lên mất
     // [SỬA chân thật] Ban đêm mặt trời ở dưới chân trời: trước đây đèn vẫn chiếu từ DƯỚI đất lên (mặt đường không nhận
     // ánh sáng, gầm xe lại sáng). Giờ ánh trăng yếu chiếu từ trên cao xuống.
@@ -220,15 +199,8 @@ export class OpenWorldMap {
     // Bake live PMREM Sky Environment Map so Vios clearcoat, Tháp Trầm Hương & glass towers reflect the real sky!
     if (this.pmrem) {
       const envScene = new THREE.Scene();
-      const envSky = new Sky();
-      addSkyGain(envSky, isNight ? 0 : mode === 'sunset' ? 0.35 : 0.55);
+      const envSky = taoVomTroi(true);
       envSky.scale.setScalar(100);
-      envSky.material.uniforms['turbidity'].value = u['turbidity'].value;
-      envSky.material.uniforms['rayleigh'].value = u['rayleigh'].value;
-      envSky.material.uniforms['mieCoefficient'].value = u['mieCoefficient'].value;
-      envSky.material.uniforms['mieDirectionalG'].value = u['mieDirectionalG'].value;
-      envSky.material.uniforms['sunPosition'].value.copy(this.sunDir);
-      envSky.material.uniforms.uSkyGain.value = P.skyGain;
       envScene.add(envSky);
       // [SỬA chân thật] Nửa dưới ảnh phản chiếu là mặt đất (tối hơn trời nhiều), không phải trời Preetham lộn ngược
       // → thân xe phía dưới, gầm, mặt hướng xuống không còn sáng như mặt hướng lên trời.
@@ -238,7 +210,7 @@ export class OpenWorldMap {
       );
       envGround.rotation.x = -Math.PI / 2;
       envGround.position.y = -0.6;
-      envScene.add(envGround);
+      if (isNight) envScene.add(envGround);
       const tempDisposables = [];
       if (isNight) {
         // Vòm trời đêm xanh navy + 10 tấm đèn đường/khách sạn biển để sơn bóng clearcoat & kính Vios ban đêm có chiều sâu phản chiếu!
@@ -280,7 +252,7 @@ export class OpenWorldMap {
       wm.uniforms.uSunDir.value.copy(this.sunDir);
       if (wm.uniforms.uSunCol) wm.uniforms.uSunCol.value.setHex(P.sunCol);
       wm.uniforms.uSkyTint.value.setHex(isNight ? 0x0f1a2d : ambSky);
-      if (wm.uniforms.uNight) wm.uniforms.uNight.value = isNight ? 1.0 : (mode === 'sunset' ? 0.25 : 0.0);
+      if (wm.uniforms.uNight) wm.uniforms.uNight.value = isNight ? 1.0 : 0.0;
       if (wm.uniforms.uFogCol) wm.uniforms.uFogCol.value.setHex(P.fogCol);
       if (wm.uniforms.uFogDensity) wm.uniforms.uFogDensity.value = P.fog;
     });
@@ -584,19 +556,19 @@ export class OpenWorldMap {
     // Shader Đảo Hòn Tre & dãy núi xa (tắt fog mặc định FogExp2 vốn rửa trắng 99% ở 9 km → tự trộn sương khí quyển nhẹ 58% để thấy rõ rừng xanh & sống núi!)
     const vistaNightU = { value: this._isNight ? 1.0 : 0.0 };
     const vistaFogColU = { value: new THREE.Color(0xcbe0ef) };
-    this._vistaNightU = vistaNightU;
+    this._vistaNightU = vistaNightU; this._vistaHazeU = { value: 1 };
     this._vistaFogColU = vistaFogColU;
     const vistaMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, fog: false });
     vistaMat.onBeforeCompile = (sh) => {
       sh.uniforms.uVNight = vistaNightU;
-      sh.uniforms.uVFogCol = vistaFogColU;
+      sh.uniforms.uVFogCol = vistaFogColU; sh.uniforms.uVHaze = this._vistaHazeU;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vViWPos;\nvarying vec3 vViWNor;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvViWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvViWNor = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform float uVNight;
-          uniform vec3 uVFogCol;
+          uniform vec3 uVFogCol; uniform float uVHaze;
           varying vec3 vViWPos;
           varying vec3 vViWNor;
           float viHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -620,9 +592,9 @@ export class OpenWorldMap {
         .replace('#include <fog_fragment>', `#include <fog_fragment>
           float _vDist = length(vViWPos - cameraPosition);
           float _vHaze = clamp((1.0 - exp(-_vDist * 0.000095)) * 0.62, 0.0, 0.58);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, uVFogCol, _vHaze);`);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uVFogCol, _vHaze * uVHaze);`);
     };
-    vistaMat.customProgramCacheKey = () => 'ntVista2';
+    vistaMat.customProgramCacheKey = () => 'ntVista3';
     const bb = this.city.data.bbox;
     const cut = { x0: bb.x0 - bb.ring - 60, x1: bb.x1 + bb.ring + 60, z0: bb.z0 - bb.ring - 60, z1: bb.z1 + bb.ring + 60 };
     const vw = new THREE.Vector3();
