@@ -5,7 +5,7 @@
 import { registerFeature } from '../core/features.js';
 import { assetUrl } from '../core/asset_versions.js';
 import { PeopleRenderer } from '../people_nt.js';
-import { NGUOI, napNguoi } from '../nguoi_that.js';
+import { NGUOI, bienDich, napNguoi } from '../nguoi_that.js';
 import { LAYER_MAIN_ONLY } from '../city_nt.js';
 
 const MAX_BY_PRESET = { Thap: 60, Vua: 130, Cao: 220, SieuThuc: 300 };
@@ -450,7 +450,7 @@ class Crowd {
 }
 
 // ------------------------------------------------------------------ tính năng
-let crowd = null, view = null, preset = 'Vua', last = null, ms = 0;
+let demTruoc = null, crowd = null, view = null, preset = 'Vua', last = null, ms = 0;
 const env = { px: 0, pz: 0, camPos: null, time: 0, factor: 1, jog: false, traffic: null };
 
 registerFeature({
@@ -461,7 +461,7 @@ registerFeature({
     if (!res.ok) throw new Error(`không nạp được nt_walkways.bin (${res.status})`);
     const G = parseWalkways(await res.arrayBuffer());
     const idx = indexEdges(G, ctx.map.city, await zoneSampler());
-    NGUOI.renderer = ctx.renderer || ctx.map.renderer; NGUOI.camera = ctx.camera; NGUOI.bat = preset !== 'Thap';
+    NGUOI.renderer = ctx.renderer || ctx.map.renderer; NGUOI.camera = ctx.camera; NGUOI.ctx = ctx; NGUOI.bat = preset !== 'Thap';
     view = new PeopleRenderer({ parent: ctx.map.ntGroup || ctx.scene, layer: LAYER_MAIN_ONLY, max: CAP });
     crowd = new Crowd(G, idx, view);
     crowd.max = MAX_BY_PRESET[preset] || 130;
@@ -472,7 +472,7 @@ registerFeature({
     };
   },
   onPresetChange(name) {
-    preset = name; NGUOI.bat = name !== 'Thap'; if (NGUOI.bat && view) napNguoi();
+    preset = name; NGUOI.bat = name !== 'Thap'; if (NGUOI.bat && view) napNguoi(); if (NGUOI.ready) setTimeout(bienDich, 400); // ánh sáng đổi kiểu thì phải dịch lại
     if (crowd) crowd.max = MAX_BY_PRESET[name] || 130;
   },
   update(dt, ctx) {
@@ -496,6 +496,7 @@ registerFeature({
     const m = ctx.camera.matrixWorld.elements, cl = Math.hypot(m[8], m[10]) || 1;
     crowd.cam.x = ctx.camera.position.x; crowd.cam.z = ctx.camera.position.z; crowd.cam.fx = -m[8] / cl; crowd.cam.fz = -m[10] / cl;
     env.px = focus.x; env.pz = focus.z; env.camPos = ctx.camera.position; env.time = ctx.time;
+    if (demTruoc !== !!ctx.map._isNight) { if (demTruoc !== null && NGUOI.ready) setTimeout(bienDich, 400); demTruoc = !!ctx.map._isNight; }
     const night = !!ctx.map._isNight, rain = ctx.weather?.rainIntensity || 0, mode = ctx.map._timeMode;
     env.factor = (night ? 0.3 : 1) * Math.max(0.12, 1 - 1.3 * rain);
     env.jog = (mode === 'dawn' || mode === 'sunset') && rain < 0.2;

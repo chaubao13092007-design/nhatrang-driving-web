@@ -153,6 +153,22 @@ async function anh(url, srgb) {
 let tNghi = 0; // nhường khung hình khi đã làm quá 7 ms
 const nghi = async () => { if (performance.now() - tNghi < 7) return; await new Promise((r) => setTimeout(r, 0)); tNghi = performance.now(); };
 
+// Dịch sẵn chương trình vẽ người (gần, xa, bóng, đồ đeo): nếu để tới lúc người đầu tiên đến sát xe thì card khựng 0,3-0,8 s
+let mau = null;
+export async function bienDich() {
+  const c = NGUOI.ctx, R = NGUOI.renderer, av = NGUOI.list[0]; if (!c?.scene || !R || !av || !c.postfx) return;
+  if (!mau) {
+    mau = new THREE.Group(); const them = (g, m) => { const o = new THREE.InstancedMesh(g, m, 1); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; mau.add(o); return o; };
+    for (const lod of [0, 2]) { tachKind(av.geo[lod]); const g = new THREE.BufferGeometry(); g.index = av.geo[lod].index; for (const k in av.geo[lod].attributes) g.setAttribute(k, av.geo[lod].attributes[k]); for (const k of ['iA', 'iB', 'iT']) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); const { m, d } = vatLieu(av, lod); them(g, m); if (!lod) { them(g, d); mau.bong = mau.children.pop(); mau.bong.parent = null; } }
+    const vl = vlDeo(); them(doDeo().mu.g, vl).setColorAt(0, new THREE.Color(1, 1, 1));
+  }
+  const cu = R.getRenderTarget(); R.setRenderTarget(c.postfx.quality === 'low' ? null : c.postfx.composer.renderTarget1);
+  let p; const suong = c.scene.fog;
+  try { p = R.compileAsync(mau, c.camera, c.scene); c.scene.fog = null; p = Promise.all([p, R.compileAsync(mau.bong, c.camera, c.scene)]); /* lượt bóng không có sương */ } catch (e) { p = null; } finally { c.scene.fog = suong; R.setRenderTarget(cu); }
+  await Promise.race([p, new Promise((r) => setTimeout(r, 12000))]).catch(() => {});
+}
+const vlDeo = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.8 });
+
 export function napNguoi() {
   return promise ||= (async () => {
     const [D, buf] = await Promise.all([fetch(assetUrl(DIR + 'nguoi.json')).then((r) => r.json()), fetch(assetUrl(DIR + 'nguoi.bin')).then((r) => r.arrayBuffer())]);
@@ -176,7 +192,7 @@ export function napNguoi() {
       });
       av.id = NGUOI.list.length; NGUOI.list.push(av); NGUOI.byName[av.name] = av;
     }
-    NGUOI.ready = true;
+    await bienDich(); NGUOI.ready = true;
   })().catch((e) => { console.warn('Chưa nạp được người thật, dùng người dựng sẵn:', e); });
 }
 
@@ -286,8 +302,8 @@ function vatLieu(av, lod) {
   const u = { tBones: { value: av.boneTex }, tPhu: { value: av.phuTex }, uLum: { value: new THREE.Vector2(av.lum[0] || 0.1, av.lum[1] || 0.1) }, uJit }, nb = lod === 2 ? 2 : 4;
   const m = new THREE.MeshStandardMaterial({ map: av.mauTex, roughness: 0.85, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.85 });
   m.defines = { ...m.defines, NT_B: nb }; if (lod < 2) m.defines.NT_NORMAL = '1.0';
-  m.onBeforeCompile = (sh) => vaShader(sh, u, false); m.customProgramCacheKey = () => 'ntNguoiThat' + Math.min(2, lod);
-  const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => vaShader(sh, u, false); m.customProgramCacheKey = () => 'ntNguoiThat' + (lod < 2 ? 0 : 2);
+  const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, map: av.mauTex }); // map: lượt bóng của three.js tự gắn, khai trước để dịch sẵn đúng bản
   d.defines = { NT_B: 2 }; d.onBeforeCompile = (sh) => vaShader(sh, u, true); d.customProgramCacheKey = () => 'ntNguoiThatBong';
   return (c[lod] = { m, d });
 }
@@ -414,7 +430,7 @@ export class NguoiThat {
   }
 
   _deo(ten, av, r0, r1, k, look) { // this._g: ma trận gốc của người
-    if (!this.phu) { this.phu = {}; const mat = this.phuMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.8 });
+    if (!this.phu) { this.phu = {}; const mat = this.phuMat = vlDeo();
       const D = doDeo(); for (const t in D) { const mesh = this._mesh(D[t].g, D[t].bong ? (this.phuBong = Object.assign(mat.clone(), { roughness: D[t].bong, envMapIntensity: 1 })) : mat, this.max, true); mesh.name = 'NT_DoDeo_' + t; mesh.setColorAt(0, new THREE.Color(1, 1, 1)); this.phu[t] = { mesh, n: 0, b: D[t].b }; } }
     const o = this.phu[ten]; if (!o || o.n >= this.max) return;
     const P = av.pose, i0 = (r0 * NB + o.b) * 7, i1 = (r1 * NB + o.b) * 7, R = av.rest, br = o.b * 7;
