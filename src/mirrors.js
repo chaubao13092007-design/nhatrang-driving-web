@@ -557,8 +557,8 @@ export class RealMirrorSystem {
 
     try {
       for (let i = 0; i < Math.min(budget, cands.length); i++) this._renderMirror(cands[i], T.E);
-      // gương cầu lồi vẽ thưa: mỗi 3 khung một cái, luân phiên (ảnh nhỏ, nhìn lướt)
-      if (this.spots.length && this.spotsOn && this.maxBudget > 1 && this.frame % 3 === 0) {
+      // gương cầu lồi vẽ thưa: mỗi 6 khung một cái, luân phiên (ảnh nhỏ, nhìn lướt)
+      if (this.spots.length && this.spotsOn && this.maxBudget > 1 && this.frame % 6 === 0) {
         const m = this.spots[this._spotTurn++ % this.spots.length];
         if (cands.includes(m)) this._renderSpot(m, T.E);
       }

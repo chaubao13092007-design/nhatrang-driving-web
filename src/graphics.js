@@ -22,12 +22,12 @@ export const GFX_PRESETS = {
   },
   Cao: {
     label: 'Cao', drawRadius: 1300, propRadius: 650, parkTrees: true,
-    mirrorFar: 320, mirrorBudget: 3, mirrorScale: 1, mirrorSamples: 2, 
+    mirrorFar: 320, mirrorBudget: 2, mirrorScale: 1, mirrorSamples: 2, 
     shadow: { cascades: [{ half: 14, ahead: 5 }, { half: 62, ahead: 40 }, { half: 230, ahead: 170 }], tile: 1536, samples: 10, pcss: true }, pixelRatioMax: 2, renderScale: 0.82, realGlass: false,
   },
   SieuThuc: { // cho card rời (RTX 3060/4060 trở lên)
     label: 'Siêu thực', drawRadius: 1600, propRadius: 800, parkTrees: true,
-    mirrorFar: 420, mirrorBudget: 3, mirrorScale: 1.25, mirrorSamples: 4, 
+    mirrorFar: 340, mirrorBudget: 2, mirrorScale: 1.15, mirrorSamples: 2, 
     shadow: { cascades: [{ half: 14, ahead: 5 }, { half: 62, ahead: 40 }, { half: 280, ahead: 210 }], tile: 2048, samples: 12, pcss: true }, pixelRatioMax: 2, renderScale: 0.94, realGlass: false, // kính "transmission" vẽ lại cả cảnh lần hai: 33 fps -> bỏ, dùng kính nhẹ như mức Cao
   },
 };
