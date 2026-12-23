@@ -344,8 +344,22 @@ export class PostFX {
   async precompile(maxMs = 30000) {
     this.renderer.setRenderTarget(this.quality === 'low' ? null : this.composer.renderTarget1);
     let done;
-    try { done = this.renderer.compileAsync(this.scene, this.camera); } finally { this.renderer.setRenderTarget(null); }
+    try { done = Promise.all([this.renderer.compileAsync(this.scene, this.camera), this._dichLopAnh()]); } finally { this.renderer.setRenderTarget(null); }
     await Promise.race([done, new Promise((r) => setTimeout(r, maxMs))]).catch((e) => console.warn('biên dịch trước lỗi:', e));
+  }
+
+  // Các lớp xử lý ảnh chỉ bật giữa chừng (nhoè chuyển động khi > 20 km/h, phản chiếu khi mưa…): dịch luôn từ lúc nạp để khỏi khựng
+  _dichLopAnh() {
+    const ds = new Set(), da = new Set();
+    const tim = (o, sau) => {
+      if (!o || typeof o !== 'object' || da.has(o) || sau > 5 || o === this.renderer || o === this.scene || o === this.camera || o.isTexture || o.isObject3D || ArrayBuffer.isView(o)) return;
+      da.add(o); if (o.isShaderMaterial) { ds.add(o); return; }
+      for (const k of Object.keys(o)) { let v; try { v = o[k]; } catch (_) { continue; } if (v?.isMesh && v.material?.isShaderMaterial) ds.add(v.material); else tim(v, sau + 1); }
+    };
+    tim(this, 0);
+    const g = new THREE.PlaneGeometry(2, 2), nhom = new THREE.Group(); for (const m of ds) nhom.add(new THREE.Mesh(g, m));
+    this.soLop = ds.size;
+    return this.renderer.compileAsync(nhom, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
   }
 
   setRenderScale(scale) {
