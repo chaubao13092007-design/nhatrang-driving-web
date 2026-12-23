@@ -21,10 +21,10 @@ function buildForest(ctx) {
 
 function minimapCanvas(M) {
   const f = M.f, n = 1024, h = M.half, cv = document.createElement('canvas'); cv.width = cv.height = n;
-  const c = cv.getContext('2d'), im = c.createImageData(n, n), m = 257, H = new Float32Array(m * m);
+  const c = cv.getContext('2d'), im = c.createImageData(n, n), m = 257, H = new Float32Array(m * m), top = f.S.y.reduce((a, b) => Math.max(a, b)) + 200; // tính một lần: để trong vòng lặp dưới thì đứng hình ~1 phút
   for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) H[j * m + i] = f.dem(-h + i * 2 * h / (m - 1), -h + j * 2 * h / (m - 1));
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const i = Math.min(m - 2, x >> 2), j = Math.min(m - 2, y >> 2), k = j * m + i, dx = H[k + 1] - H[k], dz = H[k + m] - H[k], s = Math.max(0.25, Math.min(1.5, 0.8 + (dx + dz) * 0.022)), e = Math.max(0, Math.min(1, (H[k] + 100) / (f.S.y.reduce((a, b) => Math.max(a, b)) + 200))), o = (y * n + x) * 4;
+    const i = Math.min(m - 2, x >> 2), j = Math.min(m - 2, y >> 2), k = j * m + i, dx = H[k + 1] - H[k], dz = H[k + m] - H[k], s = Math.max(0.25, Math.min(1.5, 0.8 + (dx + dz) * 0.022)), e = Math.max(0, Math.min(1, (H[k] + 100) / top)), o = (y * n + x) * 4;
     im.data[o] = (16 + 44 * e) * s; im.data[o + 1] = (40 + 38 * e) * s; im.data[o + 2] = (26 + 24 * e) * s; im.data[o + 3] = 255;
   }
   c.putImageData(im, 0, 0);
