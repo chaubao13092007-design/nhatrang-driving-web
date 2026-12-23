@@ -838,3 +838,17 @@ body.cinema-mode #telemetry {
 @media (max-width: 960px) {
   #telemetry { top: 94px; }
 }
+
+/* Bảng "Card màn hình" (src/features/gpu_card.js) */
+#gpu-hop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(2, 6, 23, 0.62); }
+#gpu-hop .gpu-the { position: relative; width: min(460px, 100%); max-height: 88vh; overflow: auto; box-sizing: border-box; padding: 20px 22px; border-radius: 14px; border: 1px solid rgba(148, 163, 184, 0.3); background: #0f1726; color: #e2e8f0; font-size: 14px; line-height: 1.5; }
+#gpu-hop h3 { margin: 0 36px 4px 0; font-size: 17px; color: #fbbf24; }
+#gpu-hop .roi h3 { color: #4ade80; }
+#gpu-hop .gpu-ten { margin: 0 0 12px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+#gpu-hop p { margin: 0 0 10px; }
+#gpu-hop ol { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 12px; }
+#gpu-hop small { display: block; margin-top: 4px; color: #94a3b8; font-size: 12.5px; }
+#gpu-hop li button { padding: 9px 14px; border: 0; border-radius: 9px; background: #0ea5e9; color: #04121f; font: inherit; font-weight: 700; cursor: pointer; }
+#gpu-hop li button:hover { background: #38bdf8; }
+#gpu-hop button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#gpu-hop .gpu-x { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: rgba(148, 163, 184, 0.16); color: #e2e8f0; font-size: 14px; cursor: pointer; }

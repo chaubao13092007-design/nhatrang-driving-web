@@ -197,7 +197,7 @@ export const ASSET_VERSIONS = {
   "assets/textures/forest/soil_h.webp": '21fa0352',
   "assets/textures/forest/soil_n.webp": 'a78c81c8',
   "src/engine-worklet.js": '2d8368a4',
-  "styles.css": '4358e724',
+  "styles.css": 'da7dc75a',
 };
 
 // Nối ?v=<hash> vào đường dẫn tương đối ('./assets/...'). Không có trong bảng thì giữ nguyên.
