@@ -58,4 +58,4 @@ export function dalatLaneData(D, off, hAt = null) {
 export function fixUTurn(sim) { for (const e of sim.edges) if (e) for (const t of e.outs) if (t.to.from === e.to && t.to.to === e.from && Math.abs(Math.abs(t.ang) - Math.PI) < 0.4) { t.ang = -Math.PI; t.k = 9; } }
 
 // Số xe theo mức đồ hoạ 0..3 (khu nhỏ ~500 m). Trung tâm Đà Lạt đông cả buổi tối nên không giảm theo giờ như Nha Trang.
-export function DALAT_WANT(level, wetK) { const big = [14, 22, 30, 36][level], bike = [22, 44, 62, 76][level] * (0.6 + 0.4 * wetK); return { sedan: Math.round(big * 0.34), hatch: Math.round(big * 0.2), suv: Math.round(big * 0.3), van: Math.round(big * 0.16), truck: 0, bus: 0, scooter: Math.round(bike) }; }
+export function DALAT_WANT(level, wetK) { const big = [6, 10, 14, 17][level], bike = [10, 18, 26, 32][level] * (0.6 + 0.4 * wetK); return { sedan: Math.round(big * 0.34), hatch: Math.round(big * 0.2), suv: Math.round(big * 0.3), van: Math.round(big * 0.16), truck: 0, bus: 0, scooter: Math.round(bike) }; }
