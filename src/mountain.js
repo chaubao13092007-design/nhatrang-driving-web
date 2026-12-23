@@ -213,8 +213,10 @@ export class Mountain {
   // ------------------------------------------------ va chạm theo vị trí xe
   _pieceBody(p) {
     const R = this.RAPIER, w = this.world, S = this.f.S, body = p.body = w.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(p.cx + this.off.x, p.cy, p.cz + this.off.z));
-    w.createCollider(R.ColliderDesc.trimesh(new Float32Array(p.rp), new Uint32Array(p.ri)).setFriction(1), body);
-    w.createCollider(R.ColliderDesc.trimesh(new Float32Array(p.sp), new Uint32Array(p.si)).setFriction(1), body);
+    // hàng đỉnh cuối kéo dài 15 cm chồng lên khúc sau: tia dò bánh xe không lọt qua khe nối
+    const chong = (a, n) => { const v = new Float32Array(a), i = p.i1, j = Math.max(0, i - 1), dy = (S.y[i] - S.y[j]) / S.ds * 0.15; if (i < S.n - 1) for (let k = v.length - n * 3; k < v.length; k += 3) { v[k] += S.tx[i] * 0.15; v[k + 1] += dy; v[k + 2] += S.tz[i] * 0.15; } return v; };
+    w.createCollider(R.ColliderDesc.trimesh(chong(p.rp, 7), new Uint32Array(p.ri)).setFriction(1), body);
+    w.createCollider(R.ColliderDesc.trimesh(chong(p.sp, 20), new Uint32Array(p.si)).setFriction(1), body);
     for (const [a, b, lat] of p.boxes) {
       const ax = S.x[a] - S.tz[a] * lat, az = S.z[a] + S.tx[a] * lat, bx = S.x[b] - S.tz[b] * lat, bz = S.z[b] + S.tx[b] * lat, dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz);
       w.createCollider(R.ColliderDesc.cuboid(0.09, 0.55, l / 2 + 0.1).setTranslation((ax + bx) / 2 - p.cx, (S.y[a] + S.y[b]) / 2 + 0.4 - p.cy, (az + bz) / 2 - p.cz).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }).setFriction(0.45), body);

@@ -2,6 +2,7 @@ import { buildSignalLights } from './signal_lights.js';
 import { makeRoadDecals } from './road_decals.js';
 import { makeTrafficSignKit, buildTrafficSigns, makeDirSignKit, buildDirSigns } from './traffic_signs.js';
 import { TROI_GLSL } from './bau_troi.js';
+import { xoayRaPho, lapTuong, timDuong } from './mat_pho.js';
 import { HOUSE_GLSL_PARS, genHouseArraysDetailed, HouseFronts } from './house_facades.js';
 import * as THREE from 'three';
 import { fadeOutsideGrid } from './light_grid_2d.js';
@@ -1473,6 +1474,18 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   onProgress(48, 'Đang chia dãy nhà ống theo ô (lấp chỗ OSM chưa vẽ nhà)...');
   const gen = parseGenHouses(await genReq, data.gen_houses.palette_srgb, tileOf);
   stats.genHouses = gen.count;
+  let bayThem = [];
+  try { // nhà mặt đường Trần Phú (src/mat_pho.js)
+    const gan = timDuong(data.road_names['Trần Phú']); stats.nhaXoay = xoayRaPho(gen.perTile, gan);
+    const [hero, poi] = await Promise.all(['nt_hero_facades', 'nt_real_pois'].map((f) => fetch(assetUrl(`./assets/data/${f}.json`)).then((r) => r.json())));
+    const geos = [], ganDuong = []; for (const t of tiles.values()) if (t.bld) { const b = t.bld.geometry; b.computeBoundingBox(); if (gan(t.cx, t.cz).d < T) geos.push(b); }
+    for (const l of gen.perTile.values()) for (const g of l) if (gan(g[0], g[1]).d < 75) ganDuong.push(g);
+    const chan = (x, z) => ganDuong.some((g) => { const dx = x - g[0], dz = z - g[1], u = dx * g[2] + dz * g[3], n = dx * g[4] + dz * g[5]; return u > 0 && u < g[6] && n > 0 && n < g[7]; });
+    const congSo = (x, z) => { if (!zonePx) return false; const i = Math.floor(((x + 4021.1) / 5984.5) * zonePx.w), j = Math.floor(((z + 3478.1) / 6305.4) * zonePx.h); return zonePx.d[(j * zonePx.w + i) * 4 + 2] > 81; };
+    const tranh = (x, z) => congSo(x, z) || poi.landmarks.some((l) => { const c = Math.cos(l.yaw), s = Math.sin(l.yaw), dx = x - l.x, dz = z - l.z; return Math.abs(dx * c - dz * s) < l.w / 2 + 3 && Math.abs(dx * s + dz * c) < l.d / 2 + 3; });
+    const r = lapTuong({ geos, bays: hero.bays, gan, tranh, chan }); bayThem = r.bays; stats.nhaOp = r.nha.length; stats.bayThem = bayThem.length;
+    for (const g of r.nha) { const k = tileOf(g[0] + g[4] * 2.5, g[1] + g[5] * 2.5); if (!gen.perTile.has(k)) gen.perTile.set(k, []); gen.perTile.get(k).push(g); }
+  } catch (e) { console.warn('Không lắp được mặt phố Trần Phú:', e); }
   for (const [file, list] of gen.perTile) getTile(file).gen = list;
   const fronts = new HouseFronts({ parent: group, perTile: gen.perTile, yBase: data.heights.ground, toLin8: srgbToLin8, isCommercial: zoneIsCommercial });
   const ensureNear = (t) => {
@@ -1810,6 +1823,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
   return {
     group,
     data,
+    bayThem,
     stats,
     shared: { mats, kit, shopTex, makeBuildingMaterial, buildLamps, srgbToLin8 }, // khu khác (chợ đêm Đà Lạt) dùng chung vật liệu
     spawn: data.spawn,

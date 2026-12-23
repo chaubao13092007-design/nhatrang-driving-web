@@ -45,10 +45,14 @@ const vl = (map) => {
 };
 
 // ds: [{ x, y (mặt đất), z, r (bán kính ngang), cao, mau }]
-export function dungBui(parent, ds, name = 'NT_BuiCay') {
-  if (!ds.length) return null;
+export function hinhVaLa() { layHinh(); return { geo: hinhBui, mat: vl(anhLa) }; } // cho nơi tự xếp bụi cây (facades_nt.js)
+function layHinh() {
   hinhBui ||= mangLa(34, (i) => { const a = i * 2.39996, y = 1 - (i + 0.5) / 34 * 1.12, s = Math.sqrt(Math.max(0, 1 - y * y)), n = new THREE.Vector3(Math.cos(a) * s, Math.max(-0.1, y), Math.sin(a) * s).normalize(), k = 0.66 + 0.2 * h01(i * 3.7); return { p: n.clone().multiplyScalar(k), n, mat: n.clone().add(new THREE.Vector3(h01(i) - 0.5, h01(i * 2) - 0.5, h01(i * 5) - 0.5).multiplyScalar(0.9)), w: 0.95, h: 0.95, xoay: h01(i * 6.1) * 6.28 }; });
   anhLa ||= veLa();
+}
+export function dungBui(parent, ds, name = 'NT_BuiCay') {
+  if (!ds.length) return null;
+  layHinh();
   const m = new THREE.InstancedMesh(hinhBui, vl(anhLa), ds.length), O = new THREE.Object3D(), C = new THREE.Color();
   ds.forEach((b, i) => { const c = b.cao ?? b.r * 0.9; O.position.set(b.x, b.y + c * 0.35, b.z); O.rotation.set(0, h01(i * 1.3) * 6.28, 0); O.scale.set(b.r, c, b.r); O.updateMatrix(); m.setMatrixAt(i, O.matrix); m.setColorAt(i, C.setHex(b.mau ?? 0x6f9a3c).multiplyScalar(0.85 + 0.3 * h01(i * 4.1))); });
   m.name = m.material.name = name; m.castShadow = m.receiveShadow = m.userData.noFarShadow = true; m.computeBoundingSphere(); parent.add(m); return m;

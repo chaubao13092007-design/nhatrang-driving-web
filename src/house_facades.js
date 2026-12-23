@@ -340,7 +340,7 @@ export function genHouseArraysDetailed(list, yBase, toLin8) {
 // ---------------------------------------------------------------- chi tiết 3D gần xe
 const CELL = 100;
 // mã bề mặt (alpha của màu đỉnh × 255): 255 đặc · 200 song sắt · 160 kính · 120 bạt sọc · 80 tôn sóng · 40 cục nóng
-class Buf {
+export class Buf {
   constructor() { this.p = []; this.c = []; this.u = []; this.i = []; }
   frame(h) { this.h = h; return this; }
   // điểm trong hệ mặt tiền: a dọc mặt tiền, y cao, z nhô ra đường
@@ -359,6 +359,14 @@ class Buf {
     this.quad([[a0, y0, z0], [a0, y0, z1], [a0, y1, z1], [a0, y1, z0]], [[0, 0], [d, 0], [d, h], [0, h]], rgb);
     this.quad([[a1, y0, z1], [a1, y0, z0], [a1, y1, z0], [a1, y1, z1]], [[0, 0], [d, 0], [d, h], [0, h]], rgb);
     if (back) this.quad([[a1, y0, z0], [a0, y0, z0], [a0, y1, z0], [a1, y1, z0]], [[0, 0], [w, 0], [w, h], [0, h]], rgb);
+  }
+  // trụ tròn nằm ngang dọc mặt tiền (bồn inox, ống): tâm (a, y, z), bán kính r, dài l
+  tru(a, y, z, r, l, rgb, code = 60) {
+    const N = 10, P = (i) => [y + r * Math.cos(i * 6.28318 / N), z + r * Math.sin(i * 6.28318 / N)];
+    for (let i = 0; i < N; i++) {
+      const [y0, z0] = P(i), [y1, z1] = P(i + 1); this.quad([[a - l / 2, y1, z1], [a + l / 2, y1, z1], [a + l / 2, y0, z0], [a - l / 2, y0, z0]], [[0, 0], [l, 0], [l, r], [0, r]], rgb, code);
+      this.quad([[a - l / 2, y, z], [a - l / 2, y1, z1], [a - l / 2, y0, z0], [a - l / 2, y, z]], [[0, 0], [0, 0], [0, 0], [0, 0]], rgb, code); this.quad([[a + l / 2, y, z], [a + l / 2, y0, z0], [a + l / 2, y1, z1], [a + l / 2, y, z]], [[0, 0], [0, 0], [0, 0], [0, 0]], rgb, code);
+    }
   }
   geometry() {
     const g = new THREE.BufferGeometry();
@@ -531,7 +539,8 @@ function makeDetailMaterial(thin) {
           } else if (code > 70.0 && code < 90.0) {
             diffuseColor.rgb *= 1.0 + 0.2 * (1.0 - smoothstep(0.03, 0.10, px)) * sin(vHf.x * 42.0);
             hfRough = -0.3;
-          } else if (code > 30.0 && code < 50.0) { // quạt cục nóng
+          } else if (code > 55.0 && code < 65.0) { hfRough = -0.62; // inox, tấm pin nóng lạnh
+          } else if (code > 30.0 && code < 48.0) { // quạt cục nóng
             float r = length(vHf - vec2(0.32, 0.29));
             float ring = smoothstep(0.24 + px, 0.24 - px, r);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055) + 0.10 * step(0.5, fract(r * 22.0)) * (1.0 - smoothstep(0.01, 0.03, px)), ring);
@@ -549,7 +558,7 @@ function makeDetailMaterial(thin) {
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + hfRough, 0.05, 1.0);');
   };
-  m.customProgramCacheKey = () => 'ntFront4' + (thin ? 't' : 's');
+  m.customProgramCacheKey = () => 'ntFront5' + (thin ? 't' : 's');
   return m;
 }
 
@@ -587,6 +596,12 @@ export class HouseFronts {
     this.last = null;
   }
 
+  // Vật dựng tay khác cùng cách nạp theo ô (toà nhà của facades_nt.js): [{ x, z, build(solid, thin, lin8) }]
+  themNha(ds) {
+    for (const t of ds) { const i = Math.floor(t.x / CELL), j = Math.floor(t.z / CELL), k = i * 100003 + j; let c = this.cells.get(k); if (!c) this.cells.set(k, (c = { i, j, list: [], meshes: null, d: 0 })); (c.them ||= []).push(t); }
+    this.last = null;
+  }
+
   _isHero(x, z) {
     if (!this.hero) return false;
     const i = Math.round(x / 4), j = Math.round(z / 4);
@@ -606,6 +621,7 @@ export class HouseFronts {
       }
       if (performance.now() - t0 > ms) { this.maxMs = Math.max(this.maxMs, performance.now() - t0); return false; }
     }
+    for (job.k ||= 0; job.k < (c.them?.length || 0);) { c.them[job.k++].build(job.solid, job.thin, this.toLin8); if (performance.now() - t0 > ms) return false; }
     c.job = null;
     c.meshes = [];
     [job.solid, job.thin].forEach((b, k) => {

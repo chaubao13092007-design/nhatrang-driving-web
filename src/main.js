@@ -913,8 +913,8 @@ async function boot() {
       const tPhys0 = performance.now();
       let nSteps = 0;
       const cpNow = car.carGroup.position;
-      const coastSandX = 24.0 + cpNow.z * 0.138 + Math.max(0.0, cpNow.z - 220.0) * 0.145 + Math.max(0.0, -450.0 - cpNow.z) * 0.04;
-      const inSand = cpNow.x > NT_WEST_LIMIT && cpNow.y < 1.25 && cpNow.x > coastSandX;
+      // bãi cát theo đúng vùng trên bản đồ (trước đây đoán bằng công thức đường thẳng → cả Trần Phú phía bắc bị coi là cát: xe rung, bốc bụi)
+      const inSand = cpNow.x > NT_WEST_LIMIT && cpNow.y < 1.25 && map.trenCat(cpNow.x, cpNow.z);
       const curSurface = inSand ? 'sand' : (map.inMountain && map.mountain.offRoad(cpNow.x, cpNow.z) ? 'dirt' : 'asphalt');
       const physEnv = { wetness: weather.wetness, surface: curSurface };
       ctx.paused = paused; ctx.surface = curSurface; ctx.time = now / 1000; ctx.frame++;

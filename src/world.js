@@ -511,6 +511,7 @@ export class OpenWorldMap {
     this.city.addTrees([...(sq?.treeSpots || []), ...(lm?.treeSpots || [])], sq?.palmSpots || []);
 
     // Xe máy đỗ vỉa hè, bàn ghế quán cà phê/ăn, cột điện & dây điện phố cũ Nha Trang
+    try { this.cat = (await fetch(assetUrl('./assets/data/nt_cat.json')).then((r) => r.json())).rings; } catch (e) { console.warn('Không tải được vùng bãi cát:', e); }
     let laneData = null;
     try { laneData = await fetch(assetUrl('./assets/data/nt_lane_graph.json')).then((r) => r.json()); } catch (e) { console.warn('Không tải được đồ thị làn:', e); }
     try {
@@ -532,8 +533,10 @@ export class OpenWorldMap {
         assets: this.assets,
         parent: ntGroup,
         yPlaza: H_PLAZA,
+        them: this.city.bayThem,
       });
       this.city.fronts?.setHeroBays(this.heroFacades.bays);
+      this.city.fronts?.themNha(this.heroFacades.chiTiet);
     } catch (e) {
       console.warn('Hero 3D facades build skipped:', e);
     }
@@ -771,6 +774,13 @@ export class OpenWorldMap {
   }
 
   // [HIỆU NĂNG] Nạp sẵn va chạm + lưới gần quanh điểm (x, z) trước khi đặt xe tới đó (dịch chuyển, cứu xe)
+  trenCat(x, z) { // điểm có nằm trên bãi cát thật không (assets/data/nt_cat.json)
+    if (!this.cat) return false;
+    let trong = false;
+    for (const r of this.cat) for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) trong = !trong; }
+    return trong && !(this.inRoad && this.inRoad(x, z) > -1.5);
+  }
+
   prepareAt(x, z) {
     if (this.city) this.city.prepareAt(x, z);
     for (const m of this.mountains || []) m.prepareAt(x, z);
@@ -831,7 +841,7 @@ export class OpenWorldMap {
     }
     if (this.ntGroup) this.ntGroup.visible = inNhaTrang;
     let inMountain = false;
-    for (const m of this.mountains || []) { const on = m.contains(carPos.x, carPos.z); m.group.visible = on; if (on) { inMountain = true; this.mountain = m; } }
+    for (const m of this.mountains || []) { const on = m.contains(carPos.x, carPos.z); m.group.visible = on; if (on || m._active) m.streamPhysics(carPos, 1); if (on) { inMountain = true; this.mountain = m; } } // nạp mặt đường đèo theo xe: thiếu bước này thì xe chạy vài trăm mét là hết đường, rơi xuống vực
     this.inMountain = inMountain;
     const inDaLat = this.inDaLat = !!this.daLat?.contains(carPos.x, carPos.z); // khu chợ đêm Đà Lạt, nạp khi đi tới (features/dalat.js)
     if (this.daLat) this.daLat.group.visible = inDaLat;

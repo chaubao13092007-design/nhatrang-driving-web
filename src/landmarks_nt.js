@@ -1,3 +1,6 @@
+import { TROI_GLSL } from './bau_troi.js';
+import { dungDe } from './mat_pho.js';
+import { dungBui } from './bui_cay.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAYER_MAIN_ONLY } from './city_nt.js';
@@ -50,6 +53,35 @@ const SIGN_STYLES = {
   landmark_dark: { bg: '#0f172a', fg: '#f8fafc', bd: '#38bdf8' },
 };
 
+// Kính sảnh tầng trệt: sảnh cao, sâu ~7 m, trần sáng đèn, cột và quầy bên trong
+function makeKinhSanh(uNight) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.06, metalness: 0.15 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = uNight;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSw, vSr;').replace('#include <project_vertex>', '#include <project_vertex>\nvSw = (modelMatrix * vec4(transformed, 1.0)).xyz; vSr = vSw - cameraPosition;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      uniform float uNight; varying vec3 vSw, vSr; vec3 sGlow; ${TROI_GLSL}
+      float sh1(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      sGlow = vec3(0.0);
+      { vec3 cr = cross(dFdx(vSr), dFdy(vSr)), N = dot(cr, cr) > 1e-12 ? normalize(cr) : vec3(0.0, 1.0, 0.0), ray = normalize(vSr);
+        if (abs(N.y) < 0.5) {
+          vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N)); float u = dot(vSw, T), y = vSw.y - 0.3, ru = dot(ray, T), rz = max(0.06, dot(ray, -N)), H = 4.6, D = 7.0;
+          float tB = D / rz, tY = (ray.y > 0.0 ? H - y : y) / (abs(ray.y) + 1e-4), t = min(tB, max(tY, 0.0)); vec3 p = vec3(u + ru * t, y + ray.y * t, rz * t);
+          vec3 c; float g = 0.0;
+          if (tB < tY) { float o = floor(p.x / 3.6), r = sh1(vec2(o, 3.0)); vec2 q = vec2(fract(p.x / 3.6), p.y / H); c = r < 0.5 ? vec3(0.42, 0.30, 0.19) : vec3(0.55, 0.50, 0.42); c *= 0.8 + 0.2 * step(0.04, q.x); if (r > 0.25 && abs(q.x - 0.5) < 0.3 && abs(q.y - 0.55) < 0.17) c = mix(vec3(0.20, 0.34, 0.42), vec3(0.62, 0.46, 0.24), sh1(vec2(o, 9.0))); if (q.y < 0.25) c = vec3(0.24, 0.17, 0.11); g = 0.75; }
+          else if (ray.y > 0.0) { vec2 q = fract(vec2(p.x / 1.8, p.z / 1.8)) - 0.5; float den = smoothstep(0.13, 0.09, length(q)); c = vec3(0.66, 0.62, 0.55) + den * 1.6; g = 0.7 + den; }
+          else { vec2 q = fract(vec2(p.x, p.z) / 0.9); c = vec3(0.50, 0.46, 0.40) * (0.88 + 0.12 * step(0.02, min(q.x, q.y))); g = 0.6; }
+          // cột trong sảnh
+          float tc = 3.2 / rz, uc = u + ru * tc; if (tc < t && abs(fract(uc / 5.4) - 0.5) < 0.055) { c = vec3(0.62, 0.57, 0.48); g = 0.8; p.z = 3.2; }
+          c *= mix(1.0, 0.55, p.z / D); sGlow = c * vec3(1.0, 0.80, 0.54) * g * 0.95;
+          float f = pow(1.0 - abs(dot(ray, N)), 4.0); vec3 s = reflect(ray, N); vec3 sky = min(troiMau(normalize(vec3(s.x, abs(s.y) + 0.06, s.z)), 0.0), vec3(0.95));
+          diffuseColor.rgb = mix(c * 0.30, sky, clamp(0.13 + 0.65 * f, 0.0, 0.9));
+        } }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += sGlow * mix(0.10, 1.0, uNight);');
+  };
+  m.customProgramCacheKey = () => 'ntSanh1';
+  return m;
+}
 function makeSignAtlas(entries) {
   const cw = 256, ch = 64;
   const cols = 16;
@@ -619,6 +651,10 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
 
   const nightMats = [matGlassBlue, matGlassSilver, matGlassBronze, matMtGrid, matPanoGlass, matGlowCyan, matGlowViolet, matGlowRed, matGlowEmerald, matGlowWarm];
   const B = makeBatcher();
+  // Khối đế khách sạn (src/mat_pho.js)
+  const matSanh = makeKinhSanh(towerNightU), matNau = new THREE.MeshStandardMaterial({ color: 0x2a2623, roughness: 0.4, metalness: 0.6 }), matTham = new THREE.MeshStandardMaterial({ color: 0x5a1216, roughness: 0.95 });
+  const matDa = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }), matDaSang = matDa(0xc9bda6), matDaXam = matDa(0x7f7c77), matDaToi = matDa(0x46423e), matKinhLan = new THREE.MeshStandardMaterial({ color: 0x3f5a5c, roughness: 0.12, metalness: 0.3 });
+  const deBui = [];
   const treeSpots = []; // [x, z, cỡ, cao độ gốc]
 
   // Danh sách toàn bộ biển hiệu thật: biển POI OSM + biển tên toà nhà biểu tượng
@@ -695,6 +731,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       return best; // [ex, ez, ery]
     };
     const y0 = 0.15;
+    const de = (bw, bd, bh, da, vien, kinh, tang) => { const [ex, ez] = eastDir(); const L = []; dungDe({ box: (m, a, b, c, x, y, z, bong) => addBox(m, a, b, c, x, y, z, 0, bong), bui: L }, { da, vien, kinh, sanh: matSanh, sang: matGlowWarm, kl: matNau, vang: matGoldTrim, tham: matTham, kinhLan: matKinhLan, co: [matWhite, matBlueBrand, matGoldTrim] }, { w: bw, d: bd, h: bh, y0, chinh: [ex, ez], tang }); for (const [x, y, z, r, cao] of L) { const [wx, wz] = toW(x, z); deBui.push({ x: wx, y, z: wz, r, cao }); } };
 
     if (style === 'cathedral') {
       // Nhà thờ Đá / Nhà thờ Núi (chuẩn ảnh du khách & final_step_22.png):
@@ -982,6 +1019,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       // Mường Thanh Luxury: 48 tầng (166,1 m), chuẩn video TikTok: lưới bê tông TRẮNG SÁNG + ô cửa tối + LED đỏ ngang góc + cánh chim vàng đỉnh tháp!
       const tw = Math.max(24, w * 0.78), td = Math.max(18, d * 0.74);
       addBox(matSlate, w * 0.95, 15, d * 0.92, 0, y0 + 7.5, 0); // khối đế tối
+      de(w * 0.95, d * 0.92, 15, matDaXam, matWhite, matGlassBronze);
       addBox(matMtGrid, tw, h - 21, td, 0, y0 + 15 + (h - 21) * 0.5, 0, 0, false);
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
@@ -1005,7 +1043,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     } else if (style === 'havana') {
       // Havana Nha Trang: tháp 41 tầng (146 m) + dải LED dọc xanh cyan (đúng video TikTok đêm)
       const tw = Math.max(24, w * 0.74), td = Math.max(18, d * 0.72);
-      addBox(matChampagne, w * 0.94, 15, d * 0.92, 0, y0 + 7.5, 0);
+      addBox(matChampagne, w * 0.94, 15, d * 0.92, 0, y0 + 7.5, 0); de(w * 0.94, d * 0.92, 15, matDaSang, matChampagne, matGlassBronze);
       addBox(matGlassSilver, tw, h - 24, td, 0, y0 + 15 + (h - 24) * 0.5, 0, 0, false);
       addBox(matChampagne, tw * 0.25, h - 16, td + 1.4, 0, y0 + 15 + (h - 24) * 0.5, 0, 0, false);
       addBox(matGlowCyan, 1.4, h - 20, 1.4, tw * 0.50 + 0.3, y0 + 15 + (h - 20) * 0.5, td * 0.44, 0, false);
@@ -1018,7 +1056,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     } else if (style === 'sheraton') {
       // Sheraton Nha Trang: 30 tầng (~115,1 m), mặt kính + dải đèn viền tầng vàng ấm
       const tw = Math.max(28, w * 0.82), td = Math.max(18, d * 0.68);
-      addBox(matCream, w * 0.94, 14, d * 0.90, 0, y0 + 7, 0);
+      addBox(matCream, w * 0.94, 14, d * 0.90, 0, y0 + 7, 0); de(w * 0.94, d * 0.90, 14, matDaSang, matWhite, matGlassSilver);
       addBox(matGlassSilver, tw, h - 18, td, 0, y0 + 14 + (h - 18) * 0.5, 0, 0, false);
       for (let fy = 22; fy < h - 8; fy += 10.5) {
         addBox(matWhite, tw + 0.9, 1.0, td + 0.9, 0, y0 + fy, 0, 0, false);
@@ -1032,7 +1070,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     } else if (style === 'intercon') {
       // InterContinental Nha Trang: 19 tầng (74 m), viền ban công sáng vàng ấm sang trọng
       const tw = Math.max(28, w * 0.84), td = Math.max(18, d * 0.72);
-      addBox(matCream, w * 0.95, 14, d * 0.92, 0, y0 + 7, 0);
+      addBox(matCream, w * 0.95, 14, d * 0.92, 0, y0 + 7, 0); de(w * 0.95, d * 0.92, 14, matDaToi, matCream, matGlassBronze);
       addBox(matGlassBronze, tw, h - 18, td, 0, y0 + 14 + (h - 18) * 0.5, 0, 0, false);
       for (let fy = 18; fy < h - 4; fy += 6.2) {
         addBox(matWhite, tw + 1.3, 1.0, td + 1.3, 0, y0 + fy, 0, 0, false);
@@ -1046,7 +1084,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     } else if (style === 'citadines') {
       // Citadines Bayfront: 22 tầng (78 m), ban công ngang sáng vàng ấm + biển đỏ trên đỉnh
       const tw = Math.max(26, w * 0.82), td = Math.max(18, d * 0.74);
-      addBox(matCream, w * 0.94, 13, d * 0.92, 0, y0 + 6.5, 0);
+      addBox(matCream, w * 0.94, 13, d * 0.92, 0, y0 + 6.5, 0); de(w * 0.94, d * 0.92, 13, matDaXam, matWhite, matGlassBlue);
       addBox(matGlassBlue, tw, h - 17, td, 0, y0 + 13 + (h - 17) * 0.5, 0, 0, false);
       for (let fy = 18; fy < h - 4; fy += 5.8) {
         addBox(matWhite, tw + 1.1, 0.9, td + 1.1, 0, y0 + fy, 0, 0, false);
@@ -1058,7 +1096,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
 
     } else if (style === 'ntcenter') {
       // Nha Trang Center: khối đế TTTM kính lớn 4 tầng + tháp đôi 19 tầng
-      addBox(matGlassBlue, w * 0.94, 16, d * 0.92, 0, y0 + 8, 0);
+      addBox(matGlassBlue, w * 0.94, 16, d * 0.92, 0, y0 + 8, 0); de(w * 0.94, d * 0.92, 15.6, matDaXam, matWhite, matGlassBlue, 5);
       addBox(matWhite, w * 0.96, 1.8, d * 0.94, 0, y0 + 16.5, 0, 0, false);
       addBox(matGlassSilver, w * 0.34, h - 18, d * 0.76, -w * 0.24, y0 + 16 + (h - 18) * 0.5, 0, 0, false);
       addBox(matGlassSilver, w * 0.34, h - 18, d * 0.76, w * 0.24, y0 + 16 + (h - 18) * 0.5, 0, 0, false);
@@ -1101,7 +1139,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     } else if (style === 'novotel') {
       // Novotel Nha Trang (50 Trần Phú): tháp trắng xám + chữ NOVOTEL xanh + màn LED đứng khổng lồ hướng ĐÔNG ra Trần Phú!
       const tw = Math.max(22, w * 0.88), td = Math.max(16, d * 0.82);
-      addBox(matCream, tw, 12, td, 0, y0 + 6, 0);
+      addBox(matCream, tw, 12, td, 0, y0 + 6, 0); de(tw, td, 12, matDaXam, matWhite, matGlassSilver);
       addBox(matMtGrid, tw * 0.92, h - 14, td * 0.90, 0, y0 + 12 + (h - 14) * 0.5, 0, 0, false);
       // Màn hình LED đứng sáng lớn quay đúng ra mặt đường Trần Phú (eastDir!)
       const [ex, ez, ery] = eastDir();
@@ -1121,7 +1159,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     } else if (style === 'starcity') {
       // StarCity Hotel (72–74 Trần Phú, cạnh Vincom): tháp kem vàng + chữ STARCITY + các ngôi sao sáng vàng trên vách hông!
       const tw = Math.max(22, w * 0.86), td = Math.max(16, d * 0.82);
-      addBox(matCream, tw, 12, td, 0, y0 + 6, 0);
+      addBox(matCream, tw, 12, td, 0, y0 + 6, 0); de(tw, td, 12, matDaSang, matCream, matGlassBronze);
       addBox(matGlassBronze, tw * 0.92, h - 14, td * 0.90, 0, y0 + 12 + (h - 14) * 0.5, 0, 0, false);
       addBox(matCream, tw * 0.94, h - 14, 1.4, 0, y0 + 12 + (h - 14) * 0.5, -td * 0.46, 0, false);
       // Viền LED dọc góc & ngôi sao phát sáng vàng đặc trưng StarCity
@@ -1136,7 +1174,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     } else if (style === 'thecosta') {
       // The Costa Nha Trang (32–34 Trần Phú): tháp lưới trắng/xám trên khối đế đá cát vàng ấm 4 tầng
       const tw = Math.max(24, w * 0.76), td = Math.max(18, d * 0.74);
-      addBox(matChampagne, w * 0.94, 15, d * 0.92, 0, y0 + 7.5, 0);
+      addBox(matChampagne, w * 0.94, 15, d * 0.92, 0, y0 + 7.5, 0); de(w * 0.94, d * 0.92, 15, matDaSang, matChampagne, matGlassSilver);
       addBox(matMtGrid, tw, h - 18, td, 0, y0 + 15 + (h - 18) * 0.5, 0, 0, false);
       addBox(matWhite, tw + 2.0, 4.2, td + 2.0, 0, y0 + h - 2.1, 0, 0, false);
       addSign('lm_costa', w * 0.49 + 0.3, y0 + 11.2, 0, Math.PI * 0.5, 14, 3.0, false);
@@ -1146,7 +1184,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     } else if (style === 'ntlodge') {
       // Nha Trang Lodge Hotel (42 Trần Phú): mở rộng nhẹ bao khối (+5%) bọc trọn khối OSM bên trong → xoá triệt để Z-fighting mặt Đông!
       const tw = Math.max(21.6, w * 1.05), td = Math.max(15.6, d * 1.05);
-      addBox(matWhite, tw, 8.2, td, 0, y0 + 4.1, 0);
+      addBox(matWhite, tw, 8.2, td, 0, y0 + 4.1, 0); de(tw + 0.2, td + 0.2, 8.6, matDaSang, matWhite, matGlassBlue, 3);
       addBox(matGlassBlue, tw * 0.96, h - 10.6, td * 0.96, 0, y0 + 8.2 + (h - 10.6) * 0.5, 0, 0, false);
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
@@ -1473,6 +1511,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
     poiSigns.addPlate(x, 0.15 + yb, z, yaw, sw, sh, atlas.uvMap.get(poiKey(i)), true);
   });
 
+  dungBui(group, deBui.map((b, i) => ({ ...b, mau: [0x4f7a34, 0x5f8a3a, 0x456d33][i % 3] })), 'NT_BuiKhachSan');
   const built = B.build(group, 'NT_Landmarks_Merged');
   const mPoi = poiSigns.build(group);
   const mLm = lmSigns.build(group);
