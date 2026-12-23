@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NGUOI, NguoiThat, chonLai } from './nguoi_that.js';
+import { NGUOI, NguoiThat, chonLai, datKhung, trongKhung } from './nguoi_that.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // XE GIAO THÔNG dựng bằng mã (loft mặt cắt, vòm bánh thật, đèn/biển số ép theo vỏ xe).
@@ -830,7 +830,7 @@ function muot(rows, k) {
 
 // bánh xe máy nhìn gần: lốp bo tròn có rãnh, vành, đĩa phanh / tang trống, moay-ơ
 function banhXe(B, z, front) {
-  const { R } = BIKE, S = GIAM < 1 ? 16 : 26, w = front ? 0.044 : 0.05;
+  const { R } = BIKE, S = GIAM < 1 ? 14 : 26, w = front ? 0.044 : 0.05;
   B.ax = [0, R, z, front ? 2 : 1];
   const vong = (x, r) => Array.from({ length: S }, (_, i) => { const a = (i / S) * Math.PI * 2; return V(x, R + Math.cos(a) * r, z + Math.sin(a) * r); });
   const noi = (a, b, part, col) => { for (let i = 0; i < S; i++) { const k = (i + 1) % S; B.quad(a[i], a[k], b[k], b[i], part, col); } };
@@ -912,7 +912,7 @@ function xeGa(B, parked) {
 
 // kind: 'ga' (tay ga) | 'so' (xe số)
 function bikeBody(B, kind, far, parked) {
-  if (!far && kind === 'ga') { GIAM = parked ? 0.6 : 1; xeGa(B, parked); GIAM = 1; return; }
+  if (!far && kind === 'ga') { GIAM = parked ? 0.5 : 1; xeGa(B, parked); GIAM = 1; return; }
   const { R, zf, zr } = BIKE;
   twoWheel(B, zf, true, far, 1);
   twoWheel(B, zr, false, far, 1);
@@ -1165,7 +1165,7 @@ float vehFade() {
   #else
     float d = 0.0;
   #endif
-  float nearF = 1.0 - smoothstep(62.0, 74.0, d);
+  float nearF = 1.0 - smoothstep(44.0, 54.0, d);
   if (f > 0.0) return nearF;
   float farCut = smoothstep(235.0, 262.0, d);
   return nearF > 0.999 || farCut > 0.999 ? 0.0 : -max(nearF, 0.001) - farCut * (1.0 - nearF);
@@ -1532,12 +1532,7 @@ export function buildParkedBikes({ parent, placements, y = 0.15, palette, layer 
     for (const p of items) cell.box.expandByPoint(new THREE.Vector2(p.x, p.z));
     const byKind = [[], []];
     for (const p of items) byKind[frac(Math.sin(p.seed * 45.17) * 9631.7) < 0.55 ? 0 : 1].push(p);
-    byKind.forEach((its, k) => {
-      if (!its.length) return;
-      const m = makeVehicleMesh(geos[k].near, its.length);
-      fill(m, its, true);
-      cell.near.push(add(m, `NT_ParkedBike_${k ? 'so' : 'ga'}`));
-    });
+    cell.kind = byKind;
     const far = makeVehicleMesh(geos[0].far, items.length);
     fill(far, items, false);
     cell.far = add(far, 'NT_ParkedBike_far');
@@ -1553,6 +1548,16 @@ export function buildParkedBikes({ parent, placements, y = 0.15, palette, layer 
     cell.near.push(add(sh, 'NT_ParkedBikeShadow'));
     list.push(cell);
   }
+  const CAP = 140, gan = geos.slice(0, 2).map((g, k) => { const m = makeVehicleMesh(g.near, CAP); m.name = `NT_ParkedBike_${k ? 'so' : 'ga'}`; m.receiveShadow = true; m.userData.noFarShadow = true; m.layers.set(layer); m.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 70); m.visible = false; m.count = 0; parent.add(m); meshes.push(m); return m; });
+  const chon = [[], []], cu = new THREE.Vector3(1e9, 0, 0), cuM = new Float32Array(3);
+  const datGan = (cam) => {
+    if (Math.hypot(cam.x - cu.x, cam.z - cu.z) > 3) { cu.set(cam.x, 0, cam.z); chon[0].length = chon[1].length = 0; cuM[0] = 9;
+      for (const c of list) if (c.dmin < 60) for (let k = 0; k < 2; k++) for (const p of c.kind[k]) { const q = Math.hypot(p.x - cam.x, p.z - cam.z); if (q < 58) { p._d = q; chon[k].push(p); } }
+      for (const l of chon) l.sort((a, b) => a._d - b._d); }
+    const e = NGUOI.camera?.matrixWorld.elements; if (e && Math.abs(e[8] - cuM[0]) + Math.abs(e[9] - cuM[1]) + Math.abs(e[10] - cuM[2]) < 0.02) return; if (e) { cuM[0] = e[8]; cuM[1] = e[9]; cuM[2] = e[10]; datKhung(); }
+    const g = gan[0].matrixWorld.elements; // Đà Lạt đặt lệch gốc
+    for (let k = 0; k < 2; k++) { const l = chon[k].filter((p) => trongKhung(p.x + g[12], (p.y ?? y) + g[13], p.z + g[14], p._d)).slice(0, CAP), m = gan[k]; m.count = l.length; m.visible = l.length > 0; if (l.length) { m.boundingSphere.center.set(cam.x, l[0].y ?? y, cam.z); fill(m, l, true); flush(m, l.length); } }
+  };
   return {
     meshes,
     update(cam) {
@@ -1561,9 +1566,10 @@ export function buildParkedBikes({ parent, placements, y = 0.15, palette, layer 
         const nx = Math.max(min.x - cam.x, 0, cam.x - max.x), nz = Math.max(min.y - cam.z, 0, cam.z - max.y);
         const fx = Math.max(Math.abs(cam.x - min.x), Math.abs(cam.x - max.x)), fz = Math.max(Math.abs(cam.z - min.y), Math.abs(cam.z - max.y));
         const dmin = Math.hypot(nx, nz), dmax = Math.hypot(fx, fz);
-        for (const m of c.near) m.visible = dmin < PARK_NEAR;
-        c.far.visible = dmin < PARK_FAR && dmax > 60;
+        c.dmin = dmin; for (const m of c.near) m.visible = dmin < PARK_NEAR;
+        c.far.visible = dmin < PARK_FAR && dmax > 42;
       }
+      datGan(cam);
     },
   };
 }
@@ -1606,7 +1612,7 @@ export class VehicleFleet {
       };
       if (type === 'scooter') { // xe máy trống + người thật ngồi trên (khi đã nạp xong)
         const m = this.xeTrong = makeVehicleMesh(makeScooter(false, true), n); m.name = 'NT_Veh_scooter_trong'; m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = m.receiveShadow = true;
-        m.userData.dynamicMotion = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); this.nTrong = 0;
+        m.userData.dynamicMotion = m.userData.noFarShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); this.nTrong = 0;
         this.lai = new NguoiThat(this.group, layer, n * 2); this.dangLai = new Map();
       }
       this.sets[type] = { max: n, near: mk(false), far: mk(true), total: 0, nNear: 0, nFar: 0, dim: VEHICLE_DIMS[type] };
@@ -1683,7 +1689,7 @@ export class VehicleFleet {
 
     const nearF = 1 - smooth(NEAR_A, NEAR_B, d);
     const farCut = smooth(FAR_A, FAR_B, d);
-    if (nearF > 0 && type === 'scooter' && this.coLai) {
+    if (nearF > 0 && type === 'scooter' && this.coLai && !trongKhung(v.x, v.y, v.z, d)) { /* ngoài khung nhìn */ } else if (nearF > 0 && type === 'scooter' && this.coLai) {
       const mo = nearF >= 1 ? 1 : nearF, hai = !!(flags & F_PILLION), k = v.seed ?? v.id ?? 0;
       this._put(this.xeTrong, this.nTrong++, spin, v.steer || 0, v.brake || 0, blink, mo, flags, h2, pl);
       let L = this.dangLai.get(k); if (!L) { if (this.dangLai.size > 400) this.dangLai.clear(); L = [chonLai(k * 7919 | 0, false), chonLai(k * 7919 | 0, true)]; if (flags & F_PACK) L[0].deo.push('balo'); if (flags & F_PACK2) L[1].deo.push('balo'); this.dangLai.set(k, L); }

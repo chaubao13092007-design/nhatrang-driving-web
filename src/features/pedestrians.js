@@ -461,7 +461,7 @@ registerFeature({
     if (!res.ok) throw new Error(`không nạp được nt_walkways.bin (${res.status})`);
     const G = parseWalkways(await res.arrayBuffer());
     const idx = indexEdges(G, ctx.map.city, await zoneSampler());
-    NGUOI.renderer = ctx.renderer || ctx.map.renderer; NGUOI.bat = preset !== 'Thap';
+    NGUOI.renderer = ctx.renderer || ctx.map.renderer; NGUOI.camera = ctx.camera; NGUOI.bat = preset !== 'Thap';
     view = new PeopleRenderer({ parent: ctx.map.ntGroup || ctx.scene, layer: LAYER_MAIN_ONLY, max: CAP });
     crowd = new Crowd(G, idx, view);
     crowd.max = MAX_BY_PRESET[preset] || 130;

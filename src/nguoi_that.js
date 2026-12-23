@@ -10,7 +10,11 @@ import { assetUrl } from './core/asset_versions.js';
 
 const DIR = './assets/models/nguoi/';
 const NB = 22, ROWQ = NB * 4 + 4;
-const LOD1 = [15, 19], LOD2 = [44, 52], HIDE = 220;
+const LOD1 = [9, 12], LOD2 = [34, 42], HIDE = 220;
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(); // khung nhìn: người ở ngoài khung thì khỏi gửi lên card
+let frOk = false;
+export function datKhung() { const c = NGUOI.camera; frOk = !!c; if (c) _fr.setFromProjectionMatrix(_pm.copy(c.matrixWorld).invert().premultiply(c.projectionMatrix)); }
+export const trongKhung = (x, y, z, d) => { if (!frOk) return true; _sp.center.set(x, y + 0.9, z); _sp.radius = d < 14 ? 6 : 3.2; const P = _fr.planes; for (let i = 0; i < 4; i++) if (P[i].distanceToPoint(_sp.center) < -_sp.radius) return false; return true; };
 export const BONE = { PELVIS: 0, CHEST: 3, HEAD: 5, LHAND: 9, RHAND: 13 };
 
 // nhóm người theo kiểu: 0 du khách, 1 người địa phương, 2 sinh viên, 3 phụ nữ
@@ -337,8 +341,9 @@ export class NguoiThat {
 
   _mesh(geo, mat, cap, cast) {
     const im = new THREE.InstancedMesh(geo, mat, cap); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = cast; im.receiveShadow = true;
-    im.userData.dynamicMotion = true; im.userData.ignoreGTAO = true; if (this.layer !== undefined) im.layers.set(this.layer);
+    im.count = 0; im.visible = false; im.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 300); // hình cầu quanh camera, để tầng bóng xa bỏ qua người
+    im.castShadow = cast; im.receiveShadow = true;
+    im.userData.dynamicMotion = im.userData.noFarShadow = true; im.userData.ignoreGTAO = true; if (this.layer !== undefined) im.layers.set(this.layer);
     this.group.add(im); return im;
   }
 
@@ -358,12 +363,12 @@ export class NguoiThat {
 
   _bo(o) { o.mesh.removeFromParent(); o.mesh.dispose(); for (const k of ['iA', 'iB', 'iT']) o.mesh.geometry.deleteAttribute(k); }
 
-  begin(cx, cz) { this.cx = cx; this.cz = cz; this.n[0] = this.n[1] = this.n[2] = 0; for (const s of this.sets) if (s) for (const l of s) if (l) l.n = 0; if (this.phu) for (const k in this.phu) this.phu[k].n = 0; }
+  begin(cx, cz) { datKhung(); this.lech = this.group.matrixWorld.elements; this.cx = cx; this.cz = cz; this.n[0] = this.n[1] = this.n[2] = 0; for (const s of this.sets) if (s) for (const l of s) if (l) l.n = 0; if (this.phu) for (const k in this.phu) this.phu[k].n = 0; }
 
   // p như people_nt.js + p.sit (ngồi ghế). Trả về false nếu chưa có người này.
   add(p, look, time) {
     const av = NGUOI.byName[look.av]; if (!av) return false;
-    const dx = p.x - this.cx, dz = p.z - this.cz, d = Math.sqrt(dx * dx + dz * dz); if (d > HIDE) return true;
+    const dx = p.x - this.cx, dz = p.z - this.cz, d = Math.sqrt(dx * dx + dz * dz); if (d > HIDE || !trongKhung(p.x + this.lech[12], p.y + this.lech[13], p.z + this.lech[14], d)) return true;
     const A = NGUOI.anims, sp = p.speed || 0, s = (p.scale ?? look.height / 1.65) * 1.65 / av.h;
     let a, ua, b = null, ub = 0, w = 0; const ph = p.phase - Math.floor(p.phase);
     const di = look.rA < 0.4 ? A.stroll : A.walk;
@@ -425,8 +430,8 @@ export class NguoiThat {
 
   end(jit) {
     uJit.value = jit;
-    for (const s of this.sets) if (s) for (const l of s) if (l) { l.mesh.count = l.n; l.mesh.visible = l.n > 0; if (l.n) l.mesh.instanceMatrix.needsUpdate = l.iA.needsUpdate = l.iB.needsUpdate = l.iT.needsUpdate = true; }
-    if (this.phu) for (const k in this.phu) { const o = this.phu[k]; o.mesh.count = o.n; o.mesh.visible = o.n > 0; if (o.n) { o.mesh.instanceMatrix.needsUpdate = true; o.mesh.instanceColor.needsUpdate = true; } }
+    for (const s of this.sets) if (s) for (const l of s) if (l) { l.mesh.count = l.n; l.mesh.visible = l.n > 0; if (l.n) l.mesh.boundingSphere.center.set(this.cx, l.mesh.instanceMatrix.array[13], this.cz); if (l.n) l.mesh.instanceMatrix.needsUpdate = l.iA.needsUpdate = l.iB.needsUpdate = l.iT.needsUpdate = true; }
+    if (this.phu) for (const k in this.phu) { const o = this.phu[k]; o.mesh.count = o.n; o.mesh.visible = o.n > 0; if (o.n) { o.mesh.boundingSphere.center.set(this.cx, o.mesh.instanceMatrix.array[13], this.cz); o.mesh.instanceMatrix.needsUpdate = true; o.mesh.instanceColor.needsUpdate = true; } }
   }
 
   dispose() { for (const s of this.sets) if (s) for (const l of s) if (l) this._bo(l); if (this.phu) { for (const k in this.phu) { this.phu[k].mesh.removeFromParent(); this.phu[k].mesh.dispose(); } this.phuMat.dispose(); this.phuBong?.dispose(); } this.sets = []; this.phu = null; }

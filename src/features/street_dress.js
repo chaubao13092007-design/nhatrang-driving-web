@@ -59,7 +59,7 @@ function build(ctx) {
   for (const k of KINDS) { mesh[k] = mk(g[k], cap[k], 'NT_do_' + k); mesh[k].setColorAt(0, new THREE.Color(1, 1, 1)); mesh[k].instanceColor.setUsage(THREE.DynamicDrawUsage); }
   for (const k of ['pot', 'stool']) mesh[k].castShadow = true;
   const bg = makeParkedBikeGeometries(), bike = [];
-  for (const [i, near] of [[0, 1], [1, 1], [0, 0]]) { const m = makeVehicleMesh(near ? bg[i].near : bg[i].far, near ? 110 : 260); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !!near; m.layers.set(LAYER_MAIN_ONLY); m.name = 'NT_xe_dung' + bike.length; root.add(m); bike.push(m); }
+  for (const [i, near] of [[0, 1], [1, 1], [0, 0]]) { const m = makeVehicleMesh(near ? bg[i].near : bg[i].far, near ? 110 : 260); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !!near; m.frustumCulled = true; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); m.userData.noFarShadow = true; m.layers.set(LAYER_MAIN_ONLY); m.name = 'NT_xe_dung' + bike.length; root.add(m); bike.push(m); }
   const pole = mk(makeUtilityPoleGeo(), 160, 'NT_cot_dien_ngo', new THREE.MeshStandardMaterial({ color: 0x8f9499, roughness: 0.9 }));
   const coil = new THREE.TorusGeometry(0.24, 0.045, 5, 12); coil.rotateY(Math.PI / 2); coil.translate(0.14, 6.1, 0.1);
   const dark = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.8, side: THREE.DoubleSide }); dark.name = 'NT_day_dien';
@@ -105,7 +105,7 @@ function fillItems(s, cam, fronts, inRoad) {
       const dd = (x - cam.x) ** 2 + (z - cam.z) ** 2; if (dd > r2) continue;
       D.position.set(x, Y, z);
       if (k === 'bike') {
-        const near = dd < 45 * 45, q = near ? (h(seed * 3.1) < 0.55 ? 0 : 1) : 2, m = s.bike[q]; if (b[q] >= m.instanceMatrix.count) continue;
+        const near = dd < 54 * 54, q = near ? (h(seed * 3.1) < 0.55 ? 0 : 1) : 2, m = s.bike[q]; if (b[q] >= m.instanceMatrix.count) continue;
         D.rotation.set(0, yaw, -0.14); D.scale.setScalar(1); D.updateMatrix(); C.setHex(BIKE[Math.floor(h(seed + 77) * BIKE.length)]); setParkedInstance(m, b[q]++, D.matrix, C, seed, near); continue;
       }
       const m = s.mesh[k]; if (n[k] >= m.instanceMatrix.count) continue;

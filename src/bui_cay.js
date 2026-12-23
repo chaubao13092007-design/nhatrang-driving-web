@@ -51,7 +51,7 @@ export function dungBui(parent, ds, name = 'NT_BuiCay') {
   anhLa ||= veLa();
   const m = new THREE.InstancedMesh(hinhBui, vl(anhLa), ds.length), O = new THREE.Object3D(), C = new THREE.Color();
   ds.forEach((b, i) => { const c = b.cao ?? b.r * 0.9; O.position.set(b.x, b.y + c * 0.35, b.z); O.rotation.set(0, h01(i * 1.3) * 6.28, 0); O.scale.set(b.r, c, b.r); O.updateMatrix(); m.setMatrixAt(i, O.matrix); m.setColorAt(i, C.setHex(b.mau ?? 0x6f9a3c).multiplyScalar(0.85 + 0.3 * h01(i * 4.1))); });
-  m.name = m.material.name = name; m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); parent.add(m); return m;
+  m.name = m.material.name = name; m.castShadow = m.receiveShadow = m.userData.noFarShadow = true; m.computeBoundingSphere(); parent.add(m); return m;
 }
 
 // cỏ: ds [{ x, y, z, c (cỡ, m) }]
