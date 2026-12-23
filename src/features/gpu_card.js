@@ -36,16 +36,18 @@ registerFeature({
       hop = document.createElement('div'); hop.id = 'gpu-hop'; hop.setAttribute('role', 'dialog'); hop.setAttribute('aria-label', 'Card màn hình');
       const dau = { roi: 'Game đang chạy bằng card rời', tichhop: 'Game đang chạy bằng card tích hợp (yếu)', mem: 'Game đang vẽ bằng CPU, rất chậm', '?': 'Card màn hình đang dùng' }[loai];
       hop.innerHTML = `<div class="gpu-the ${loai}"><button class="gpu-x" aria-label="Đóng">✕</button><h3>${dau}</h3><p class="gpu-ten"></p>${loai === 'roi' ? '<p>Không cần chỉnh gì thêm.</p>' : win ? `
-        <p>Trang web không tự đổi card được, Windows mới là bên chọn. Làm một lần là nhớ mãi:</p>
-        <ol><li><button data-v="win">Mở cài đặt Đồ họa của Windows</button><small>Trình duyệt hỏi thì bấm "Mở Cài đặt".</small></li>
-        <li>Trong danh sách, chọn <b>${edge ? 'Microsoft Edge' : 'Google Chrome'}</b>, bấm <b>Tùy chọn</b>, chọn <b>Hiệu suất cao</b> rồi lưu.<small>Không thấy trong danh sách thì bấm "Thêm ứng dụng" và chọn ${edge ? 'msedge.exe' : 'chrome.exe'}.</small></li>
-        <li><button data-v="chep">Chép lệnh khởi động lại ${td}</button><small>Dán <b>${lenh}</b> vào thanh địa chỉ rồi Enter. ${td} tự mở lại đủ các tab.</small></li></ol>
-        <p>Mở lại game, nút này sẽ hiện "đang dùng card rời ✓".</p>` : '<p>Nếu máy có card rời, hãy đặt trình duyệt dùng card hiệu suất cao trong phần cài đặt của hệ điều hành rồi mở lại trình duyệt.</p>'}</div>`;
+        <div class="b1"><p>Chỉ làm một lần, Windows sẽ nhớ mãi. Không phải tải gì cả.</p><button class="to" data-v="bat">Bật card rời</button><small>${td} hỏi thì cho phép mở Cài đặt.</small></div>
+        <div class="b2" hidden><p>1. Trong cửa sổ Windows vừa mở: chọn <b>${edge ? 'Microsoft Edge' : 'Google Chrome'}</b>, <b>Tùy chọn</b>, <b>Hiệu suất cao</b>, rồi lưu.<small>Không thấy trong danh sách thì bấm "Thêm ứng dụng", chọn ${edge ? 'msedge.exe' : 'chrome.exe'}.</small></p>
+        <p>2. Quay lại đây, bấm <b>Ctrl L</b>, <b>Ctrl V</b>, <b>Enter</b>.<small class="chep"></small></p><button class="phu" data-v="lai">Cửa sổ Windows chưa hiện? Mở lại</button></div>` : '<p>Nếu máy có card rời, hãy đặt trình duyệt dùng card hiệu suất cao trong phần cài đặt của hệ điều hành rồi mở lại trình duyệt.</p>'}</div>`;
       hop.querySelector('.gpu-ten').textContent = ten; // tên card là chữ do máy trả về: không ghép vào HTML
       hop.addEventListener('click', (ev) => {
         if (ev.target === hop || ev.target.closest('.gpu-x')) return dong();
-        const v = ev.target.dataset?.v; if (v === 'win') { window.location.href = 'ms-settings:display-advancedgraphics'; }
-        else if (v === 'chep') { const b = ev.target; (navigator.clipboard?.writeText(lenh) || Promise.reject()).then(() => { b.textContent = 'Đã chép, dán vào thanh địa chỉ'; }, () => { b.textContent = `Gõ tay: ${lenh}`; }); }
+        const v = ev.target.dataset?.v; if (v !== 'bat' && v !== 'lai') return;
+        const ghi = hop.querySelector('.chep'), xong = (ok) => { ghi.textContent = ok ? `Lệnh ${lenh} đã được chép sẵn: ${td} khởi động lại và tự mở lại các tab.` : `Không chép được, hãy gõ tay ${lenh} vào thanh địa chỉ rồi Enter.`; };
+        hop.querySelector('.b1').hidden = true; hop.querySelector('.b2').hidden = false;
+        // chép trước, mở cài đặt sau: cửa sổ Windows hiện lên thì trang mất tiêu điểm, không chép được nữa
+        const mo2 = () => { window.location.href = 'ms-settings:display-advancedgraphics'; };
+        (navigator.clipboard?.writeText(lenh) || Promise.reject()).then(() => xong(true), () => xong(false)).then(mo2);
       });
       document.body.append(hop);
     };
