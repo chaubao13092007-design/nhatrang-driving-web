@@ -35,7 +35,7 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
   return makeTraffic({
     sim, fleet, slots,
     want(level, density, wetK) {
-      const big = [26, 46, 64, 84][level] * density, bike = [50, 110, 150, 190][level] * density * (1 - 0.35 * (1 - wetK));
+      const big = [12, 20, 28, 36][level] * density, bike = [22, 46, 62, 78][level] * density * (1 - 0.35 * (1 - wetK));
       for (const k of Object.keys(MIX)) sim.want[k] = Math.min(max[k], Math.round(big * MIX[k]));
       sim.want.scooter = Math.min(max.scooter, Math.round(bike));
     },
@@ -46,7 +46,7 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
 // Chỉ một trong hai bên chạy tại một thời điểm (src/features/traffic.js đổi qua lại, bên nghỉ đã reset()).
 export function buildRuralTraffic(city, mountain) {
   const sim = new RuralSim(mountain, (Date.now() & 0xffff) | 1);
-  return makeTraffic({ sim, fleet: city.fleet, slots: city.slots, tilt: true, want(level, density) { sim.density = [0.75, 0.9, 1, 1.1][level] * density; } });
+  return makeTraffic({ sim, fleet: city.fleet, slots: city.slots, tilt: true, want(level, density) { sim.density = [0.35, 0.42, 0.48, 0.55][level] * density; } });
 }
 
 // Xe quanh chợ đêm Đà Lạt (src/dalat_lanes.js): cũng mượn lưới xe và hộp va chạm của thành phố
