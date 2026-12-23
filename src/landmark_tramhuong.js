@@ -2,6 +2,7 @@ import { fadeOutsideGrid } from './light_grid_2d.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAYER_MAIN_ONLY } from './city_nt.js';
+import { dungBui, dungCo, vatLieuCo } from './bui_cay.js';
 
 // Khu vực Tháp Trầm Hương & Quảng trường 2/4 Nha Trang — Hậu kiểm định vòng 2:
 // - Tháp Trầm Hương (tram_huong.glb v6): 5 vòm kính nhọn Gothic thật khép kín trên đỉnh, sóng đá 3 tầng đặc chắc
@@ -752,8 +753,8 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
   const matTimberDeck = trackMat(new THREE.MeshStandardMaterial({ map: teakTex, roughness: 0.76 }));
   const matHedge = trackMat(new THREE.MeshStandardMaterial({ map: hedgeTex, roughness: 0.90 }));
   // BỎ polygonOffset trên matLawn để không bao giờ nuốt lối đi / vòng đá!
-  const matLawn = trackMat(new THREE.MeshStandardMaterial({ map: turfTex, roughness: 0.94 }));
-  const matGrass = trackMat(new THREE.MeshStandardMaterial({ map: turfTex, roughness: 0.92 }));
+  const matLawn = trackMat(vatLieuCo()), dsBui = [], dsCo = []; // bụi lá và khóm cỏ dựng ở cuối hàm
+  const matGrass = trackMat(vatLieuCo());
   const matFloralRed = trackMat(new THREE.MeshStandardMaterial({ map: floralRedTex, roughness: 0.88 }));
   const matFloralGold = trackMat(new THREE.MeshStandardMaterial({ map: floralGoldTex, roughness: 0.88 }));
   const matLeafDark = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c491d, map: foliageTex, roughness: 0.88 }));
@@ -806,7 +807,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
       const sr = 13.2 + (Math.abs(k) % 2) * 0.9;
       const sx = thX + Math.cos(sa) * sr, sz = thZ + Math.sin(sa) * sr;
       const rr = 0.26 + hash2(k, i) * 0.16;
-      B.add(k % 2 === 0 ? matLeafDark : matLeafMid, new THREE.IcosahedronGeometry(rr, 1), sx, yPlaza + 0.28 + rr * 0.4, sz, 0, i + k, 0, 1.15, 0.72, 1.08, false);
+      dsBui.push({ x: sx, y: yPlaza + 0.2, z: sz, r: rr * 1.7, cao: rr * 1.6, mau: k % 2 ? 0x86a83e : 0x5f8f35 });
     }
   }
 
@@ -822,9 +823,9 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     const [tx, tz] = toTh(20.4, -15.5 + i * 6.2);
     addLushTree(tx, tz, 0.72 + (i % 2) * 0.12, i * 1.4, true);
   }
-  for (let k = -9; k <= 9; k++) {
-    const [sx, sz] = toTh(20.3 + (k % 2) * 0.25, k * 2.1);
-    B.add(k % 2 === 0 ? matLeafDark : matLeafMid, new THREE.IcosahedronGeometry(0.55 + (Math.abs(k) % 2) * 0.18, 1), sx, yPlaza + 0.52, sz, 0, k, 0, 1.35, 0.62, 1.25, false);
+  for (let k = -24; k <= 24; k++) for (const o of [-0.55, 0.45]) {
+    const [sx, sz] = toTh(20.4 + o + 0.2 * (hash2(k, 3) - 0.5), k * 0.86 + o * 0.6), q = hash2(k, o * 10 | 0);
+    dsBui.push({ x: sx, y: yPlaza + 0.28, z: sz, r: 0.58 + 0.2 * q, cao: 0.5 + 0.22 * q, mau: q < 0.14 ? 0xd05a8a : q < 0.24 ? 0xd8b040 : q < 0.6 ? 0x5f8f35 : 0x7fa53c });
   }
   for (let st = 0; st < 5; st++) {
     const [bx, bz] = toTh(23.1 + st * 0.55, -16.5);
@@ -867,7 +868,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
       const fz = az - Math.sin(ry) * sSide * (baseOuterR + 0.65);
       B.addBox(sSide > 0 ? matFloralRed : matFloralGold, 1.35, 0.32, 2.2, fx, yPlaza + 0.16, fz, ry, false);
       for (let t = -1; t <= 1; t++) {
-        B.add(sSide > 0 ? matFlowerRed : matFlowerPink, new THREE.IcosahedronGeometry(0.16, 1), fx + Math.sin(ry) * t * 0.45, yPlaza + 0.38, fz + Math.cos(ry) * t * 0.45, 0, t, 0, 1.2, 0.7, 1.1, false);
+        for (const u of [-0.32, 0.32]) dsBui.push({ x: fx + Math.sin(ry) * t * 0.7 + Math.cos(ry) * u, y: yPlaza + 0.24, z: fz + Math.cos(ry) * t * 0.7 - Math.sin(ry) * u, r: 0.44, cao: 0.36, mau: (t + (u > 0)) % 2 ? 0x6f9a3c : sSide > 0 ? 0xe0567a : 0xe8b83a });
       }
     }
   };
@@ -955,7 +956,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     B.addBox(sSide < 0 ? matFloralRed : matFloralGold, 2.55, 0.14, 1.04, fx, yPlaza + 0.50, fz, thYaw, false);
     for (let k = -4; k <= 4; k++) {
       const [bx, bz] = toTh(sSide * 9.05 + k * 0.24, 34.50 + (hash2(sSide, k) - 0.5) * 0.55);
-      B.add(k % 2 === 0 ? matFlowerRed : matFlowerPink, new THREE.IcosahedronGeometry(0.11 + (Math.abs(k) % 2) * 0.03, 1), bx, yPlaza + 0.60, bz, 0, k, 0, 1.2, 0.65, 1.1, false);
+      dsBui.push({ x: bx, y: yPlaza + 0.5, z: bz, r: 0.3, cao: 0.26, mau: k % 2 ? 0x6f9a3c : sSide < 0 ? 0xe0567a : 0xe8b83a });
     }
   }
   const [wSignX, wSignZ] = toTh(0, 34.54);
@@ -1014,6 +1015,8 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     const [gx, gz] = toSq(sideX, 5.0);
     B.addBox(matLightStone, 3.5, 0.12, 166.0, gx, yPlaza + 0.06, gz, sqYaw, false);
     B.addBox(matGrass, 3.0, 0.16, 165.0, gx, yPlaza + 0.09, gz, sqYaw, false);
+    for (let k = 0; k < 2600; k++) { const [x, z] = toSq(sideX + (hash2(k, 1) - 0.5) * 2.9, 5 + (hash2(k, 2) - 0.5) * 164); dsCo.push({ x, y: yPlaza + 0.16, z, c: 0.17 }); }
+    for (let k = 0; k < 40; k++) { const [x, z] = toSq(sideX + (hash2(k, 5) - 0.5) * 1.4, -74 + k * 4 + hash2(k, 6) * 2); if (hash2(k, 8) < 0.55) dsBui.push({ x, y: yPlaza + 0.14, z, r: 0.42 + 0.3 * hash2(k, 7), cao: 0.4 + 0.25 * hash2(k, 9), mau: [0x6f9a3c, 0x5f8f35, 0xc04a78, 0xd8a838][k % 4] }); }
     for (let seg = 0; seg < 5; seg++) {
       const lz = -62 + seg * 34;
       const [lx, lzz] = toSq(sideX + (sideX < 0 ? 1.0 : -1.0), lz + 14.0);
@@ -1211,6 +1214,7 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
     B.addBox(matUmbCream, 1.75, 0.22, 0.66, l2x, 0.24, l2z, sqYaw, false);
   }
 
+  dungBui(group, dsBui, 'NT_BuiQuangTruong'); dungCo(group, dsCo, 'NT_CoQuangTruong');
   const built = B.build(group, 'NT_Square24_Merged');
   built.grp.traverse((o) => { if (o.isMesh) o.layers.set(LAYER_MAIN_ONLY); });
 

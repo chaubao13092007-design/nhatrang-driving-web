@@ -1,6 +1,7 @@
 // CHỢ ĐẦM NHA TRANG dựng lại theo ảnh chụp thẳng từ trên cao: nhà chợ tròn (1972) mái xếp ly đỏ, chợ mới ba tầng mái pin mặt trời ôm phía
 // bắc, hai chung cư cũ (một cong, một thẳng), dãy mái tôn đỏ, chợ tươi sống mái xanh, sân chợ đầy sạp bạt. Hình nhà: © OpenStreetMap.
 import * as THREE from 'three';
+import { dungBui, dungCo } from './bui_cay.js';
 import { Vach, Bien, anh, cua, noi, huong, mai, tuong, dai } from './dalat_hero.js';
 import { RaiSap, NguoiCho, dungBong, Mau, h01 } from './sap_cho.js';
 import { buildParkedBikes } from './vehicles_ai.js';
@@ -93,7 +94,7 @@ export function buildChoDam({ RAPIER, world, parent }) {
   { const p = huong([P(781, 405), P(833, 412), P(835, 480), P(808, 576), P(783, 573), P(773, 550)]), c = [P(800, 420), P(805, 560)]; V.add(M.kiot, noi(p, 0.3), Y, 4.6, 28, 18); hien(noi(p, 0.3), 4.2, 2.6); const o = noi(p, 1.2); o.forEach((a, i) => { const b = o[(i + 1) % o.length], g = (q) => { const t = Math.max(0.05, Math.min(0.95, ((q[0] - c[0][0]) * (c[1][0] - c[0][0]) + (q[1] - c[0][1]) * (c[1][1] - c[0][1])) / ((c[1][0] - c[0][0]) ** 2 + (c[1][1] - c[0][1]) ** 2))); return [c[0][0] + (c[1][0] - c[0][0]) * t, 8.6, c[0][1] + (c[1][1] - c[0][1]) * t]; }, A = g(a), E = g(b); B.quad([[b[0], 7.6, b[1]], [a[0], 7.6, a[1]], A, E], 0xbcd6cb); }); vaTuong(p, 6); }
 
   // bồn cây giữa đường trước chợ
-  { const p = huong([P(243, 588), P(252, 578), P(292, 575), P(303, 586), P(293, 598), P(254, 604)]); tuong(B, p, 0, 0.4, 0xc9c5ba); mai(B, p, 0.38, 0x4d7a2a); for (let i = 0; i < 90; i++) { const [x, z] = P(250 + 46 * h01(i * 3.1), 581 + 17 * h01(i * 7.7)); B.geo(new THREE.IcosahedronGeometry(0.22 + 0.2 * h01(i), 0), [0x5d8f2c, 0xd8b52c, 0x4a7a26, 0xc9862a][i % 4], x, 0.5, z); } vaTuong(p, 0.5); }
+  { const p = huong([P(243, 588), P(252, 578), P(292, 575), P(303, 586), P(293, 598), P(254, 604)]); tuong(B, p, 0, 0.4, 0xc9c5ba); mai(B, p, 0.38, 0x4d7a2a); { const bui = [], co = []; for (let i = 0; i < 110; i++) { const [x, z] = P(251 + 45 * h01(i * 3.1), 581 + 16 * h01(i * 7.7)); bui.push({ x, y: 0.4, z, r: 0.45 + 0.35 * h01(i), cao: 0.42 + 0.35 * h01(i * 2), mau: [0x6f9a3c, 0xd8b83a, 0x5f8f35, 0xd07a35, 0x86a83e, 0xc8527c][i % 6] }); } for (let i = 0; i < 700; i++) { const [x, z] = P(248 + 50 * h01(i * 1.7), 578 + 22 * h01(i * 4.7)); co.push({ x, y: 0.4, z, c: 0.17 }); } dungBui(parent, bui, 'CD_Bui'); dungCo(parent, co, 'CD_Co'); } vaTuong(p, 0.5); }
 
   // ---- sạp trong sân
   const ngay = new RaiSap(G, 'NT_ChoDam_Sap'), dem = new RaiSap(G, 'NT_ChoDam_Dem'), nguoi = [], cot = []; let sd = 0;

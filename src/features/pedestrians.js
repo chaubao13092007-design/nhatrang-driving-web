@@ -5,6 +5,7 @@
 import { registerFeature } from '../core/features.js';
 import { assetUrl } from '../core/asset_versions.js';
 import { PeopleRenderer } from '../people_nt.js';
+import { NGUOI, napNguoi } from '../nguoi_that.js';
 import { LAYER_MAIN_ONLY } from '../city_nt.js';
 
 const MAX_BY_PRESET = { Thap: 60, Vua: 130, Cao: 220, SieuThuc: 300 };
@@ -359,7 +360,7 @@ class Crowd {
     p.vx = dt > 0 ? (p.x - ox) / dt : 0; p.vz = dt > 0 ? (p.z - oz) / dt : 0;
     if (fleeing) p.speed = 3;
     const moved = fleeing ? 3 : p.speed;
-    if (moved > 0.05) p.phase = (p.phase + moved * dt / PeopleRenderer.cycleLength(moved, p.scale)) % 1;
+    if (moved > 0.05) p.phase = (p.phase + moved * dt / PeopleRenderer.cycleLength(moved, p.scale, p.look)) % 1;
     if (p.state !== STAND) {
       let d = p.yawWant - p.yaw;
       d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
@@ -460,6 +461,7 @@ registerFeature({
     if (!res.ok) throw new Error(`không nạp được nt_walkways.bin (${res.status})`);
     const G = parseWalkways(await res.arrayBuffer());
     const idx = indexEdges(G, ctx.map.city, await zoneSampler());
+    NGUOI.renderer = ctx.renderer || ctx.map.renderer; NGUOI.bat = preset !== 'Thap';
     view = new PeopleRenderer({ parent: ctx.map.ntGroup || ctx.scene, layer: LAYER_MAIN_ONLY, max: CAP });
     crowd = new Crowd(G, idx, view);
     crowd.max = MAX_BY_PRESET[preset] || 130;
@@ -470,7 +472,7 @@ registerFeature({
     };
   },
   onPresetChange(name) {
-    preset = name;
+    preset = name; NGUOI.bat = name !== 'Thap'; if (NGUOI.bat && view) napNguoi();
     if (crowd) crowd.max = MAX_BY_PRESET[name] || 130;
   },
   update(dt, ctx) {

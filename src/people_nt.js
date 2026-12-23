@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NGUOI, NguoiThat, chonNguoi, buocThat, napNguoi } from './nguoi_that.js';
 
 // NGƯỜI ĐI BỘ NHA TRANG: lưới người dựng bằng code + hoạt ảnh xương nướng vào DataTexture.
 // - 1 lưới gần + 1 lưới xa + 1 bóng tiếp xúc = 3 lệnh vẽ cho cả đám đông (chưa kể bóng đổ).
@@ -638,6 +639,15 @@ function computeLook(style, seed, o = LOOK) {
     }
   }
   o.mask = m;
+  // người thật: chọn người mẫu, màu vải, đồ đội/đeo tương ứng
+  chonNguoi(style, seed, o);
+  o.ram = style === 0 ? 0.08 + 0.25 * r(20) : 0.3 + 0.5 * r(20);
+  const deo = [];
+  if (m & bit(P_NONLA)) deo.push('non'); else if (m & (bit(P_CAP) | bit(P_BRIMHAT))) deo.push('mu');
+  if (m & bit(P_PACK)) deo.push('balo');
+  if (m & bit(P_MASK)) deo.push('kt');
+  o.deo = deo.length ? deo : null;
+  o.mDeo = from([0x23262c, 0x24344f, 0x7a4a3a, 0x4d5340, 0xd8d4c8, 0x8a2f2f], r(21));
   return o;
 }
 
@@ -807,6 +817,8 @@ export class PeopleRenderer {
     this.blob.renderOrder = 2;
     this.blobN = 0;
     this.cx = 0; this.cz = 0; this.time = 0; this.frame = 0;
+    this.that = new NguoiThat(this.group, layer, max);
+    if (NGUOI.bat) napNguoi();
   }
 
   // Trang phục theo (style, seed); truyền `out` để dùng lại đối tượng. Gán p.look thì add() khỏi tính lại mỗi khung.
@@ -814,11 +826,12 @@ export class PeopleRenderer {
   static heightFor(style, seed) { return computeLook(style, seed).height; }
   static scaleFor(style, seed) { return computeLook(style, seed).height / BASE_H; }
   // Chiều dài 1 chu kỳ bước: bên gọi tăng phase += speed * dt / cycleLength(speed, scale)
-  static cycleLength(speed, scale = 1) { return (WALK_L + (RUN_L - WALK_L) * smooth((speed - 2) / 0.6)) * scale; }
+  static cycleLength(speed, scale = 1, look = null) { const L = look && NGUOI.ready && NGUOI.bat ? buocThat(look, speed, scale) : 0; if (L) return L; return (WALK_L + (RUN_L - WALK_L) * smooth((speed - 2) / 0.6)) * scale; }
 
   begin(camPos) {
     this.cx = camPos.x; this.cz = camPos.z;
     this.near.n = this.far.n = this.blobN = 0;
+    this.dungThat = NGUOI.bat && NGUOI.ready; this.that.begin(this.cx, this.cz);
   }
 
   // p = { x, y, z, yaw, speed, phase (chu kỳ), style 0..3, seed, scale, talk }
@@ -830,6 +843,10 @@ export class PeopleRenderer {
     const look = p.look || computeLook(p.style | 0, p.seed | 0);
     const s = p.scale ?? look.height / BASE_H;
     const sp = p.speed || 0;
+    if (this.dungThat && look.av && this.that.add(p, look, this.time)) {
+      if (d < BLOB_FAR && this.blobN < this.max) this._matrix(this.blob.instanceMatrix.array, this.blobN++, p.x, p.y + 0.012, p.z, Math.cos(p.yaw), Math.sin(p.yaw), s, s);
+      return;
+    }
     // khung hoạt ảnh
     let a, b = 0, w = 0;
     if (sp < 0.5) {
@@ -884,6 +901,7 @@ export class PeopleRenderer {
       l.mesh.visible = l.n > 0;
       if (l.n) l.mesh.instanceMatrix.needsUpdate = l.anim.needsUpdate = l.colA.needsUpdate = l.colB.needsUpdate = true;
     }
+    this.that.end(this.uniforms.uJit.value);
     this.blob.count = this.blobN;
     this.blob.visible = this.blobN > 0;
     if (this.blobN) this.blob.instanceMatrix.needsUpdate = true;
@@ -912,6 +930,7 @@ export class PeopleRenderer {
   }
 
   dispose() {
+    this.that.dispose();
     this.group.removeFromParent();
     for (const m of [this.near.mesh, this.far.mesh, this.blob]) { m.geometry.dispose(); m.dispose(); }
     this.material.dispose();

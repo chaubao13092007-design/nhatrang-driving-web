@@ -39,7 +39,7 @@ export class NguoiCho {
   _dat(p, dt) {
     if (!p.duong) { p.x = p.x0; p.z = p.z0; return; }
     const D = p.d; let i = 0; while (i < D.length - 2 && D[i + 1] < p.s) i++; const a = p.duong[i], b = p.duong[i + 1], L = D[i + 1] - D[i] || 1, u = (p.s - D[i]) / L, tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L, k = Math.sign(p.v);
-    p.x = a[0] + (b[0] - a[0]) * u - tz * p.off; p.z = a[1] + (b[1] - a[1]) * u + tx * p.off; p.yaw = Math.atan2(tx * k, tz * k); p.speed = Math.abs(p.v); p.phase += p.speed * dt / PeopleRenderer.cycleLength(p.speed, p.scale);
+    p.x = a[0] + (b[0] - a[0]) * u - tz * p.off; p.z = a[1] + (b[1] - a[1]) * u + tx * p.off; p.yaw = Math.atan2(tx * k, tz * k); p.speed = Math.abs(p.v); p.phase += p.speed * dt / PeopleRenderer.cycleLength(p.speed, p.scale, p.look);
   }
   update(dt, time, cam, xe, vXe, n) {
     n = Math.min(this.max, n); this.t += dt;

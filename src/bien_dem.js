@@ -2,6 +2,7 @@
 // kè biển, đèn cao áp rọi bãi tắm, thuyền neo và thuyền câu mực có đèn ngoài khơi (vệt đèn trên nước do textures.js vẽ).
 import * as THREE from 'three';
 import { Bien, Vach, anh } from './dalat_hero.js';
+import { NGUOI } from './nguoi_that.js';
 import { RaiSap, NguoiCho, dungBong, Mau, h01 } from './sap_cho.js';
 import { buildParkedBikes } from './vehicles_ai.js';
 import { LAYER_MAIN_ONLY } from './city_nt.js';
@@ -100,22 +101,25 @@ export function buildBienDem({ RAPIER, world, parent, tuyen, waterMaterials }) {
 
   const vc = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide }); vc.name = 'BD_Quan'; const nha = new THREE.Mesh(B.build(), vc); nha.name = 'NT_QuanHaiSan'; nha.castShadow = nha.receiveShadow = true; G.add(nha); V.build(G); const bien = S.build(G); dungBong(D, bong, 'NT_BienDem_Bong');
   // bàn ghế, món ăn, người ngồi: chỉ vẽ trong 120 m quanh camera (gom theo cụm quán)
-  const O = new THREE.Object3D(), C_ = new THREE.Color(), cum = []; const them = (geo, list, m, ten, mau, cha) => { if (!list.length) return; const o = new THREE.InstancedMesh(geo, m, list.length); o.name = ten; list.forEach((p, i) => { O.position.set(p.x, p.y, p.z); O.rotation.set(0, p.yaw, 0); O.scale.setScalar(p.s || 1); O.updateMatrix(); o.setMatrixAt(i, O.matrix); if (mau) o.setColorAt(i, C_.setHex(mau(p))); }); o.receiveShadow = true; o.castShadow = ten === 'BD_Ngoi'; o.computeBoundingSphere(); cha.add(o); cum.push(o); };
+  const O = new THREE.Object3D(), C_ = new THREE.Color(), cum = []; const them = (geo, list, m, ten, mau, cha) => { if (!list.length) return; const o = new THREE.InstancedMesh(geo, m, list.length); o.name = ten; list.forEach((p, i) => { O.position.set(p.x, p.y, p.z); O.rotation.set(0, p.yaw, 0); O.scale.setScalar(p.s || 1); O.updateMatrix(); o.setMatrixAt(i, O.matrix); if (mau) o.setColorAt(i, C_.setHex(mau(p))); }); o.receiveShadow = true; o.castShadow = ten === 'BD_Ngoi'; o.computeBoundingSphere(); cha.add(o); cum.push(o); return o; };
   const nhom = (l) => { const m = new Map(); for (const p of l) { const k = Math.floor(p.z / 90); if (!m.has(k)) m.set(k, []); m.get(k).push(p); } return [...m.values()]; };
+  const cuNgoi = []; // người ngồi kiểu cũ: chỉ dùng ở mức Thấp hoặc khi người thật chưa nạp xong
   const gBan = [], r0 = new RaiSap(G, 'tam'); r0.them('ban', 0, 0, 0, 0, 1); r0.dung(); gBan.push(r0.group.children[0].geometry); G.remove(r0.group);
   const gMon = [0, 1, 2].map(monAn), gNgoi = Array.from({ length: 8 }, (_, i) => nguoiNgoi(i));
   for (const l of nhom(ban)) { them(gBan[0], l, vc, 'BD_BanGhe', (p) => (h01(p.seed) < 0.5 ? 0xb81f1f : 0x1f56b0), G); for (let k = 0; k < 3; k++) them(gMon[k], l.filter((_, i) => i % 3 === k), vc, 'BD_MonAn', null, D); }
-  for (const l of nhom(ngoi)) for (let k = 0; k < 8; k++) them(gNgoi[k], l.filter((p) => p.k === k), vc, 'BD_Ngoi', null, D);
+  for (const l of nhom(ngoi)) for (let k = 0; k < 8; k++) cuNgoi.push(them(gNgoi[k], l.filter((p) => p.k === k), vc, 'BD_Ngoi', null, D));
   const bikes = buildParkedBikes({ parent: G, placements: xe, palette: [0xb3261e, 0xe8ecef, 0x1c232d, 0x1d3f9e, 0x59636f, 0x0f5f57, 0x202020], layer: LAYER_MAIN_ONLY });
-  const people = new NguoiCho(parent, nguoi, 60); let night = null, muc = 60;
+  const people = new NguoiCho(parent, nguoi, 60), khach = new NguoiCho(parent, ngoi.map((p, i) => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, seed: 900 + i * 13 + p.k, st: i % 3 ? 1 : 0, sit: 2 })), 220); let night = null, muc = 60;
   return {
     group: G, den, soNgoi: ngoi.length, soBan: ban.length,
-    setNight(on) { on = !!on; if (on === night) return; night = on; D.visible = on; bien.emissiveIntensity = on ? (bien.userData.dem ?? 0.8) * 0.6 : 0; mBe.emissiveIntensity = on ? 1.25 : 0.1; people.t = 9; if (!on) people.an(); },
+    setNight(on) { on = !!on; if (on === night) return; night = on; D.visible = on; bien.emissiveIntensity = on ? (bien.userData.dem ?? 0.8) * 0.6 : 0; mBe.emissiveIntensity = on ? 1.25 : 0.1; people.t = khach.t = 9; if (!on) { people.an(); khach.an(); } },
     setLevel(n) { muc = n; },
     update(dt, time, cam, xe_, v, mua) {
-      if (cam.z > 700 || cam.z < -2400 || Math.abs(cam.x) > 500) { if (this.gan) { this.gan = false; people.an(); } return; } this.gan = true;
+      if (cam.z > 700 || cam.z < -2400 || Math.abs(cam.x) > 500) { if (this.gan) { this.gan = false; people.an(); khach.an(); } return; } this.gan = true;
       kh.uniforms.uT.value = time % 1000; kh.uniforms.uH.value = innerHeight; for (const o of cum) { const s = o.boundingSphere.center; o.visible = (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 < 130 * 130; }
+      const that = NGUOI.ready && NGUOI.bat; if (that) for (const o of cuNgoi) if (o) o.visible = false;
       sap.update(cam); bikes.update(cam); if (night) people.update(dt, time, cam, xe_, v, Math.round(muc * (mua > 0.3 ? 0.4 : 1)));
+      if (night && that) khach.update(dt, time, cam, { x: 1e6, z: 1e6 }, 0, muc * 3 + 40);
     },
   };
 }

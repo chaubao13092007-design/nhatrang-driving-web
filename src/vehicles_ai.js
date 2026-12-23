@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NGUOI, NguoiThat, chonLai } from './nguoi_that.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // XE GIAO THÔNG dựng bằng mã (loft mặt cắt, vòm bánh thật, đèn/biển số ép theo vỏ xe).
@@ -109,7 +110,9 @@ function loftRings(B, rings, part, col, group = 0, capA = true, capB = true) {
 }
 
 // vòng siêu elip: tâm, 2 trục u/v (vector bán trục), số điểm, số mũ (1 = tròn, <1 = vuông bo)
+let GIAM = 1; // < 1: bớt cạnh cho xe đỗ (có hàng trăm chiếc)
 function ring(c, u, v, n, e = 1) {
+  if (GIAM < 1) n = Math.max(5, Math.round(n * GIAM));
   const out = [];
   for (let i = 0; i < n; i++) {
     const a = ((i + 0.5) / n) * Math.PI * 2;
@@ -129,7 +132,7 @@ function tube(B, pts, radii, n, part, col, group = 0, caps = true) {
     if (Math.abs(d.x) > 0.9) u = V(0, 0, 1);
     u.sub(d.clone().multiplyScalar(u.dot(d))).normalize();
     const v = V(0, 0, 0).crossVectors(d, u);
-    const r = Array.isArray(radii[i]) ? radii[i] : [radii[i], radii[i]];
+    const r0 = radii[i] ?? radii[radii.length - 1], r = Array.isArray(r0) ? r0 : [r0, r0];
     rings.push(ring(pts[i], u.multiplyScalar(r[0]), v.multiplyScalar(r[1]), n));
   }
   loftRings(B, rings, part, col, group, caps, caps);
@@ -814,8 +817,102 @@ function shellY(B, list, part, col, n = 10, e = 0.6) {
   loftRings(B, list.map(([y, z, d, w]) => ring(V(0, y, z), V(w, 0, 0), V(0, 0, d), n, e)), part, col);
 }
 
+// nội suy trơn (Catmull-Rom) giữa các mặt cắt để vỏ xe cong đều, không gãy khúc
+function muot(rows, k) {
+  if (GIAM < 1) k = Math.max(1, Math.round(k * 0.5));
+  const out = [], at = (i) => rows[Math.max(0, Math.min(rows.length - 1, i))];
+  for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < k; j++) {
+    const t = j / k, a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+    out.push(b.map((_, q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t * t * t)));
+  }
+  out.push(rows[rows.length - 1]); return out;
+}
+
+// bánh xe máy nhìn gần: lốp bo tròn có rãnh, vành, đĩa phanh / tang trống, moay-ơ
+function banhXe(B, z, front) {
+  const { R } = BIKE, S = GIAM < 1 ? 16 : 26, w = front ? 0.044 : 0.05;
+  B.ax = [0, R, z, front ? 2 : 1];
+  const vong = (x, r) => Array.from({ length: S }, (_, i) => { const a = (i / S) * Math.PI * 2; return V(x, R + Math.cos(a) * r, z + Math.sin(a) * r); });
+  const noi = (a, b, part, col) => { for (let i = 0; i < S; i++) { const k = (i + 1) % S; B.quad(a[i], a[k], b[k], b[i], part, col); } };
+  const mat = [[-w * 0.72, 0.7], [-w * 1.05, 0.82], [-w * 0.92, 0.935], [-w * 0.45, 0.99], [0, 1], [w * 0.45, 0.99], [w * 0.92, 0.935], [w * 1.05, 0.82], [w * 0.72, 0.7]].map(([x, r]) => vong(x, R * r));
+  for (let i = 0; i < mat.length - 1; i++) noi(mat[i], mat[i + 1], P.TYRE, C_TYRE);
+  for (const s of [1, -1]) {
+    const e = mat[s > 0 ? mat.length - 1 : 0], c = V(s * w * 0.62, R, z), uvOf = (p) => [(p.z - z) / (R * 0.7), (p.y - R) / (R * 0.7)];
+    for (let i = 0; i < S; i++) { const k = (i + 1) % S; if (s > 0) B.tri(c, e[i], e[k], P.RIM, C_RIM, 0, [0, 0], uvOf(e[i]), uvOf(e[k])); else B.tri(c, e[k], e[i], P.RIM, C_RIM, 0, [0, 0], uvOf(e[k]), uvOf(e[i])); }
+    tube(B, [V(s * w * 0.5, R, z), V(s * w * 1.35, R, z)], [0.036, 0.028], 12, P.CHROME, C_ENGINE);
+  }
+  if (front) tube(B, [V(0.054, R, z), V(0.058, R, z)], [0.105, 0.105], 24, P.CHROME, C_CHROME); // đĩa phanh trước
+  else tube(B, [V(-0.05, R, z), V(-0.066, R, z)], [0.075, 0.07], 18, P.CHROME, C_ENGINE);
+  B.ax = null;
+}
+
+// Xe tay ga nhìn gần (dáng Vision / Air Blade): vỏ cong trơn, nẹp đen, cụm đèn, gương, sàn, máy, pô có ốp chắn nóng
+function xeGa(B, parked) {
+  const { R, zf, zr } = BIKE, sY = 0.765;
+  banhXe(B, zf, true); banhXe(B, zr, false);
+  // sườn sau sơn màu, phía dưới ốp nhựa đen
+  shellZ(B, muot([[-0.9, 0.655, 0.715, 0.045], [-0.8, 0.58, 0.752, 0.1], [-0.62, 0.5, 0.768, 0.155], [-0.42, 0.44, 0.768, 0.18], [-0.22, 0.42, 0.76, 0.172], [-0.06, 0.42, 0.72, 0.15], [0.02, 0.44, 0.64, 0.125]], 3), P.PAINT, C_WHITE, 18, 0.72);
+  shellZ(B, muot([[-0.6, 0.4, 0.52, 0.12], [-0.4, 0.34, 0.5, 0.168], [-0.2, 0.3, 0.5, 0.166], [0, 0.26, 0.46, 0.15], [0.1, 0.26, 0.4, 0.14]], 3), P.PLASTIC, C_BLACK, 14, 0.6);
+  // nẹp bạc chạy dọc sườn
+  for (const x of [-1, 1]) tube(B, muot([[-0.03, 0.56, 0.158], [-0.25, 0.575, 0.181], [-0.5, 0.63, 0.172], [-0.76, 0.69, 0.112]], 4).map(([z, y, w]) => V(x * w, y, z)), muot([[0.004], [0.007], [0.007], [0.003]], 4).map(([r]) => [r * 0.6, r]), 5, P.CHROME, C_CHROME);
+  // yên hai tầng, chỉ khâu
+  shellZ(B, muot([[-0.72, sY + 0.012, sY + 0.05, 0.07], [-0.62, sY - 0.01, sY + 0.083, 0.118], [-0.46, sY - 0.015, sY + 0.088, 0.135], [-0.36, sY - 0.02, sY + 0.062, 0.138], [-0.2, sY - 0.025, sY + 0.05, 0.138], [-0.04, sY - 0.03, sY + 0.05, 0.112], [0.045, sY - 0.045, sY + 0.02, 0.07]], 3), P.MATTE, C_SEAT, 16, 0.62);
+  // sàn để chân + thảm cao su gân
+  shellZ(B, muot([[0.0, 0.25, 0.37, 0.155], [0.2, 0.245, 0.35, 0.185], [0.36, 0.26, 0.37, 0.165], [0.46, 0.3, 0.42, 0.12]], 3), P.PLASTIC, C_BLACK, 14, 0.42);
+  for (let i = 0; i < 6; i++) box(B, 0, 0.353, 0.08 + i * 0.045, 0.27, 0.008, 0.016, P.MATTE, C_DARK);
+  for (const x of [-1, 1]) tube(B, muot([[-0.02, 0.33, 0.158], [0.2, 0.315, 0.19], [0.38, 0.34, 0.165]], 4).map(([z, y, w]) => V(x * w, y, z)), Array(9).fill([0.012, 0.022]), 6, P.PAINT, C_WHITE);
+  // yếm trước: mặt sơn cong, mặt trong đen có hộc đồ
+  shellY(B, muot([[0.3, 0.435, 0.045, 0.1], [0.4, 0.465, 0.06, 0.165], [0.54, 0.505, 0.068, 0.212], [0.7, 0.53, 0.07, 0.226], [0.84, 0.515, 0.062, 0.195], [0.95, 0.475, 0.05, 0.12], [1.0, 0.45, 0.03, 0.07]], 3), P.PAINT, C_WHITE, 20, 0.7);
+  shellY(B, muot([[0.34, 0.39, 0.02, 0.1], [0.55, 0.43, 0.03, 0.175], [0.75, 0.455, 0.03, 0.185], [0.93, 0.425, 0.025, 0.1]], 3), P.PLASTIC, C_BLACK, 14, 0.6);
+  shellY(B, muot([[0.52, 0.562, 0.02, 0.05], [0.66, 0.59, 0.022, 0.085], [0.78, 0.582, 0.02, 0.06]], 3), P.PLASTIC, C_GLOSS, 14, 0.8); // mặt nạ đen bóng
+  box(B, 0, 0.7, 0.614, 0.05, 0.012, 0.006, P.CHROME, C_CHROME); // logo
+  for (const x of [-1, 1]) { // đèn xi-nhan + dải đèn ngày trên yếm
+    const part = x > 0 ? P.TURN_L : P.TURN_R;
+    ellipsoid(B, V(x * 0.15, 0.79, 0.555), 0.038, 0.05, 0.022, 12, 6, part, C_WHITE);
+    tube(B, [V(x * 0.075, 0.72, 0.598), V(x * 0.13, 0.76, 0.583), V(x * 0.185, 0.835, 0.54)], [0.007, 0.009, 0.004], 6, P.HEAD, C_WHITE);
+  }
+  // chắn bùn trước, phuộc, ngàm phanh
+  B.ax = [0, R, zf, 3];
+  const chan = (z, a0, a1, r, w, part, k) => loftRings(B, Array.from({ length: 11 }, (_, i) => { const u = i / 10, a = lerp(a0, a1, u), m = 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, u * 1.15 + 0.12)); return ring(V(0, R + Math.cos(a) * r, z + Math.sin(a) * r), V(w * m, 0, 0), V(0, Math.cos(a) * k, Math.sin(a) * k), 12, 0.7); }), part, part === P.PAINT ? C_WHITE : C_BLACK);
+  chan(zf, -0.95, 1.12, R + 0.045, 0.07, P.PAINT, 0.03);
+  for (const x of [-0.078, 0.078]) { tube(B, [V(x, R - 0.02, zf), V(x, R + 0.16, zf - 0.035)], [0.026, 0.026], 9, P.PLASTIC, C_DARK); tube(B, [V(x, R + 0.15, zf - 0.033), V(x * 0.95, 0.66, 0.545)], [0.018, 0.018], 9, P.CHROME, C_CHROME, 0, false); }
+  box(B, 0.07, R + 0.09, zf - 0.075, 0.03, 0.075, 0.04, P.CHROME, C_ENGINE);
+  // đầu xe: ốp ghi-đông, đèn pha, mặt đồng hồ
+  shellZ(B, muot([[0.33, 0.965, 1.055, 0.07], [0.42, 0.93, 1.09, 0.125], [0.5, 0.92, 1.085, 0.128], [0.57, 0.93, 1.05, 0.1], [0.605, 0.955, 1.015, 0.06]], 3), P.PAINT, C_WHITE, 18, 0.75);
+  shellZ(B, [[0.555, 0.93, 1.03, 0.088], [0.6, 0.938, 1.022, 0.08], [0.617, 0.955, 1.005, 0.06]], P.HEAD, C_WHITE, 16, 0.75);
+  shellZ(B, [[0.35, 1.05, 1.085, 0.06], [0.42, 1.07, 1.105, 0.075], [0.47, 1.075, 1.1, 0.05]], P.PLASTIC, C_GLOSS, 12, 0.7);
+  for (const x of [-1, 1]) {
+    tube(B, [V(x * 0.1, 1.015, 0.43), V(x * 0.22, 1.03, 0.41)], [0.024, 0.017], 9, P.PLASTIC, C_BLACK);
+    tube(B, [V(x * 0.22, 1.03, 0.41), V(x * 0.245, 1.029, 0.406), V(x * 0.36, 1.02, 0.383)], [0.026, 0.017, 0.017], 10, P.MATTE, C_BLACK);
+    tube(B, [V(x * 0.36, 1.02, 0.383), V(x * 0.375, 1.019, 0.38)], [0.02, 0.018], 10, P.CHROME, C_ENGINE);
+    tube(B, [V(x * 0.19, 1.035, 0.45), V(x * 0.27, 1.02, 0.465), V(x * 0.355, 1.005, 0.445)], [0.008, 0.007, 0.006], 6, P.CHROME, C_CHROME); // tay phanh
+    tube(B, [V(x * 0.185, 1.045, 0.425), V(x * 0.22, 1.13, 0.43), V(x * 0.3, 1.185, 0.42)], [0.007, 0.0065, 0.006], 6, P.PLASTIC, C_BLACK, 0, false);
+    loftRings(B, [ring(V(x * 0.33, 1.2, 0.44), V(0.03, 0, 0), V(0, 0.022, 0), 16, 0.8), ring(V(x * 0.33, 1.2, 0.428), V(0.066, 0, 0), V(0, 0.043, 0), 16, 0.8), ring(V(x * 0.33, 1.2, 0.41), V(0.068, 0, 0), V(0, 0.045, 0), 16, 0.8)], P.PLASTIC, C_BLACK, 0, true, false);
+    loftRings(B, [ring(V(x * 0.33, 1.2, 0.4105), V(0.062, 0, 0), V(0, 0.039, 0), 16, 0.8), ring(V(x * 0.33, 1.2, 0.409), V(0.062, 0, 0), V(0, 0.039, 0), 16, 0.8)], P.CHROME, C_CHROME);
+    // xi-nhan sau liền cụm đèn hậu
+    ellipsoid(B, V(x * 0.088, 0.672, -0.868), 0.034, 0.026, 0.026, 10, 5, x > 0 ? P.TURN_L : P.TURN_R, C_WHITE);
+    // gác chân sau
+    tube(B, [V(x * 0.15, 0.4, -0.27), V(x * 0.235, 0.4, -0.29)], [0.017, 0.015], 8, P.MATTE, C_BLACK);
+  }
+  B.ax = null;
+  shellZ(B, [[-0.925, 0.66, 0.7, 0.045], [-0.9, 0.645, 0.715, 0.062], [-0.86, 0.64, 0.72, 0.07]], P.TAIL, C_WHITE, 14, 0.75);
+  tube(B, muot([[-0.135, sY + 0.0, -0.56], [-0.128, sY + 0.05, -0.72], [-0.07, sY + 0.068, -0.82], [0, sY + 0.07, -0.835], [0.07, sY + 0.068, -0.82], [0.128, sY + 0.05, -0.72], [0.135, sY + 0.0, -0.56]], 3).map((p) => V(...p)), Array(19).fill(0.013), 8, P.CHROME, C_ENGINE);
+  chan(zr, -1.05, 0.25, R + 0.06, 0.08, P.PLASTIC, 0.022);
+  tube(B, [V(0, 0.62, -0.86), V(0, 0.52, -0.935), V(0, 0.4, -0.985)], [[0.06, 0.016], [0.085, 0.01], [0.075, 0.007]], 10, P.PLASTIC, C_BLACK);
+  { const a = V(0.095, 0.425, -0.985), b = V(-0.095, 0.425, -0.985), c = V(-0.095, 0.56, -0.93), d = V(0.095, 0.56, -0.93); B.quad(a, b, c, d, P.PLATE2, C_WHITE, 0, [[0, 0], [1, 0], [1, 1], [0, 1]]); }
+  // máy + hộp số bên trái, pô bên phải, giảm xóc lò xo
+  shellZ(B, muot([[-0.7, 0.2, 0.33, 0.03], [-0.5, 0.19, 0.36, 0.045], [-0.25, 0.18, 0.37, 0.05], [-0.08, 0.2, 0.34, 0.035]], 2).map((r) => r), P.PLASTIC, C_DARK, 12, 0.6);
+  tube(B, [V(0.1, 0.275, -0.12), V(0.105, 0.27, -0.4), V(0.1, R, zr)], [[0.028, 0.085], [0.03, 0.09], [0.026, 0.08]], 12, P.CHROME, C_ENGINE);
+  tube(B, [V(-0.07, 0.26, -0.08), V(-0.13, 0.21, -0.28), V(-0.15, 0.235, -0.42)], [0.016, 0.016, 0.018], 8, P.CHROME, C_ENGINE);
+  tube(B, [V(-0.155, 0.25, -0.42), V(-0.165, 0.29, -0.5), V(-0.175, 0.35, -0.8), V(-0.175, 0.365, -0.87)], [0.035, 0.056, 0.058, 0.036], 14, P.PLASTIC, C_DARK);
+  tube(B, [V(-0.205, 0.315, -0.52), V(-0.213, 0.36, -0.74)], [[0.012, 0.04], [0.01, 0.036]], 8, P.CHROME, C_CHROME); // ốp chắn nóng
+  for (const x of [-0.115, 0.12]) { tube(B, [V(x, 0.31, -0.6), V(x, 0.6, -0.53)], [0.012, 0.012], 7, P.CHROME, C_CHROME, 0, false); for (let i = 0; i < 6; i++) { const t = 0.25 + i * 0.12; tube(B, [V(x, lerp(0.31, 0.6, t), lerp(-0.6, -0.53, t)), V(x, lerp(0.31, 0.6, t + 0.05), lerp(-0.6, -0.53, t + 0.05))], [0.027, 0.027], 8, P.PAINT, C_WHITE); } }
+  if (parked) { tube(B, [V(0.1, 0.28, -0.08), V(0.27, 0.045, -0.12)], [0.014, 0.012], 7, P.PLASTIC, C_BLACK); box(B, 0.28, 0.038, -0.12, 0.06, 0.014, 0.05, P.PLASTIC, C_BLACK); }
+}
+
 // kind: 'ga' (tay ga) | 'so' (xe số)
 function bikeBody(B, kind, far, parked) {
+  if (!far && kind === 'ga') { GIAM = parked ? 0.6 : 1; xeGa(B, parked); GIAM = 1; return; }
   const { R, zf, zr } = BIKE;
   twoWheel(B, zf, true, far, 1);
   twoWheel(B, zr, false, far, 1);
@@ -935,9 +1032,10 @@ function person(B, o) {
     [[0.11, 0.05], [0.13, 0.08], [0.12, 0.07], [0.07, 0.03]], 6, P.MATTE, o.packGroup === G_PACK ? C_PACK : C_PACK2, o.packGroup);
 }
 
-function makeScooter(far) {
+function makeScooter(far, trong = false) { // trong: chỉ có xe, người do nguoi_that.js vẽ
   const B = new Builder();
   bikeBody(B, 'ga', far, false);
+  if (trong) return B.build(50);
   if (far) {
     const body = (part, hip, sh, head, group, helmet) => {
       tube(B, [V(0, hip[0], hip[1]), V(0, sh[0], sh[1])], [[0.15, 0.11], [0.19, 0.11]], 5, part, C_WHITE, group);
@@ -1506,6 +1604,11 @@ export class VehicleFleet {
         this.group.add(m);
         return m;
       };
+      if (type === 'scooter') { // xe máy trống + người thật ngồi trên (khi đã nạp xong)
+        const m = this.xeTrong = makeVehicleMesh(makeScooter(false, true), n); m.name = 'NT_Veh_scooter_trong'; m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = m.receiveShadow = true;
+        m.userData.dynamicMotion = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); this.nTrong = 0;
+        this.lai = new NguoiThat(this.group, layer, n * 2); this.dangLai = new Map();
+      }
       this.sets[type] = { max: n, near: mk(false), far: mk(true), total: 0, nNear: 0, nFar: 0, dim: VEHICLE_DIMS[type] };
     }
     this.shadow = makeContactShadow(Math.max(1, total));
@@ -1542,6 +1645,7 @@ export class VehicleFleet {
     this._cam.copy(camPos);
     for (const s of this._list) s.total = s.nNear = s.nFar = 0;
     this._nShadow = this._nBeam = this._nGlare = 0;
+    if (this.lai) { this.nTrong = 0; this.lai.begin(camPos.x, camPos.z); this.coLai = NGUOI.ready && NGUOI.bat; }
   }
 
   // v: { x, y, z, yaw, pitch, roll, spin, steer, brake, left, right, color, seed, id, taxi? }
@@ -1579,7 +1683,12 @@ export class VehicleFleet {
 
     const nearF = 1 - smooth(NEAR_A, NEAR_B, d);
     const farCut = smooth(FAR_A, FAR_B, d);
-    if (nearF > 0) this._put(s.near, s.nNear++, spin, v.steer || 0, v.brake || 0, blink, nearF >= 1 ? 1 : nearF, flags, h2, pl);
+    if (nearF > 0 && type === 'scooter' && this.coLai) {
+      const mo = nearF >= 1 ? 1 : nearF, hai = !!(flags & F_PILLION), k = v.seed ?? v.id ?? 0;
+      this._put(this.xeTrong, this.nTrong++, spin, v.steer || 0, v.brake || 0, blink, mo, flags, h2, pl);
+      let L = this.dangLai.get(k); if (!L) { if (this.dangLai.size > 400) this.dangLai.clear(); L = [chonLai(k * 7919 | 0, false), chonLai(k * 7919 | 0, true)]; if (flags & F_PACK) L[0].deo.push('balo'); if (flags & F_PACK2) L[1].deo.push('balo'); this.dangLai.set(k, L); }
+      this.lai.addLai(this._m, 'lai', L[0], d, mo < 1 ? 1 - mo : 0); if (hai) this.lai.addLai(this._m, 'sau', L[1], d, mo < 1 ? 1 - mo : 0);
+    } else if (nearF > 0) this._put(s.near, s.nNear++, spin, v.steer || 0, v.brake || 0, blink, nearF >= 1 ? 1 : nearF, flags, h2, pl);
     if (nearF < 1) this._put(s.far, s.nFar++, spin, v.steer || 0, v.brake || 0, blink, nearF > 0 ? -nearF : 1 - farCut, flags, h2, pl);
 
     if (v.flash && this._nGlare + 2 <= GLARE_MAX) {
@@ -1634,6 +1743,7 @@ export class VehicleFleet {
       flush(s.near, s.nNear);
       flush(s.far, s.nFar);
     }
+    if (this.lai) { flush(this.xeTrong, this.nTrong); this.lai.end(uniforms.uFrame.value); }
     this._night = +night;
     this.beam.count = this._nBeam; this.beam.visible = this._nBeam > 0;
     if (this._nBeam) this.beam.instanceMatrix.needsUpdate = this.beam.instanceColor.needsUpdate = true;

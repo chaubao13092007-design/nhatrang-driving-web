@@ -169,6 +169,6 @@ export function dungCho({ D, parent, hAt, va, hero, den, bong }) {
     if (p.dung) { p.x = p.x0; p.z = p.z0; p.speed = 0; return; }
     if (p.vong) { p.x = Math.cos(p.a) * p.R; p.z = Math.sin(p.a) * p.R; const k = Math.sign(p.v); p.yaw = Math.atan2(-Math.sin(p.a) * k, Math.cos(p.a) * k); p.y = 0; }
     else { const q = at(p.tuyen, p.s, p.off), k = Math.sign(p.v), hw = D.hw[p.tuyen][0]; p.x = q.x; p.z = q.z; p.yaw = Math.atan2(q.tx * k, q.tz * k); p.y = hAt(q.x, q.z) + (Math.abs(p.off) > hw ? 0.15 : 0); }
-    p.speed = Math.abs(p.v); p.phase += p.speed * dt / PeopleRenderer.cycleLength(p.speed, p.scale);
+    p.speed = Math.abs(p.v); p.phase += p.speed * dt / PeopleRenderer.cycleLength(p.speed, p.scale, p.look);
   }
 }
