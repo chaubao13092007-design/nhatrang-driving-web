@@ -24,7 +24,7 @@ console.log(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 14));
 // CI=1: hỏng (mã 1) khi ô tô chồng nhau, xe nhảy vị trí, kẹt quá 60 s hoặc không còn xe chạy
 if (process.env.CI_CHECK) {
   const cars = [...pairs.values()].filter((p) => !p.A.startsWith('scooter') && !p.B.startsWith('scooter')).length;
-  const bad = cars || jerk || sim.cars.some((v) => v.stop > 60) || sim.cars.length < 100 || pairs.size > 10 || !(spd / n * 3.6 > 10);
+  const bad = cars || jerk || sim.cars.some((v) => v.stop > 60) || sim.cars.length < 100 || pairs.size > 5 || !(spd / n * 3.6 > 10);
   console.log(bad ? 'HỎNG' : 'đạt', `cặp ô tô chồng nhau: ${cars}, cặp chạm có xe máy: ${pairs.size - cars}`);
   if (bad) process.exit(1);
 }
