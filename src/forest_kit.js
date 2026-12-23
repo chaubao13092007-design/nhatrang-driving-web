@@ -677,7 +677,7 @@ function makeSapling() {
 function makeLitter() {
   const b = new Builder(), R = rng(940);
   for (let i = 0; i < 7; i++) {
-    const cx = (R() - 0.5) * 0.9, cz = (R() - 0.5) * 0.9, a = R() * 6.28, len = 0.13 + R() * 0.12;
+    const cx = (R() - 0.5) * 0.9, cz = (R() - 0.5) * 0.9, a = R() * 6.28, len = 0.06 + R() * 0.07;
     const d = V(Math.cos(a), 0, Math.sin(a)), s = V(-d.z, 0, d.x);
     const k = 0.5 + R() * 0.9, green0 = R() < 0.12;
     const col = green0 ? [0.5, 0.75, 0.4] : [k, k * (0.85 + R() * 0.25), k * 0.8];

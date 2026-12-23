@@ -11,9 +11,9 @@ import * as THREE from 'three';
 // sunMul: phần nắng trực tiếp (và trăng) còn lọt qua mây; ambMul: ánh nền trời (đèn bán cầu); envMul: ảnh phản chiếu;
 // overcast: 0 = còn thấy trời xanh, 1 = mây phủ kín (ngả xám trời, sương, phản chiếu).
 export const WEATHER_PRESETS = {
-  clear:    { label: 'Nắng biển', wetness: 0.35, rain: 0.00, fogMult: 1.00, cloudBoost: 0.00, darken: 0.00, sunMul: 1.00, ambMul: 1.00, envMul: 1.00, overcast: 0.00, lightning: false },
-  cloudy:   { label: 'Mây gió biển', wetness: 0.55, rain: 0.00, fogMult: 1.28, cloudBoost: 0.22, darken: 0.28, sunMul: 0.55, ambMul: 1.45, envMul: 1.00, overcast: 0.22, lightning: false },
-  overcast: { label: 'Trời âm u', wetness: 0.45, rain: 0.00, fogMult: 1.55, cloudBoost: 0.48, darken: 0.22, sunMul: 0.10, ambMul: 2.70, envMul: 1.10, overcast: 1.00, lightning: false },
+  clear:    { label: 'Nắng biển', wetness: 0.00, rain: 0.00, fogMult: 1.00, cloudBoost: 0.00, darken: 0.00, sunMul: 1.00, ambMul: 1.00, envMul: 1.00, overcast: 0.00, lightning: false },
+  cloudy:   { label: 'Mây gió biển', wetness: 0.00, rain: 0.00, fogMult: 1.28, cloudBoost: 0.22, darken: 0.28, sunMul: 0.55, ambMul: 1.45, envMul: 1.00, overcast: 0.22, lightning: false },
+  overcast: { label: 'Trời âm u', wetness: 0.00, rain: 0.00, fogMult: 1.55, cloudBoost: 0.48, darken: 0.22, sunMul: 0.10, ambMul: 2.70, envMul: 1.10, overcast: 1.00, lightning: false },
   rain:     { label: 'Mưa rào Nha Trang', wetness: 0.96, rain: 0.72, fogMult: 1.90, cloudBoost: 0.44, darken: 0.52, sunMul: 0.07, ambMul: 2.40, envMul: 1.00, overcast: 1.00, lightning: false },
   storm:    { label: 'Mưa giông biển', wetness: 1.00, rain: 1.00, fogMult: 2.60, cloudBoost: 0.50, darken: 0.74, sunMul: 0.03, ambMul: 1.45, envMul: 0.70, overcast: 1.00, lightning: true },
 };

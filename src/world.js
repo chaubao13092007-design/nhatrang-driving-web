@@ -171,6 +171,7 @@ export class OpenWorldMap {
     this.sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - P.elev), THREE.MathUtils.degToRad(P.azim));
     u['sunPosition'].value.copy(this.sunDir);
     u.uSkyGain.value = P.skyGain;
+    this.sky.visible = !isNight; // đêm: vòm trời đêm (sky_clouds.js) lo, bầu trời ngày vẽ đè màu đen lên mất
     // [SỬA chân thật] Ban đêm mặt trời ở dưới chân trời: trước đây đèn vẫn chiếu từ DƯỚI đất lên (mặt đường không nhận
     // ánh sáng, gầm xe lại sáng). Giờ ánh trăng yếu chiếu từ trên cao xuống.
     if (P.moonElev !== undefined) {
@@ -245,7 +246,7 @@ export class OpenWorldMap {
         const nDomeMat = new THREE.ShaderMaterial({
           side: THREE.BackSide,
           vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-          fragmentShader: 'varying vec3 vP; void main(){ float h = clamp(vP.y, 0.0, 1.0); vec3 c = mix(vec3(0.08, 0.13, 0.24), vec3(0.025, 0.045, 0.095), pow(h, 0.65)); gl_FragColor = vec4(c, 1.0); }',
+          fragmentShader: 'varying vec3 vP; void main(){ float h = clamp(vP.y, 0.0, 1.0); vec3 c = mix(vec3(0.115, 0.108, 0.105), vec3(0.030, 0.036, 0.052), pow(h, 0.65)); gl_FragColor = vec4(c, 1.0); }',
         });
         envScene.add(new THREE.Mesh(nDomeGeo, nDomeMat));
         tempDisposables.push(nDomeGeo, nDomeMat);

@@ -1,3 +1,4 @@
+import { CLEAR_GLASS } from './clear_glass.js';
 import * as THREE from 'three';
 import { stepBrakeHeat, brakeFade } from './surface_physics.js';
 import { addPanelGaps, tuckCabin } from './vios_panels.js';
@@ -162,7 +163,7 @@ export const VIOS_CONFIG = {
   // [MỚI chân thật] Độ trễ thủy lực bàn đạp -> heo dầu (bầu trợ lực, tổng phanh, đường ống, kẹp phanh): bộ lọc bậc 1 (ước tính)
   brakeLagApply: 0.05, // s, hằng số thời gian khi đạp
   brakeLagRelease: 0.04, // s, khi nhả (dầu hồi về bình nhanh hơn chút)
-  dragCoef: 0.40, // [SỬA] theo Roblox
+  dragCoef: 0.43, // [SỬA] theo Roblox
   rollingResistance: 0.011, // [SỬA] theo Roblox
   rollingResistanceSpeed: 0.45, // [SỬA] cản lăn × (1 + 0,45·(v / 100 km/h)²) như Roblox
   maxSteerDeg: 34.5,
@@ -469,7 +470,7 @@ function makeContactShadowTexture(trackHalf, wbHalf, CW = CSHADOW_W, CL = CSHADO
       // khoảng cách tới hình chữ nhật bo tròn 1,45 x 4,0 m (gầm xe), viền mờ ~0,38 m
       const dx = Math.max(Math.abs(x) - 0.62 * (CW / CSHADOW_W), 0), dz = Math.max(Math.abs(z) - 1.9 * (CL / CSHADOW_L), 0);
       const d = Math.hypot(dx, dz) - 0.12;
-      let a = 0.78 * (1 - sstep(-0.12, 0.38, d));
+      let a = 0.60 * (1 - sstep(-0.12, 0.38, d));
       // tối hơn ở giữa gầm (xa mép, càng ít trời lọt vào)
       a *= 0.75 + 0.25 * (1 - sstep(0, 0.75, Math.abs(x)));
       // đốm đậm dưới chỗ lốp chạm đường
@@ -810,7 +811,7 @@ export class ViosVehicle {
           color: 0xa9bcc4,
           metalness: 0.12,
           roughness: 0.05,
-          transmission: 0.68,
+          transmission: 0.95,
           transparent: true,
           opacity: 0.24,
           reflectivity: 0.5,
@@ -821,12 +822,11 @@ export class ViosVehicle {
         });
       } else if (obj.name === 'Vios_LightGlass') {
         obj.material = new THREE.MeshPhysicalMaterial({
-          color: 0xffffff,
+          ...CLEAR_GLASS,
+          color: 0x050505,
           roughness: 0.04,
-          clearcoat: 1.0,
-          transparent: true,
-          opacity: 0.32,
-          envMapIntensity: 1.4,
+          opacity: 0.06,
+          envMapIntensity: 1.0,
         });
       } else if (obj.material) {
         const src = obj.material;
@@ -836,7 +836,7 @@ export class ViosVehicle {
           // phản chiếu trời/nhà sắc nét. Bỏ hệ số phản chiếu 1,35 (môi trường đã được chỉnh đúng tỉ lệ trong bản sửa ánh sáng).
           obj.material = new THREE.MeshPhysicalMaterial({
             map: src.map || null,
-            color: src.color ? src.color.clone() : new THREE.Color(0xf8fafc),
+            color: (src.color ? src.color.clone() : new THREE.Color(0xf8fafc)).multiplyScalar(0.86), // sơn trắng thật phản xạ ~80 %
             roughness: 0.34,
             metalness: 0.0,
             clearcoat: 1.0,
@@ -868,10 +868,10 @@ export class ViosVehicle {
           m.onBeforeCompile = (shader) => {
             shader.fragmentShader = shader.fragmentShader.replace(
               '#include <aomap_fragment>',
-              '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.4;\n\treflectedLight.indirectSpecular *= 0.3;'
-            );
+              '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.55;\n\treflectedLight.indirectSpecular *= 0.3;'
+            ).replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.rgb = max(diffuseColor.rgb, vec3(0.022));'); // nhựa đen thật vẫn phản xạ 2–4 %, không đen tuyệt đối
           };
-          m.customProgramCacheKey = () => 'vios-cabin-occlusion';
+          m.customProgramCacheKey = () => 'vios-cabin-occlusion2';
           if (m.envMapIntensity !== undefined) m.envMapIntensity = 0.6;
           // [SỬA] Nhựa nội thất trước đây bóng như kính (độ nhám 0,26) → nhựa mờ như xe thật
           m.roughness = 0.68;
@@ -894,7 +894,7 @@ export class ViosVehicle {
       if (obj.name === 'Vios_Lights_Head') this.lightMats.head.push(obj.material);
       if (obj.name === 'Vios_Lights_TailBrake') {
         const m = obj.material;
-        m.emissiveMap = m.map; m.color.setRGB(0.7, 0.3, 0.3); m.needsUpdate = true; // nhựa đỏ sẫm khi tắt, sáng theo vân kính khi bật
+        m.emissiveMap = m.map; m.color.setRGB(0.5, 0.17, 0.17); m.needsUpdate = true; // nhựa đỏ sẫm khi tắt, sáng theo vân kính khi bật
         this.lightMats.brake.push(m);
       }
       if (obj.name === 'Vios_Lights_Reverse') this.lightMats.rev.push(obj.material);

@@ -1,3 +1,4 @@
+import { CLEAR_GLASS, dimInside } from './clear_glass.js';
 // =====================================================================================
 // [HIỆU NĂNG] CHẾ ĐỘ ĐỒ HOẠ (Thấp / Vừa / Cao) + BẢNG HIỆU NĂNG (F3)
 // -------------------------------------------------------------------------------------
@@ -51,8 +52,9 @@ export class GraphicsQuality {
     if (this.glassReal && this.glassReal.transmission > 0) {
       const m = this.glassReal.clone();
       m.transmission = 0;
-      m.opacity = 0.2;
-      m.color.set(0x8fa3ad);
+      m.opacity = 0.2; // kính ô tô cho qua ~75–80 %
+      m.color.set(0x0b1012); m.metalness = 0; // không tán xạ: hết màng sữa phủ lên cảnh sau kính
+      Object.assign(m, CLEAR_GLASS); dimInside(m);
       m.depthWrite = false;
       m.name = (this.glassReal.name || 'glass') + '_lite';
       this.glassLite = m;

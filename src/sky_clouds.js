@@ -196,8 +196,8 @@ export class SkyLayers {
         varying vec3 vD;
         void main() {
           float h = clamp(vD.y, 0.0, 1.0);
-          vec3 hor = vec3(0.032, 0.056, 0.115); // chân trời xanh thẫm pha ánh đèn đô thị biển
-          vec3 zen = vec3(0.006, 0.014, 0.038); // đỉnh trời đêm xanh navy sâu
+          vec3 hor = vec3(0.050, 0.047, 0.050); // chân trời hắt ánh đèn thành phố
+          vec3 zen = vec3(0.007, 0.011, 0.022); // đỉnh trời đêm xanh navy sâu
           gl_FragColor = vec4(mix(hor, zen, pow(h, 0.58)), 1.0);
         }
       `,

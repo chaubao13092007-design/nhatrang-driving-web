@@ -146,7 +146,7 @@ function carLamps(ctx, fx, fz) {
   for (let i = 0; i < n; i++) {
     const v = carR[i], o = v.dr, bike = v.k === 'scooter', s = Math.sin(o.yaw), c = Math.cos(o.yaw), h = v.K.len / 2;
     o.lit = true; litCars[nLit++] = v;
-    const front = h + 0.25, I = bike ? 36 : 75;
+    const front = h + 0.25, I = bike ? 24 : 42;
     dyn(o.x + s * front, o.y + (bike ? 1.15 : 1.05), o.z + c * front, bike ? 17 : 24, I, I * 0.88, I * 0.68, s * 0.99, -0.12, c * 0.99, 0.76);
     const k = (bike ? 0.6 : 1) * (1.1 + (o.brake > 0.05 ? 6 : 0)), back = h + 0.1;
     dyn(o.x - s * back, o.y + 0.7, o.z - c * back, 11, k, k * 0.035, k * 0.02, -s, -0.12, -c, 0.05);

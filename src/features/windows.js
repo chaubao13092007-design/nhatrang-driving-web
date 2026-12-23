@@ -1,6 +1,7 @@
 // Kính cửa trước: phím Y (chạm = kính bên lái, giữ = cả hai kính). Kính trượt thật xuống trong cánh cửa, có tiếng mô-tơ,
 // và âm thanh trong khoang lái mở dần ra theo độ hạ kính (audio.windowOpen).
 import * as THREE from 'three';
+import { dimInside, glassInside } from '../clear_glass.js';
 import { registerFeature } from '../core/features.js';
 import { VEHICLES } from '../vehicles_db.js';
 import { boxedComponents, partMesh, removeTriangles } from '../core/mesh_parts.js';
@@ -31,6 +32,7 @@ function clipBelow(mesh, side, z0 = -0.2, z1 = 0.5) {
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uBelt.z < -0.001 && vBelt < 0.0) discard;');
   };
   m.customProgramCacheKey = () => 'nt_kinh_cua_' + side;
+  if (m.blending === THREE.CustomBlending) dimInside(m); // clone() không chép shader
   mesh.material = m;
   return belt;
 }
@@ -114,6 +116,7 @@ registerFeature({
     win = cars.get(id);
   },
   update(dt, ctx) {
+    glassInside.value = ctx.camera.position.distanceTo(ctx.car.carGroup.position) < 1.35 ? 0.10 : 1;
     if (held && !both && (holdT += dt) > 0.4) { both = true; ctx.cabinWindow.toggle(true); }
     if (ctx.paused) return;
     let run = 0;

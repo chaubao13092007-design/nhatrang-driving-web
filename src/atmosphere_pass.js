@@ -26,6 +26,7 @@ export class AtmospherePass extends Pass {
         float lin( float d ) { return uNF.y / ( d * 2.0 - 1.0 + uNF.x ); }
         void main() {
           vec4 c = texelFetch( tColor, ivec2( gl_FragCoord.xy ), 0 );
+          if ( c.a > 1.0 && c.a < 1.995 ) c.a = c.a * 0.5 - 0.1; // hạt mưa vẽ đè lên mặt đường (đường ghi alpha 2+): trả lại dấu 'đang động' để TAA không xoá mất
           float r = c.a > 1.5 ? clamp( c.a - 2.0, 0.0, 1.0 ) : 0.0;
           if ( c.a > 1.5 ) c.a = 1.0;
           if ( uUse.x > 0.5 && r > 0.01 ) {

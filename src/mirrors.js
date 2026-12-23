@@ -220,7 +220,7 @@ export class RealMirrorSystem {
     this.vCam.matrixWorldAutoUpdate = false;
 
     // Khi tắt phản chiếu: mặt kính chỉ còn phản chiếu bầu trời mờ (không vẽ thêm gì)
-    this.fallbackMat = new THREE.MeshStandardMaterial({ color: 0x1a1f24, metalness: 1.0, roughness: 0.08, envMapIntensity: 0.9, side: THREE.DoubleSide });
+    this.fallbackMat = new THREE.MeshStandardMaterial({ color: 0xdfe5ea, metalness: 1.0, roughness: 0.03, envMapIntensity: 1.0, side: THREE.DoubleSide });
     // Trong lúc vẽ ảnh gương: kính cửa sổ dùng vật liệu trong suốt đơn giản (kính "transmission"
     // thật sẽ bắt máy vẽ thêm cả một lượt toàn màn hình cho mỗi gương -> rất nặng)
     this.cheapWindowMat = new THREE.MeshStandardMaterial({

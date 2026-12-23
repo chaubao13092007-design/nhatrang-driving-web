@@ -79,7 +79,7 @@ function makeRoadMaterial(asphaltMat) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, roadUniforms);
     // Fresnel của nước: nhìn là là thì như gương, nhìn thẳng xuống gần như không thấy
-    writeReflectivity(sh, '(0.02 + 0.98 * pow(1.0 - max(_rdView.y, 0.0), 5.0)) * (_rdPuddle * 0.96 + _rdDamp * 0.42) * _rdWetEff * (1.0 - 0.35 * _rdPaint)');
+    writeReflectivity(sh, '(0.02 + 0.98 * pow(1.0 - max(_rdView.y, 0.0), 5.0)) * (_rdPuddle * 0.96 + _rdDamp * mix(0.42, 0.70, uRain)) * _rdWetEff * (1.0 - 0.35 * _rdPaint)');
     addHeadlightRetro(sh, 'mix(0.020, 0.120, _rdPaint) * (1.0 - 0.85 * _rdPuddle * _rdWetEff) * (1.0 - 0.45 * _rdDamp * _rdWetEff)');
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRdWPos;')
@@ -161,9 +161,10 @@ function makeRoadMaterial(asphaltMat) {
           float _pFade = 1.0 - smoothstep(115.0, 250.0, _rdDist);
           float _pBase = rdNoise(vRdWPos.xz * 0.052 + vec2(1.4, -0.8)) * 0.62 + rdNoise(vRdWPos.xz * 0.16 + vec2(3.1, -1.7)) * 0.28 + rdNoise(vRdWPos.xz * 0.44) * 0.10;
           _rdDamp = smoothstep(0.28, 0.62, _pBase) * _pFade;
+          _rdDamp = max(_rdDamp, smoothstep(0.10, 0.45, uRain) * _pFade); // đang mưa thì cả mặt đường ướt, không phải từng mảng
           _rdPuddle = smoothstep(0.47, 0.66, _pBase) * _pFade * (1.0 - _rdPaint * 0.55);
           _rdWetEff = uWet * mix(0.28, 1.0, max(uNight, max(uSunset * 0.92, uRain)));
-          float _wetDark = mix(1.0, 0.68, _rdDamp * _rdWetEff);
+          float _wetDark = mix(1.0, 0.54, _rdDamp * _rdWetEff);
           _wetDark = mix(_wetDark, 0.36, _rdPuddle * _rdWetEff);
           _asph *= _wetDark;
           diffuseColor.rgb = mix(_asph, vColor.rgb * mix(0.96, 0.86, _rdPuddle * _rdWetEff), vColor.a);
@@ -179,7 +180,7 @@ function makeRoadMaterial(asphaltMat) {
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        float _pFlat = clamp((_rdDamp * 0.45 + _rdPuddle * 0.92) * _rdWetEff, 0.0, 0.95);
+        float _pFlat = clamp((_rdDamp * 0.80 + _rdPuddle * 0.92) * _rdWetEff, 0.0, 0.95);
         #ifdef USE_NORMALMAP
           normal = normalize(mix(normal, _rdGeoNormal, _pFlat));
         #endif
@@ -207,7 +208,7 @@ function makeRoadMaterial(asphaltMat) {
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         float _asphRough = mix(mix(0.86, 0.58, _rdTrack), 0.84, _rdAggregate * 0.38);
-        _asphRough = mix(_asphRough, 0.24, _rdDamp * _rdWetEff);
+        _asphRough = mix(_asphRough, 0.20, _rdDamp * _rdWetEff);
         _asphRough = mix(_asphRough, 0.05, _rdPuddle * _rdWetEff);
         roughnessFactor = mix(_asphRough, mix(0.54, 0.16, _rdPuddle * _rdWetEff), _rdPaint);`
       )
@@ -263,7 +264,7 @@ function makeRoadMaterial(asphaltMat) {
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad13';
+  m.customProgramCacheKey = () => 'ntRoad14';
   return m;
 }
 
@@ -271,11 +272,13 @@ function makeRoadMaterial(asphaltMat) {
 // - Vỉa hè & quảng trường: ron gạch terrazzo 0,45 m × 0,45 m + chênh sáng từng viên + vệt ố mép bó vỉa
 // - Thành đứng bó vỉa: vệt bẩn sát lòng đường + khe nối bê tông 1 m
 // - Cỏ công viên & cát biển: gợn sắc độ tự nhiên thay mảng màu phẳng
+const groundWet = { value: 0 }; // độ ướt vỉa hè, quảng trường (setWetness)
 function makeGroundMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
   m.name = 'NT_Ground';
   m.onBeforeCompile = (sh) => {
     addHeadlightRetro(sh, '0.020');
+    sh.uniforms.uGrWet = groundWet;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGrWPos;\nvarying vec3 vGrRPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 _gw = modelMatrix * vec4(transformed, 1.0);\nvGrWPos = _gw.xyz;\nvGrRPos = _gw.xyz - cameraPosition;');
@@ -283,6 +286,7 @@ function makeGroundMaterial() {
       .replace(
         '#include <common>',
         `#include <common>
+        uniform float uGrWet;
         varying vec3 vGrWPos;
         varying vec3 vGrRPos;
         float grHash(vec2 p) {
@@ -347,14 +351,16 @@ function makeGroundMaterial() {
             float _speck = (grNoise(vGrWPos.xz * 8.0) - 0.5) * 0.08 + (grNoise(vGrWPos.xz * 21.0) - 0.5) * 0.055;
             float _macro = (grNoise(vGrWPos.xz * 0.075) - 0.5) * 0.09;
             float _tileMul = (1.0 - _grout * 0.24) * (0.93 + 0.07 * _bevel) * (0.94 + 0.10 * _tId + _speck) + _macro;
-            diffuseColor.rgb *= mix(1.0, _tileMul, _gFade * 0.94);
+            // gạch vỉa hè thật phản xạ ~35–45 %, bám bụi và loang nước theo mảng lớn (không trắng gần bằng xe)
+            float _st = grNoise(vGrWPos.xz * 0.31 + 3.0) * 0.6 + grNoise(vGrWPos.xz * 1.1) * 0.4;
+            diffuseColor.rgb *= mix(1.0, _tileMul, _gFade * 0.94) * mix(0.66, 0.84, smoothstep(0.25, 0.7, _st));
             _tileGloss = (1.0 - _grout) * (0.12 + 0.14 * _tId) * _gFade;
           } else if (_isGrassCol) {
             // Thảm cỏ lá gừng ven biển: xanh ô-liu, chỗ dày chỗ thưa, mảng ngả vàng và lộ đất; ngọn cỏ là nhiễu cao tần
             // (mờ dần theo cỡ điểm ảnh nên không nhấp nháy)
             float _px = max(fwidth(vGrWPos.x), fwidth(vGrWPos.z));
             float _n1 = grNoise(vGrWPos.xz * 0.085), _n2 = grNoise(vGrWPos.xz * 0.34 + 7.0), _n3 = grNoise(vGrWPos.xz * 1.45);
-            float _b1 = grNoise(vec2(vGrWPos.x * 9.0 + _n3 * 3.0, vGrWPos.z * 23.0)), _b2 = grNoise(vec2(vGrWPos.x * 61.0, vGrWPos.z * 38.0));
+            float _b1 = grNoise(mat2(0.8, 0.6, -0.6, 0.8) * vGrWPos.xz * vec2(17.0, 19.0) + _n3 * 3.0), _b2 = grNoise(vec2(vGrWPos.x * 61.0, vGrWPos.z * 38.0));
             float _bl = mix(0.5, _b1, 1.0 - smoothstep(0.03, 0.10, _px)) * 0.6 + mix(0.5, _b2, 1.0 - smoothstep(0.008, 0.03, _px)) * 0.4;
             vec3 _grs = mix(vec3(0.050, 0.092, 0.026), vec3(0.098, 0.138, 0.044), _n1 * 0.55 + _n2 * 0.45);
             float _dry = smoothstep(0.60, 0.86, _n2 * 0.6 + _n3 * 0.4);
@@ -383,10 +389,11 @@ function makeGroundMaterial() {
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = _isGrassCol ? 0.97 : mix(mix(0.88, 0.66, _tileGloss), 0.18, _wetSand);`
+        roughnessFactor = _isGrassCol ? 0.97 : mix(mix(0.88, 0.66, _tileGloss), 0.18, _wetSand);
+        if (uGrWet > 0.01) { float _w = uGrWet * (_isGrassCol ? 0.35 : 1.0) * smoothstep(0.2, 0.7, abs(_gN.y)); diffuseColor.rgb *= 1.0 - 0.42 * _w; roughnessFactor = mix(roughnessFactor, 0.26, _w); }`
       );
   };
-  m.customProgramCacheKey = () => 'ntGroundTile6';
+  m.customProgramCacheKey = () => 'ntGroundTile7';
   return m;
 }
 
@@ -1855,6 +1862,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     },
     setWetness(w, rain = 0.0, timeSec = 0.0, sunMul = 1.0) {
       this._weatherWet = Math.max(0, Math.min(1, w));
+      groundWet.value = Math.max(0, Math.min(1, (w - 0.25) / 0.55));
       const ru = mats.NT_Road.userData.roadUniforms;
       if (ru) {
         const cap = this._wetCap !== undefined ? this._wetCap : 0.92;

@@ -127,7 +127,7 @@ const GradingShader = {
       // Film-style saturation, pivot contrast around middle grey (0.18), warm/cool split toning
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, uSaturation);
-      col = pow(max(col / 0.18, 0.0), vec3(uContrast)) * 0.18;
+      col *= pow(max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-4) / 0.18, uContrast - 1.0); // theo độ sáng chung: giữ nguyên sắc màu, bóng râm không bị đẩy xanh thêm
       float w = clamp(l / (l + 0.55), 0.0, 1.0);
       col *= mix(uShadowTint, uHighlightTint, w);
 

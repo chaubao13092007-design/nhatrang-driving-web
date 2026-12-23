@@ -792,6 +792,7 @@ async function boot() {
       new THREE.Vector3(0, 2.3, 6.5).applyQuaternion(car.carGroup.quaternion)
     );
     const chaseLookAt = new THREE.Vector3();
+    let chaseSlope = 0; const _chaseF = new THREE.Vector3(), _chaseQ = new THREE.Quaternion(), _chaseE = new THREE.Euler();
     ctx.moveChaseCam = (x, y, z) => { chaseCamPos.x += x; chaseCamPos.y += y; chaseCamPos.z += z; };
     let prevCarVel = new THREE.Vector3();
     let smoothLongG = 0, smoothLatG = 0;
@@ -1051,7 +1052,14 @@ async function boot() {
             baseH - lookPitch * 0.04 + shakeY,
             Math.cos(yawLookRad) * distNow
           );
-          offset.applyQuaternion(carQuat);
+          // máy quay theo HƯỚNG xe + độ dốc mặt đường, không dính vào thân xe: phanh thì thấy đuôi nhổm, vào cua thấy thân nghiêng
+          {
+            const f = _chaseF.set(0, 0, -1).applyQuaternion(carQuat), H = car.wheels, hit = (i) => (H[i].grounded ? H[i].hitPoint : null), a = hit(0), b = hit(1), c = hit(2), d = hit(3);
+            let slope = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
+            if (a && b && c && d) slope = Math.atan2(a.y + b.y - c.y - d.y, Math.max(1, Math.hypot(a.x + b.x - c.x - d.x, a.z + b.z - c.z - d.z)));
+            chaseSlope += (slope - chaseSlope) * (1 - Math.exp(-frameDt / 0.3));
+            offset.applyQuaternion(_chaseQ.setFromEuler(_chaseE.set(chaseSlope, Math.atan2(-f.x, -f.z), 0, 'YXZ')));
+          }
           const desired = carPos.clone().add(offset);
           // Raycast chống xuyên tường/nhà cho Chase Camera
           const rayOrigX = carPos.x, rayOrigY = carPos.y + 1.05, rayOrigZ = carPos.z;

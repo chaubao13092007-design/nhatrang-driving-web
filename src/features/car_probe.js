@@ -5,7 +5,7 @@ import { EnvProbe } from '../env_probe.js';
 let body = [];
 let probe = null, mats = [], on = false, applied = false;
 
-function collect(car) {
+function collect(car, mirrors) {
   const set = new Set();
   car.modelWrap?.traverse((o) => {
     if (!o.isMesh || /Interior|Steering|DashCluster/.test(o.name)) return;
@@ -13,6 +13,7 @@ function collect(car) {
       if (m?.isMeshStandardMaterial && !/Interior|Cabin|Fabric/i.test(m.name || '')) set.add(m);
     }
   });
+  if (mirrors?.fallbackMat) set.add(mirrors.fallbackMat);
   mats = [...set];
 }
 function apply(tex) {
@@ -23,8 +24,8 @@ function apply(tex) {
 registerFeature({
   id: 'car-probe',
   order: 80,
-  init(ctx) { collect(ctx.car); },
-  onVehicleChange(car) { if (applied) apply(null); collect(car); },
+  init(ctx) { collect(ctx.car, ctx.mirrors); },
+  onVehicleChange(car, ctx) { if (applied) apply(null); collect(car, ctx?.mirrors); },
   onPresetChange(name) {
     on = name === 'Cao' || name === 'SieuThuc';
     if (!on && applied) apply(null);
