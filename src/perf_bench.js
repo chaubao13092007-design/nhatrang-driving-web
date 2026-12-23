@@ -82,7 +82,7 @@ function showResult({ box, status }, result) {
   box.append(area, btn);
 }
 
-export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCamMode, mainSize }) {
+export async function runPerfBench({ pacer, renderer, gpu, gfx, car, teleportTo, setCamMode, mainSize }) {
   const q = new URLSearchParams(location.search);
   const num = (k, d) => (q.has(k) && Number(q.get(k)) >= 0 ? Number(q.get(k)) : d);
   const warmS = num('perfWarm', 4), durS = num('perfDur', 5);
@@ -104,6 +104,7 @@ export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCam
   const before = { name: gfx.name, auto: gfx.auto };
   const dynOn = gfx.dyn?.enabled;
   if (gfx.dyn) gfx.dyn.enabled = false; // đo ở độ phân giải gốc của từng chế độ
+  const paced = pacer?.enabled; if (pacer) pacer.enabled = false; // đo tốc độ tối đa
   gfx.auto = false; // không cho tự hạ đồ hoạ giữa lúc đo (không lưu vào trình duyệt)
   try {
     let i = 0;
@@ -148,6 +149,7 @@ export async function runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCam
     gfx.set(before.name, { persist: false });
     gfx.auto = before.auto;
     if (gfx.dyn) gfx.dyn.enabled = dynOn;
+    if (pacer) pacer.enabled = paced;
     pick('time-select', 'dawn'); pick('weather-select', 'clear');
     setCamMode('Chase');
     teleportTo('nhatrang', true);

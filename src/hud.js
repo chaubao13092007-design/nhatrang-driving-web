@@ -227,7 +227,9 @@ export class VehicleHUD {
       // [MỚI khuôn thành phố] Nha Trang 1:1 (OSM): hiện tên đường gần nhất; 3 bản đồ kia đã dời nên trừ độ dời trước khi so
       const off = this.otherOffset || { x: 0, z: 0 };
       const lx = carPos.x - off.x, lz = carPos.z - off.z;
-      if (this.inNhaTrang && this.inNhaTrang(carPos)) {
+      const mountain = this.mountainAt?.(carPos);
+      if (mountain) region = mountain;
+      else if (this.inNhaTrang && this.inNhaTrang(carPos)) {
         const rn = this.roadName ? this.roadName(carPos.x, carPos.z) : null;
         region = rn ? `TP. NHA TRANG • ${rn.toUpperCase()}` : 'TP. NHA TRANG';
       } else if (lx < -760) {

@@ -6,6 +6,7 @@ import { OpenWorldMap, OTHER_MAPS_OFFSET as OFS, NT_WEST_LIMIT } from './world.j
 import { LAYER_MAIN_ONLY } from './city_nt.js';
 import { RealMirrorSystem } from './mirrors.js';
 import { GraphicsQuality, PerfPanel, GFX_PRESETS } from './graphics.js';
+import { FramePacer } from './frame_pacer.js';
 import { DynamicResolution } from './dynamic_resolution.js';
 import { DashCluster } from './cluster.js';
 import { VehicleAudio } from './audio.js';
@@ -169,9 +170,13 @@ async function boot() {
     dynRes = new DynamicResolution(gpu, (k) => postfx.setRenderScale(gfx.preset.renderScale * k));
     dynRes.enabled = gfx.auto;
     gfx.dyn = dynRes;
+    const pacer = new FramePacer(), elPace = document.getElementById('btn-pace');
+    const paceText = () => { if (!elPace) return; elPace.textContent = pacer.enabled ? '🎞️ Khung hình: đều ~60 (mát máy)' : '🎞️ Khung hình: tối đa'; elPace.classList.toggle('active', pacer.enabled); };
+    elPace?.addEventListener('click', () => { pacer.set(!pacer.enabled); paceText(); elPace.blur(); }); paceText();
     const perf = new PerfPanel({ renderer, mirrors, map, gfx, world, postfx, assets: map.assets, scene, gpu });
     // [MỚI khuôn thành phố] HUD: tên đường thật (OSM) khi ở Nha Trang; 3 bản đồ kia tính vùng theo toạ độ trước khi dời
     hud.otherOffset = OFS;
+    hud.mountainAt = (p) => { const M = map.mountains?.find((m) => m.contains(p.x, p.z)); if (!M) return null; const q = M.f.near(p.x - M.off.x, p.z - M.off.z); return `${M.id === 'honba' ? 'ĐƯỜNG LÊN HÒN BÀ' : 'QL.27C • ĐÈO KHÁNH LÊ'} • KM ${(q.s / 1000).toFixed(1)}`; };
     hud.inNhaTrang = (p) => p.x > NT_WEST_LIMIT;
     hud.roadName = map.city ? map.city.nearestRoad : null;
 
@@ -187,7 +192,7 @@ async function boot() {
       camera.updateProjectionMatrix();
       updateCamButton();
     };
-    window.__SIM = { car, map, assets: map.assets, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, roadRefl, setCamMode, get missions() { return missions; } };
+    window.__SIM = { pacer, car, map, assets: map.assets, mirrors, dash, hud, postfx, TELEPORTS, head, gfx, perf, player, weather, vfx, minimap, roadRefl, setCamMode, get missions() { return missions; } };
     // Cho công cụ kiểm tra Parallax đọc cảnh 3D (không ảnh hưởng game)
     window.scene = scene; window.__renderer__ = renderer; window.__THREE_CAMERA__ = camera;
 
@@ -797,6 +802,7 @@ async function boot() {
 
     function animate(now) {
       requestAnimationFrame(animate);
+      if (!pacer.due(now)) return;
       const frameDt = THREE.MathUtils.clamp((now - lastTime) / 1000, 0, 0.05); // [SỬA] khung đầu có thể ra số âm → chớp giả lúc vào game
       lastTime = now;
       // Photo Mode (features/photo_mode.js) đóng băng cả thế giới và tự vẽ
@@ -1169,7 +1175,7 @@ async function boot() {
     // ?perf=1: tự đo hiệu năng 3 góc × 3 chế độ (xem perf_bench.js)
     if (new URLSearchParams(location.search).get('perf') === '1') {
       import('./perf_bench.js')
-        .then((m) => m.runPerfBench({ renderer, gpu, gfx, car, teleportTo, setCamMode, mainSize: () => postfx.mainSize }))
+        .then((m) => m.runPerfBench({ pacer, renderer, gpu, gfx, car, teleportTo, setCamMode, mainSize: () => postfx.mainSize }))
         .catch((e) => { window.__PERF_ERROR__ = String(e); console.error(e); });
     }
   } catch (err) {
