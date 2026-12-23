@@ -768,3 +768,5 @@ flowchart LR
 - `src/bui_cay.js`: bụi lá, khóm cỏ, nền cỏ, sân lát gạch (Quảng trường 2/4, Chợ Đầm).
 - `src/house_facades.js`, `src/city_nt.js`, `src/landmark_ga.js`: ống nước, công tơ, chuồng cọp, đồ phơi, tường hông trát vá/lộ gạch, cửa sổ có khung và chớp.
 - 23/12 (22h): Siêu thực bỏ kính `transmission` (vẽ lại cả cảnh lần hai), bóng 2048 ×12 mẫu, tỉ lệ vẽ 0,94. Người/xe máy ngoài khung nhìn không gửi lên card. Áo dài: `Ao_Dai_1/2` (hàm `themTa` trong `tools/char/nguoi_rocketbox.mjs`).
+- 23/12 (22h20) đo lại RTX 4060 khi KHÔNG có game khác chạy cùng (1440×756 ×2, màn 120 Hz), xe đứng yên: Vừa/Cao/Siêu thực đều 116–120 ở Trần Phú, Chợ Đầm, trong xe; chợ đêm Đà Lạt Siêu thực 102. Đang chạy: Cao 115 (ngoài xe), 84 (trong xe), Siêu thực trong xe 61–110. Các số đo từ 21h15 đến 22h bị một game khác chiếm card nên thấp hơn thật, không dùng để so.
+- Khựng 0,75 s khi xe vừa qua 20 km/h: chương trình nhoè chuyển động dịch giữa chừng → `postfx._dichLopAnh()` dịch sẵn lúc nạp; `bienDich()` trong `src/nguoi_that.js` làm tương tự cho người.
