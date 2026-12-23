@@ -231,7 +231,7 @@ export class SkyLayers {
       u.uOpacity.value = 0.94;
     } else if (mode === 'sunset') {
       u.uLit.value.setRGB(1.55, 0.78, 0.42);
-      u.uShade.value.setRGB(0.38, 0.26, 0.34);
+      u.uShade.value.setRGB(0.37, 0.29, 0.33);
       u.uCoverage.value = 0.5;
       u.uOpacity.value = 0.85;
     } else if (mode === 'night') {

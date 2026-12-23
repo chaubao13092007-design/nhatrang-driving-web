@@ -415,6 +415,8 @@ function buildMedianPlanting(group, route, med, inRoad, yPlaza) {
   const cards = [0, 1, 2].map((k) => { const c = new THREE.PlaneGeometry(1.3, 0.92); c.rotateX((k - 1) * 0.16); c.rotateY(k * Math.PI / 3); c.translate(0, 0.40, 0); return toNI(c); });
   const sg = mergeGeometries(cards, false); { const n = sg.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, n.getX(i) * 0.4, 0.9, n.getZ(i) * 0.4); } // pháp tuyến hướng lên: tán nhận nắng đều, không lộ từng tấm
   const mat = new THREE.MeshStandardMaterial({ map: makeTrimmedHedgeTex(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.85 }), D = new THREE.Object3D(), C = new THREE.Color();
+  // mặt sau tấm lá không lật pháp tuyến: lật thì úp xuống đất, thành mảng tối hình nêm
+  mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); }; mat.customProgramCacheKey = () => 'buiPhanCach2';
   for (let i0 = 0; i0 < pts.length; i0 += 134) {
     const L = []; for (let i = i0; i < Math.min(pts.length, i0 + 134); i++) if (pts[i]) { const p = pts[i]; for (const s of p[2] > 0.72 ? [-0.42, 0.42] : [0]) L.push([...at(p, s * p[2] + (h01(i * 3.7 + s) - 0.5) * 0.14), i * 2 + (s > 0 ? 1 : 0)]); }
     if (!L.length) continue;

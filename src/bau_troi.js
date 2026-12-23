@@ -25,7 +25,7 @@ export const TROI_GLSL = /* glsl */ `
 export const TROI = {
   dawn: { zen: [0.105, 0.190, 0.380], k: 3.4, hor: [0.42, 0.40, 0.43], horSun: [1.10, 0.66, 0.32], quang: [1.25, 0.72, 0.34], dia: [90, 58, 30] },
   noon: { zen: [0.085, 0.205, 0.480], k: 4.2, hor: [0.44, 0.56, 0.68], horSun: [0.62, 0.66, 0.68], quang: [0.55, 0.52, 0.46], dia: [130, 124, 112] },
-  sunset: { zen: [0.090, 0.125, 0.290], k: 3.0, hor: [0.42, 0.27, 0.33], horSun: [1.45, 0.62, 0.20], quang: [1.70, 0.72, 0.24], dia: [90, 42, 14] },
+  sunset: { zen: [0.085, 0.145, 0.285], k: 3.0, hor: [0.37, 0.29, 0.31], horSun: [1.45, 0.66, 0.22], quang: [1.70, 0.72, 0.24], dia: [90, 42, 14] },
   night: { zen: [0.007, 0.011, 0.022], k: 3.0, hor: [0.030, 0.029, 0.034], horSun: [0.030, 0.029, 0.034], quang: [0, 0, 0], dia: [0, 0, 0] },
 };
 export const troi = { mode: 'dawn', nen: new THREE.Color() }; // nen: độ sáng trung bình của trời (ước lượng ánh sáng trong bóng râm)

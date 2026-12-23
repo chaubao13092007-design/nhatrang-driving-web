@@ -2,6 +2,7 @@
 import { registerFeature } from '../core/features.js';
 import { makeForestKit, ForestField } from '../forest_kit.js';
 import { LAYER_MAIN_ONLY } from '../city_nt.js';
+import { themChiTiet } from './chi_tiet.js';
 import { buildDaLat } from '../dalat_market.js';
 import { setPlateProvince } from '../vehicles_ai.js';
 import { freezeTree } from '../core/static_group.js';
@@ -17,7 +18,7 @@ function cay(ctx, R) {
 }
 async function nap(ctx) {
   const map = ctx.map; if (map.daLat) return map.daLat;
-  const R = await buildDaLat({ RAPIER: map.RAPIER, world: map.world, parent: map.scene, shared: map.city.shared, renderer: ctx.renderer });
+  const R = await buildDaLat({ RAPIER: map.RAPIER, world: map.world, parent: map.scene, shared: map.city.shared, renderer: ctx.renderer }); themChiTiet(R.group);
   R.group.visible = false; freezeTree(R.group); singlePass(R.group); R.setQuality(ctx.gfx.name); R.setNight(!!map._isNight); map.daLat = R;
   for (const l of R.denTheGioi()) { l.dem = l.cho; ctx.lightGrid?.addStatic(l); } // lưới đèn chỉ chạy ban đêm nên đèn sạp không cần tắt riêng
   return R;

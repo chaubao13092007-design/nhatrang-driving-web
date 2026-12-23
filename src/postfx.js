@@ -150,9 +150,9 @@ const GradingShader = {
 
 // Tông màu cho AgX (giữ màu ở vùng sáng như phim/máy ảnh, không cháy trắng). key: độ sáng trung bình chuẩn của cảnh giờ đó.
 const PROFILES = {
-  dawn:   { bloom: [0.20, 0.45, 1.15], sat: 1.26, contrast: 1.30, shadow: [0.97, 0.99, 1.04], high: [1.07, 1.01, 0.92], vignette: 0.26, exposure: 1.28, glare: 0.42, key: 0.12 },
-  noon:   { bloom: [0.12, 0.40, 1.60], sat: 1.20, contrast: 1.22, shadow: [1.00, 1.00, 1.01], high: [1.03, 1.01, 0.97], vignette: 0.20, exposure: 1.10, glare: 0.22, key: 0.30 },
-  sunset: { bloom: [0.24, 0.50, 1.08], sat: 1.32, contrast: 1.30, shadow: [0.95, 0.97, 1.06], high: [1.09, 0.99, 0.89], vignette: 0.30, exposure: 1.28, glare: 0.55, key: 0.10 },
+  dawn:   { bloom: [0.30, 0.62, 1.05], sat: 1.20, contrast: 1.36, shadow: [0.98, 1.00, 1.02], high: [1.05, 1.01, 0.94], vignette: 0.24, exposure: 1.22, glare: 0.10, key: 0.13 },
+  noon:   { bloom: [0.18, 0.50, 1.40], sat: 1.20, contrast: 1.32, shadow: [1.00, 1.00, 1.00], high: [1.03, 1.01, 0.97], vignette: 0.18, exposure: 1.10, glare: 0.06, key: 0.30 },
+  sunset: { bloom: [0.34, 0.64, 1.00], sat: 1.18, contrast: 1.38, shadow: [0.99, 1.00, 1.00], high: [1.06, 1.00, 0.93], vignette: 0.28, exposure: 1.22, glare: 0.12, key: 0.115 },
   night:  { bloom: [0.28, 0.44, 1.14], sat: 1.16, contrast: 1.18, shadow: [0.95, 0.98, 1.08], high: [1.05, 1.00, 0.93], vignette: 0.34, exposure: 1.10, glare: 0.00, key: 0.026 },
 };
 

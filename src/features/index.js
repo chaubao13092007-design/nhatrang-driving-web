@@ -30,3 +30,4 @@ import './body_dirt.js';
 import './forest_debris.js';
 import './street_dress.js';
 import './gpu_card.js';
+import './chi_tiet.js';

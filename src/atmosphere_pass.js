@@ -18,14 +18,14 @@ export class AtmospherePass extends Pass {
     this.wet = 0; this.sun = null;
     this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { ...troiUniforms, tGi: { value: null }, uGi: { value: new THREE.Vector4() }, uNen: { value: new THREE.Color() }, uMuXa: { value: new THREE.Vector4() }, uXam: { value: new THREE.Vector4() }, uInvVP: { value: new THREE.Matrix4() }, uCamY: { value: 0 }, tColor: { value: null }, tDepth: { value: null }, tSsr: { value: null }, tVol: { value: null }, uUse: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSsrXf: { value: new THREE.Vector4(1, 1, 0, 0) } },
+      uniforms: { ...troiUniforms, tGi: { value: null }, uGi: { value: new THREE.Vector4() }, uNen: { value: new THREE.Color() }, uMuXa: { value: new THREE.Vector4() }, uXam: { value: new THREE.Vector4() }, uInvVP: { value: new THREE.Matrix4() }, uCamY: { value: 0 }, uTia: { value: new THREE.Vector4() }, uKhung: { value: 0 }, tColor: { value: null }, tDepth: { value: null }, tSsr: { value: null }, tVol: { value: null }, uUse: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSsrXf: { value: new THREE.Vector4(1, 1, 0, 0) } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
       fragmentShader: /* glsl */ `
         precision highp float;
         varying vec2 vUv;
         ${TROI_GLSL}
         uniform sampler2D tGi; uniform vec4 uGi; // x: bật, y: độ mạnh ánh dội, z: độ mạnh che khuất
-        uniform vec3 uNen; uniform vec4 uMuXa, uXam; uniform mat4 uInvVP; uniform float uCamY; // uMuXa: đặc (1/m), tắt theo cao, cao độ gốc, phần tối đa
+        uniform vec3 uNen; uniform vec4 uMuXa, uXam; uniform mat4 uInvVP; uniform float uCamY, uKhung; uniform vec4 uTia; // uTia: chỗ mặt trời trên màn hình, độ mạnh // uMuXa: đặc (1/m), tắt theo cao, cao độ gốc, phần tối đa
         uniform sampler2D tColor, tSsr, tVol; uniform highp sampler2D tDepth;
         uniform vec2 uUse, uHalf, uNF; // uHalf: 1 / cỡ ảnh nửa độ phân giải; uNF: hai hệ số đổi độ sâu
         uniform vec4 uSsrXf; // Photo Mode: tSsr là phản chiếu của cả khung, ô đang vẽ nằm ở xy·uv + zw
@@ -77,11 +77,18 @@ export class AtmospherePass extends Pass {
             c.rgb = mix( c.rgb, mu, f );
           }
           if ( uUse.y > 0.5 ) c.rgb = c.rgb * v.a + v.rgb;
+          if ( uTia.z > 0.001 ) { // tia nắng: đi từ điểm này về phía mặt trời, đoạn nào thấy trời thì được cộng sáng, bị lá/nhà che thì tối → thành vệt
+            float n = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + uKhung * 5.588238, vec2( 0.06711056, 0.00583715 ) ) ) ), t = 0.0, tw = 0.0;
+            vec2 dl = ( uTia.xy - vUv ); dl *= min( 1.0, 0.75 / max( length( dl ), 1e-3 ) );
+            for ( int i = 0; i < 18; i ++ ) { float e = ( float( i ) + n ) / 18.0, w = 1.0 - e * 0.55; vec2 q = vUv + dl * e; if ( q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0 ) t += w * step( 1.0, textureLod( tDepth, q, 0.0 ).r ); else t += w * 0.6; tw += w; }
+            t /= tw; vec2 s = ( uTia.xy - vUv ) * vec2( uTia.w, 1.0 );
+            c.rgb += uTroi[ 4 ].rgb * ( t * t * uTia.z * exp( - dot( s, s ) * 1.9 ) );
+          }
           gl_FragColor = c;
         }`,
       depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
     });
-    this.quad = new FullScreenQuad(this.mat); this._m = new THREE.Matrix4();
+    this.quad = new FullScreenQuad(this.mat); this._m = new THREE.Matrix4(); this._v = new THREE.Vector3();
   }
   // mặt đường có cần ghi độ bóng không (postfx bật/tắt quanh lượt vẽ chính)
   get wantMask() { return this.enabled && this.ssrOn && this.wet > 0.3; }
@@ -122,6 +129,8 @@ export class AtmospherePass extends Pass {
     u.uNen.value.copy(troi.nen); if (dem) u.uNen.value.setScalar(0.05);
     u.uMuXa.value.set(0, 0, 0, 0);
     if (f) { u.uMuXa.value.set(M.dac, M.tat, M.goc, M.tran); const c = M.scene.fog.color; u.uXam.value.set(c.r, c.g, c.b, M.am); }
+    { const t = u.uTia.value, S = u.uTroi.value, q = this._v.set(S[0], S[1], S[2]).transformDirection(camera.matrixWorldInverse), k = -q.z; t.set(0, 0, 0, 1);
+      if (f && k > 0.12) { const E = camera.projectionMatrix.elements; t.set((q.x * E[0] / k - E[8]) * 0.5 + 0.5, (q.y * E[5] / k - E[9]) * 0.5 + 0.5, (M.tia || 0) * Math.min(1, (k - 0.12) * 2.2), E[5] / E[0]); } u.uKhung.value = frame % 8; }
     this._m.copy(camera.matrixWorld).setPosition(0, 0, 0); u.uInvVP.value.multiplyMatrices(this._m, camera.projectionMatrixInverse); u.uCamY.value = camera.matrixWorld.elements[13];
     const fix = this.ssrFix; // { tex, xf }: Photo Mode đưa sẵn phản chiếu của cả khung
     if (a && !fix) this.ssr.render(renderer, camera, readBuffer.texture, depth, frame);
