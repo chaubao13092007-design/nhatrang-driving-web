@@ -188,6 +188,7 @@ export function createWaterShaderMaterial(opts = {}) {
       uShoreX: { value: opts.shoreX !== undefined ? opts.shoreX : -99999 },
       uCoastalNT: { value: opts.coastalNT ? 1.0 : 0.0 },
       uWaveAmp: { value: opts.waveAmp !== undefined ? opts.waveAmp : 0.08 },
+      uDenBien: { value: Array.from({ length: 14 }, () => new THREE.Vector4(0, 1, 0, 0)) }, // đèn thuyền: x, cao, z, độ mạnh (âm: vàng ấm)
     },
     vertexShader: `
       uniform float uTime;
@@ -216,6 +217,18 @@ export function createWaterShaderMaterial(opts = {}) {
       uniform float uShoreX;
       uniform float uCoastalNT;
       varying vec3 vWorldPos;
+      uniform vec4 uDenBien[14];
+
+      // Vệt đèn trên mặt nước: muốn thấy ánh đèn L tại điểm P thì mặt sóng phải nghiêng đúng (sx, sy); sóng nhỏ nghiêng ngẫu nhiên
+      // quanh 0 nên độ sáng = xác suất gặp độ nghiêng đó (mô hình Cox–Munk). Vệt tự kéo dài về phía mắt nhìn như thật.
+      float vetDen(vec2 P, vec3 L, vec2 b, float tc, vec2 n) {
+        vec2 a = L.xz - P; float da = max(length(a), 1.0); a /= da;
+        if (dot(a, b) < 0.0) return 0.0;
+        float tl = L.y / da, sx = (a.x * b.y - a.y * b.x) / (tl + tc) + n.x, sy = (tl - tc) * 0.5 + n.y;
+        return exp(-sx * sx * 120.0 - sy * sy * 80.0);
+      }
+      float bienBo(float z) { float c = clamp(z, -2100.0, 1800.0); return 66.0 + c * 0.138 + max(0.0, c - 220.0) * 0.145 + max(0.0, -450.0 - c) * 0.04; }
+      vec3 matDem(vec2 P, vec3 V, float dist, vec3 N, float shore);
 
       float wHash(vec2 p) {
         vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -246,6 +259,33 @@ export function createWaterShaderMaterial(opts = {}) {
         a *= 0.48;
         v += a * wNoise(q);
         return v;
+      }
+
+      vec3 matDem(vec2 P, vec3 V, float dist, vec3 N, float shore) {
+        vec3 R = reflect(-V, N); R.y = abs(R.y);
+        float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(V, N), 0.0, 1.0), 5.0), phoTay = smoothstep(0.35, -0.75, R.x);
+        vec3 troi = mix(mix(vec3(0.0105, 0.0125, 0.0190), vec3(0.030, 0.025, 0.022), phoTay * uCoastalNT), vec3(0.0032, 0.0050, 0.0100), sqrt(clamp(R.y, 0.0, 1.0)));
+        vec3 c = mix(vec3(0.0012, 0.0034, 0.0052) + vec3(0.010, 0.016, 0.015) * exp(-shore * 0.09), troi, F);
+        vec2 b = -V.xz; float lb = max(length(b), 1e-3), tc = V.y / lb; b /= lb;
+        vec2 n = vec2(dot(N.xz, vec2(-b.y, b.x)), dot(N.xz, b)) * 1.15;
+        vec3 den = vec3(0.0);
+        if (uCoastalNT > 0.5) {
+          if (P.x > bienBo(P.y) - 12.0 && b.x < -0.02) { // nhìn về phố: hàng đèn Trần Phú và khách sạn
+            float z = P.y; for (int k = 0; k < 2; k++) z = P.y + b.y / b.x * (bienBo(z) - 92.0 - P.x);
+            if (z > -2300.0 && z < 1900.0) {
+              float i0 = floor(z / 36.0 + 0.5);
+              for (float k = -1.0; k < 1.5; k++) { float zl = (i0 + k) * 36.0; den += vetDen(P, vec3(bienBo(zl) - 92.0, 9.0, zl), b, tc, n) * vec3(1.0, 0.60, 0.26) * 0.80; }
+              float j0 = floor(z / 70.0 + 0.5);
+              for (float k = -1.0; k < 1.5; k++) { float j = j0 + k, h = wHash(vec2(j, 3.7)), zl = j * 70.0 + 30.0 * h; vec3 m = h < 0.4 ? vec3(1.0, 0.74, 0.42) : h < 0.6 ? vec3(0.35, 0.62, 1.0) : h < 0.72 ? vec3(1.0, 0.26, 0.34) : h < 0.84 ? vec3(0.30, 1.0, 0.72) : vec3(0.85, 0.90, 1.0); float cao = 14.0 + 46.0 * wHash(vec2(j, 9.1)); den += (vetDen(P, vec3(bienBo(zl) - 128.0, cao, zl), b, tc, n) + 0.6 * vetDen(P, vec3(bienBo(zl) - 128.0, cao * 0.5, zl), b, tc, n)) * m * 0.55; }
+            }
+          }
+          for (int i = 0; i < 14; i++) { vec4 L = uDenBien[i]; if (L.w != 0.0) den += vetDen(P, L.xyz, b, tc, n) * abs(L.w) * (L.w < 0.0 ? vec3(1.0, 0.62, 0.28) : vec3(0.80, 1.0, 0.92)); }
+        }
+        if (uCoastalNT < 0.5 || P.x < bienBo(P.y) - 12.0) { // sông, hồ: đèn hai bờ theo hướng nhìn
+          float az = atan(R.z, R.x) * 44.0, i = floor(az), h = wHash(vec2(i, 5.0));
+          den += step(0.4, h) * pow(max(0.0, 1.0 - abs(fract(az) - 0.5) * 3.0), 2.0) * exp(-R.y * (10.0 + 14.0 * h)) * mix(vec3(1.0, 0.58, 0.25), vec3(0.75, 0.85, 1.0), step(0.86, h)) * 0.5;
+        }
+        return c + den * (0.10 + 0.90 * F);
       }
 
       void main() {
@@ -313,7 +353,7 @@ export function createWaterShaderMaterial(opts = {}) {
         float specBroad = pow(max(dot(N, H), 0.0), 18.0);
         vec3 glint = uSunCol * (specSharp * 1.55 + specTrail * 0.58 + specBroad * 0.15) * (1.0 - uNight * 0.88) * (1.0 + lowSun * 0.35);
         // Phản chiếu đường chân trời khách sạn ven biển (chuyển mượt KHÔNG dùng floor gây sọc ngang!)
-        float cityMask = uNight * smoothstep(340.0, 28.0, shoreDist);
+        float cityMask = uNight * smoothstep(340.0, 28.0, shoreDist) * step(uNight, 0.5);
         if (cityMask > 0.005) {
           float waveRibbon = (abs(N.x) * 3.0 + 0.52) * (0.38 + 0.62 * wNoise(wp * vec2(0.055, 0.22) + vec2(0.0, uTime * 0.32)));
           float bandHue = wNoise(vec2(wp.x * 0.006, wp.y * 0.011) + vec2(4.2, 1.7));
@@ -322,6 +362,7 @@ export function createWaterShaderMaterial(opts = {}) {
           col += cityCol * cityMask * waveRibbon * shimmer * (0.35 + 0.65 * fresnel) * 0.38;
         }
         col += glint;
+        if (uNight > 0.5) col = matDem(wp, viewDir, dist, N, shoreDist);
 
         // 2-3 lớp bọt sóng trắng ren hữu cơ mảnh, trong rõ đáy nước ngọc ven bờ cát Nha Trang
         if (shoreDist < 34.0) {
@@ -336,7 +377,7 @@ export function createWaterShaderMaterial(opts = {}) {
           float surf2 = smoothstep(0.74, 0.97, wavePhase2) * smoothstep(32.0, 9.0, shoreDist);
           float wash = smoothstep(4.8, 0.0, shoreDist) * (0.35 + 0.65 * lace);
           float foam = clamp((surf1 * 0.68 + surf2 * 0.46) * (0.30 + 0.85 * lace) + wash * 0.78, 0.0, 0.88);
-          vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), vec3(0.16, 0.22, 0.30), uNight);
+          vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), vec3(0.055, 0.058, 0.060), smoothstep(0.3, 0.9, uNight));
           col = mix(col, foamCol, foam);
         }
 

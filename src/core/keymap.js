@@ -69,6 +69,7 @@ export const BINDINGS = [
   { code: 'F4', where: 'drive', action: 'seat-mirror', block: 'always', noAlt: true, label: 'Chỉnh ghế và gương' },
   { code: 'Tab', where: 'any', action: 'garage', block: 'always', label: 'Garage' },
   { code: 'Digit7', where: 'any', action: 'tp-honba', label: 'Tới Hòn Bà' },
+  { code: 'Digit8', where: 'any', action: 'tp-chodam', label: 'Tới Chợ Đầm' },
   { code: 'Backspace', where: 'drive', action: 'rewind', block: 'always', label: 'Tua lại (giữ)' },
   { code: 'F8', where: 'any', action: 'replay', block: 'always', label: 'Xem lại' },
 ];

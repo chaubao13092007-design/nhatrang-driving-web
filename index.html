@@ -19,6 +19,7 @@
       "./src/audio_reverb.js": "./src/audio_reverb.js?v=3a80cbb7",
       "./src/audio_traffic.js": "./src/audio_traffic.js?v=6710a9f2",
       "./src/audio_v8.js": "./src/audio_v8.js?v=b16e3e7f",
+      "./src/bien_dem.js": "./src/bien_dem.js?v=712c8b2d",
       "./src/car_materials.js": "./src/car_materials.js?v=0827e7ca",
       "./src/character.js": "./src/character.js?v=111d65a6",
       "./src/cho_dam.js": "./src/cho_dam.js?v=70af4fbe",
@@ -28,7 +29,7 @@
       "./src/cockpitcam.js": "./src/cockpitcam.js?v=93c9c798",
       "./src/core/asset_versions.js": "./src/core/asset_versions.js?v=2356b846",
       "./src/core/features.js": "./src/core/features.js?v=53f4deb5",
-      "./src/core/keymap.js": "./src/core/keymap.js?v=d49f1c06",
+      "./src/core/keymap.js": "./src/core/keymap.js?v=580940bd",
       "./src/core/layers.js": "./src/core/layers.js?v=9d770089",
       "./src/core/merge_solid.js": "./src/core/merge_solid.js?v=6f25753c",
       "./src/core/mesh_parts.js": "./src/core/mesh_parts.js?v=7a125e30",
@@ -62,10 +63,10 @@
       "./src/features/gpu_card.js": "./src/features/gpu_card.js?v=3f01ab7f",
       "./src/features/index.js": "./src/features/index.js?v=d96e3502",
       "./src/features/infotainment.js": "./src/features/infotainment.js?v=ee8cfb39",
-      "./src/features/lights.js": "./src/features/lights.js?v=eb40a79c",
+      "./src/features/lights.js": "./src/features/lights.js?v=578d60e9",
       "./src/features/mark_spot.js": "./src/features/mark_spot.js?v=7cbcd507",
       "./src/features/mountain.js": "./src/features/mountain.js?v=0ab87f29",
-      "./src/features/nha_trang_cho.js": "./src/features/nha_trang_cho.js?v=179a8a52",
+      "./src/features/nha_trang_cho.js": "./src/features/nha_trang_cho.js?v=10e9ae91",
       "./src/features/pedestrians.js": "./src/features/pedestrians.js?v=fec63338",
       "./src/features/photo_mode.js": "./src/features/photo_mode.js?v=d21ad7e7",
       "./src/features/replay.js": "./src/features/replay.js?v=d7092123",
@@ -97,7 +98,7 @@
       "./src/lane_rural.js": "./src/lane_rural.js?v=871ae208",
       "./src/lane_sim.js": "./src/lane_sim.js?v=3ef877c9",
       "./src/light_grid_2d.js": "./src/light_grid_2d.js?v=39978c8a",
-      "./src/main.js": "./src/main.js?v=e029150c",
+      "./src/main.js": "./src/main.js?v=138a65b4",
       "./src/minimap.js": "./src/minimap.js?v=ca6b2355",
       "./src/mirrors.js": "./src/mirrors.js?v=ac2f1a09",
       "./src/missions.js": "./src/missions.js?v=964e33e1",
@@ -120,7 +121,7 @@
       "./src/street_life.js": "./src/street_life.js?v=cb8da0e1",
       "./src/surface_physics.js": "./src/surface_physics.js?v=a4ae1dd1",
       "./src/taa_pass.js": "./src/taa_pass.js?v=a1b653f9",
-      "./src/textures.js": "./src/textures.js?v=72695612",
+      "./src/textures.js": "./src/textures.js?v=97c132f7",
       "./src/traffic_nt.js": "./src/traffic_nt.js?v=f11292d4",
       "./src/traffic_signs.js": "./src/traffic_signs.js?v=a848a7ec",
       "./src/trees_nt.js": "./src/trees_nt.js?v=2c33dd61",
@@ -222,6 +223,7 @@
       <button class="tp-btn" data-tp="ga" title="Ga Nha Trang">5. Ga Nha Trang</button>
       <button class="tp-btn" data-tp="haquang2" title="KĐT Hà Quang 2">6. Hà Quang 2</button>
       <button class="tp-btn" data-tp="honba" title="Đường ĐT.657K lên nhà bác sĩ Yersin">7. Hòn Bà</button>
+      <button class="tp-btn" data-tp="chodam" title="Chợ Đầm, đường Bến Chợ">8. Chợ Đầm</button>
     </div>
     <div class="drawer-section-label">ĐỒ HOẠ & LÁI XE</div>
     <div class="drawer-stack">
@@ -284,7 +286,7 @@
       <li><kbd>W/S/A/D</kbd> Ga/Phanh/Lái • <kbd>Shift trái</kbd> Côn • <kbd>E/Q</kbd> Lên/Về số • <kbd>Giữ I</kbd> Đề/Tắt máy (số sàn: giữ Shift)</li>
       <li><kbd>Space</kbd> Phanh tay (trên 10 km/h: chỉ khi giữ) • <kbd>V</kbd> Góc nhìn • <kbd>M</kbd> Số sàn ↔ Tự động • <kbd>U</kbd> Hỗ trợ côn • <kbd>T</kbd> TRC/VSC • <kbd>B</kbd> ABS • <kbd>R</kbd> Đặt lại xe</li>
       <li><kbd>Z/C</kbd> Xi-nhan trái/phải (tự tắt khi trả lái) • <kbd>H</kbd> Khẩn cấp • <kbd>L</kbd> Đèn • <kbd>J</kbd> Pha ↔ cốt • <kbd>Giữ F</kbd> Nháy pha • <kbd>G</kbd> Còi</li>
-      <li><kbd>, / .</kbd> Nhìn hai bên (xem gương cửa) • Giữ <kbd>chuột phải</kbd> kéo để quay đầu • <kbd>[ / ]</kbd> Góc nhìn rộng/hẹp • <kbd>1–7</kbd> Dịch chuyển</li>
+      <li><kbd>, / .</kbd> Nhìn hai bên (xem gương cửa) • Giữ <kbd>chuột phải</kbd> kéo để quay đầu • <kbd>[ / ]</kbd> Góc nhìn rộng/hẹp • <kbd>1–8</kbd> Dịch chuyển</li>
       <li><kbd>P</kbd> Xuống xe đi bộ / Lên xe (khi đi bộ: <kbd>WASD</kbd> đi, <kbd>Shift</kbd> chạy, <kbd>Space</kbd> nhảy, <kbd>Kéo chuột</kbd> xoay góc nhìn, <kbd>V</kbd> góc nhìn 1/3, <kbd>R</kbd> về xe)</li>
       <li><kbd>O</kbd> Photo Mode (chụp ảnh): thế giới đứng yên • kéo chuột xoay máy, <kbd>WASD/QE</kbd> bay, lăn chuột tiến/lùi, bấm vào ảnh để lấy nét • tiêu cự, khẩu độ, màn trập, đèn, giờ, thời tiết, tông màu ở bảng bên phải • <kbd>H</kbd> ẩn/hiện bảng • nút <b>Chụp 4K</b> lưu ảnh PNG • <kbd>O</kbd>/<kbd>Esc</kbd> thoát, mọi thứ trở lại như cũ</li>
       <li><kbd>X</kbd> Gạt mưa: ngắt quãng → chậm → nhanh → tắt (lái bằng tay cầm thì tự gạt khi mưa) • <kbd>F2</kbd> Màn hình giữa: bản đồ, camera lùi, chuyến đi • <kbd>F4</kbd> Chỉnh ghế, góc nhìn và gương • <kbd>Y</kbd> Hạ / nâng kính bên lái (giữ: cả hai kính)</li>
@@ -370,6 +372,6 @@
   </div>
   <!-- [MỚI khuôn thành phố] Ghi công dữ liệu OSM (giấy phép ODbL) — nhỏ, góc dưới phải, chỉ hiện ở bản đồ Nha Trang -->
   <div id="osm-attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
-  <script type="module" src="./src/main.js?v=e029150c"></script>
+  <script type="module" src="./src/main.js?v=138a65b4"></script>
 </body>
 </html>

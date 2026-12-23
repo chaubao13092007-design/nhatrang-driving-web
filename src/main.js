@@ -35,6 +35,7 @@ import './features/index.js'; // các tính năng tự đăng ký khi nạp
 const TELEPORTS = {
   nhatrang: { x: -29.12, y: 0.65, z: 69.8, yaw: 6.2, label: 'Đã dịch chuyển về Đường Trần Phú, trước Tháp Trầm Hương (Nha Trang)' },
   ga:       { x: -1375.84, y: 0.65, z: -908.55, yaw: 161.6, label: 'Đã dịch chuyển tới Đường Thái Nguyên, trước Ga Nha Trang (1936)' },
+  chodam:   { x: -495.2, y: 0.65, z: -1546, yaw: -7, label: 'Đã dịch chuyển tới Chợ Đầm (đường Bến Chợ)' },
   haquang2: { x: -2539.65, y: 0.65, z: -503.40, yaw: -74.6, label: 'Đã dịch chuyển tới Đường Số 7, KĐT Hà Quang 2 (Lê Hồng Phong II)' },
   pass:     { x: -12000, y: 0, z: 12000, yaw: 0, label: 'Đã dịch chuyển tới chân đèo Khánh Lê' }, // toạ độ thật điền sau khi dựng khu đèo (features/mountain.js)
   honba:    { label: 'Đường lên Hòn Bà (ĐT.657K): 23 km, lên nhà bác sĩ Yersin ở 1.500 m' }, // nạp khi đi tới (features/mountain.js)
@@ -598,7 +599,7 @@ async function boot() {
     keymap.on('perf', () => perf.toggle());
     keymap.on('on-foot', toggleOnFoot);
     keymap.on('help', () => elHelpPanel?.classList.toggle('hidden'));
-    for (const id of ['nhatrang', 'pass', 'dalat', 'hanoi', 'ga', 'haquang2', 'honba']) keymap.on(`tp-${id}`, () => teleportTo(TELEPORTS[id]));
+    for (const id of ['nhatrang', 'pass', 'dalat', 'hanoi', 'ga', 'haquang2', 'honba', 'chodam']) keymap.on(`tp-${id}`, () => teleportTo(TELEPORTS[id]));
     keymap.on('camera', toggleCam);
     keymap.on('reset', resetCarInPlace);
     keymap.on('jump', () => { charJumpQueued = true; });
