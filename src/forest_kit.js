@@ -457,9 +457,9 @@ function makeMedium(v, lod) {
     for (let i = 0; i < 9; i++) {
       const a = i * 2.39996, d = 0.6 + R() * (cr - 1.4);
       const top = V(crown.x + Math.cos(a) * d, crown.y - 0.7 + R(), crown.z + Math.sin(a) * d);
-      const len = 2.2 + R() * 4.2, side = V(Math.cos(a + 1.6), 0, Math.sin(a + 1.6));
+      const len = 1.6 + R() * 3.4, side = V(Math.cos(a + 1.6), 0, Math.sin(a + 1.6));
       const pts = [0, 1, 2, 3].map((k) => top.clone().add(V((R() - 0.5) * 0.3, -len * k / 3, (R() - 0.5) * 0.3)));
-      b.strip(pts, [0.5, 0.55, 0.45, 0.3], side, 'vine', leafColor(0.8, R), 0.9, { flip: true });
+      b.strip(pts, [0.30, 0.34, 0.28, 0.16], side, 'vine', leafColor(0.8, R), 0.9, { flip: true });
     }
     // chùm lá dây leo bám thân
     for (let i = 0; i < 16; i++) {

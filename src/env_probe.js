@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 // Phản chiếu cảnh thật quanh xe (nhà, cây, đèn, trời) lên sơn, kính, mâm: chụp 6 mặt cảnh từ chỗ xe đang đứng, mỗi khung
 // 1 mặt cho khỏi khựng, khung thứ 7 lọc mờ theo độ nhám (PMREM), rồi hoà dần sang ảnh mới trong 0,3 giây.
-const SIZE = 128, FADE = 0.3, MOVE = 3.5;
+const SIZE = 256, FADE = 0.3, MOVE = 3.5;
 
 export class EnvProbe {
   constructor(renderer, scene) {

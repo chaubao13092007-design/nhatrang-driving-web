@@ -678,6 +678,11 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             diffuseColor.rgb = mix(diffuseColor.rgb, glassTint * clamp(_ntF.r, 0.55, 1.4), 0.86);
           }
         }
+        float _gh = vBldWPos.y - 0.15;
+        if (_gh < 1.7) { // chân tường: bụi đất, nước bắn, ít ánh trời lọt vào
+          float _gn = ntNoise(vec2((vBldWPos.x + vBldWPos.z) * 1.3, _gh * 0.7)) * 0.65 + ntNoise(vec2((vBldWPos.x - vBldWPos.z) * 6.0, _gh * 2.5)) * 0.35;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.030, 0.025, 0.018), 0.62 * smoothstep(0.30 + 0.75 * _gn, 0.0, _gh)) * mix(0.80, 1.0, smoothstep(0.0, 1.6, _gh));
+        }
         }`
       )
       .replace(
@@ -696,7 +701,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         totalEmissiveRadiance += _ntEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntBld7';
+  m.customProgramCacheKey = () => 'ntBld8';
   return m;
 }
 
@@ -1798,7 +1803,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     nearestRoad,
     roadInfo,
     setNight(isNight) {
-      kit.lampHeadMat.emissiveIntensity = isNight ? 2.2 : 0;
+      kit.lampHeadMat.emissiveIntensity = isNight ? 7 : 0; // đủ sáng để toả quầng
       kit.lampPoolMat.opacity = isNight ? 0.54 : 0.0;
       for (const lm of kit.lampLedMeshes) lm.visible = !!isNight;
       for (const pm of kit.lampPoolMeshes) pm.visible = !!isNight;

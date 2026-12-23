@@ -91,7 +91,9 @@ export class SkyLayers {
           vec2 wind = vec2(uTime * 0.0035, uTime * 0.0012);
           vec2 uv = d.xz / (d.y + 0.12) * 1.15 + wind;
           float n = fbm(uv * 1.3);
-          float density = smoothstep(1.0 - uCoverage, 1.0 - uCoverage + 0.32, n);
+          float edge = smoothstep(0.30, 0.0, abs(n - (1.0 - uCoverage) - 0.12));
+          if (edge > 0.01 && d.y > 0.03) n -= (fbm(uv * 6.1 + 7.0) - 0.42) * 0.20 * edge; // mép mây xù bông, không tròn mờ như khói
+          float density = smoothstep(1.0 - uCoverage, 1.0 - uCoverage + 0.24, n);
           if (density <= 0.005 && over <= 0.0) discard; // [TỐI ƯU] bỏ hẳn lượt lấy mẫu fbm thứ 2 trên nền trời quang
           // Self-shadowing: sample again offset towards the sun
           vec2 toSun = normalize(uSunDir.xz + 1e-4) * 0.06;
@@ -224,9 +226,9 @@ export class SkyLayers {
     // Brightness scaled to match origin/main's calibrated Preetham sky (uSkyGain)
     if (mode === 'noon') {
       u.uLit.value.setRGB(1.0, 1.0, 1.0);
-      u.uShade.value.setRGB(0.46, 0.56, 0.72);
-      u.uCoverage.value = 0.42;
-      u.uOpacity.value = 0.78;
+      u.uShade.value.setRGB(0.50, 0.55, 0.63);
+      u.uCoverage.value = 0.50;
+      u.uOpacity.value = 0.94;
     } else if (mode === 'sunset') {
       u.uLit.value.setRGB(0.95, 0.62, 0.42);
       u.uShade.value.setRGB(0.32, 0.24, 0.34);

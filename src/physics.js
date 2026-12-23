@@ -836,7 +836,7 @@ export class ViosVehicle {
           // phản chiếu trời/nhà sắc nét. Bỏ hệ số phản chiếu 1,35 (môi trường đã được chỉnh đúng tỉ lệ trong bản sửa ánh sáng).
           obj.material = new THREE.MeshPhysicalMaterial({
             map: src.map || null,
-            color: (src.color ? src.color.clone() : new THREE.Color(0xf8fafc)).multiplyScalar(0.86), // sơn trắng thật phản xạ ~80 %
+            color: (src.color ? src.color.clone() : new THREE.Color(0xf8fafc)).multiplyScalar(0.80), // sơn trắng thật phản xạ ~75–80 %
             roughness: 0.34,
             metalness: 0.0,
             clearcoat: 1.0,
@@ -869,9 +869,9 @@ export class ViosVehicle {
             shader.fragmentShader = shader.fragmentShader.replace(
               '#include <aomap_fragment>',
               '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= 0.55;\n\treflectedLight.indirectSpecular *= 0.3;'
-            ).replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.rgb = max(diffuseColor.rgb, vec3(0.022));'); // nhựa đen thật vẫn phản xạ 2–4 %, không đen tuyệt đối
+            ).replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.rgb = max(diffuseColor.rgb, vec3(0.034));'); // nhựa đen thật vẫn phản xạ 2–4 %, không đen tuyệt đối
           };
-          m.customProgramCacheKey = () => 'vios-cabin-occlusion2';
+          m.customProgramCacheKey = () => 'vios-cabin-occlusion3';
           if (m.envMapIntensity !== undefined) m.envMapIntensity = 0.6;
           // [SỬA] Nhựa nội thất trước đây bóng như kính (độ nhám 0,26) → nhựa mờ như xe thật
           m.roughness = 0.68;
@@ -2429,7 +2429,7 @@ export class ViosVehicle {
     }
     this.lightMats.brake.forEach((m) => {
       m.emissive.setHex(isBrake ? 0xff1e1e : (headLit ? 0xdc1414 : 0x000000));
-      m.emissiveIntensity = isBrake ? 3.8 : (headLit ? 1.85 : 0);
+      m.emissiveIntensity = isBrake ? 3.8 : (headLit ? 2.3 : 0);
     });
     this.lightMats.rev.forEach((m) => {
       m.emissive.setHex(isRev ? 0xffffff : 0x000000);

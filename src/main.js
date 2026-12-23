@@ -173,6 +173,8 @@ async function boot() {
     const pacer = new FramePacer(), elPace = document.getElementById('btn-pace');
     const paceText = () => { if (!elPace) return; elPace.textContent = pacer.enabled ? '🎞️ Khung hình: đều ~60 (mát máy)' : '🎞️ Khung hình: tối đa'; elPace.classList.toggle('active', pacer.enabled); };
     elPace?.addEventListener('click', () => { pacer.set(!pacer.enabled); paceText(); elPace.blur(); }); paceText();
+    const elMb = document.getElementById('btn-mblur'), mbText = () => { if (elMb) { elMb.textContent = `💨 Nhoè chuyển động: ${postfx.motion.on ? 'bật' : 'tắt'}`; elMb.classList.toggle('active', postfx.motion.on); } };
+    elMb?.addEventListener('click', () => { postfx.motion.set(!postfx.motion.on); mbText(); elMb.blur(); }); mbText();
     const perf = new PerfPanel({ renderer, mirrors, map, gfx, world, postfx, assets: map.assets, scene, gpu });
     // [MỚI khuôn thành phố] HUD: tên đường thật (OSM) khi ở Nha Trang; 3 bản đồ kia tính vùng theo toạ độ trước khi dời
     hud.otherOffset = OFS;
@@ -1035,7 +1037,8 @@ async function boot() {
         const accelPull = THREE.MathUtils.clamp(smoothLongG * 0.62, -0.45, 0.82);
         const latSwing = THREE.MathUtils.clamp(-smoothLatG * 0.52, -0.68, 0.68);
         const distNow = baseDist + accelPull + Math.min(0.65, speedKmh / 220);
-        const vib = speedKmh > 95 ? Math.min(0.025, (speedKmh - 95) / 3600) : 0;
+        // rung nhẹ theo mặt đường: nhựa rất ít, đất/sỏi nhiều hơn
+        const vib = (speedKmh > 95 ? Math.min(0.025, (speedKmh - 95) / 3600) : 0) + Math.min(1, speedKmh / 60) * (/sand|dirt|gravel/.test(car.surfaceName || '') ? 0.010 : 0.0018);
         const shakeX = (Math.sin(now * 0.055) * impactPulse * 0.16) + Math.sin(now * 0.09) * vib;
         const shakeY = (Math.cos(now * 0.072) * impactPulse * 0.12) + Math.cos(now * 0.11) * vib;
         if (introTimer < 1.6) {
@@ -1152,6 +1155,7 @@ async function boot() {
       }
       postfx.updateSunGlare(map.sunDir, map.sunColor);
       postfx.grading.uniforms.uSunGlare.value *= weather.sunMul * weather.sunMul; // mây che thì hết quầng nắng
+      postfx.motion.drive(player.active ? 0 : speedKmh, frameDt);
       postfx.setDrivingFX(player.active ? 0 : speedKmh, impactPulse, now / 1000);
       postfx.render(frameDt);
       perf.frame(frameDt, physMs, nSteps, performance.now() - tDraw0);

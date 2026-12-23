@@ -1,3 +1,4 @@
+import { MotionBlurPass } from './motion_blur.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -294,9 +295,16 @@ export class PostFX {
     this.chain.add('gtao', ORDER.SCREEN_SPACE, this.gtao, 'GTAO');
     this.chain.add('khong-khi', ORDER.SCREEN_SPACE + 20, this.atmos, 'không khí');
     this.chain.add('taa', ORDER.TAA, this.taa);
+    this.motion = new MotionBlurPass(this.taa);
+    this.chain.add('nhoe-chuyen-dong', ORDER.TAA + 10, this.motion);
 
     // Bloom nửa độ phân giải: ánh sáng mềm tương đương nhưng nhẹ ~4× chi phí fill-rate
     this.bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))), 0.30, 0.58, 0.94);
+    { // quầng sáng xét cả kênh màu mạnh nhất: đèn hậu đỏ, đèn vàng, đèn tín hiệu cũng toả sáng (lọc theo độ sáng chung thì đỏ chỉ tính 21 %)
+      const h = this.bloom.materialHighPassFilter, a = 'float v = luminance( texel.xyz );';
+      if (!h.fragmentShader.includes(a)) throw new Error('bộ lọc bloom của three.js đã đổi');
+      h.fragmentShader = h.fragmentShader.replace(a, 'float v = mix( luminance( texel.xyz ), max( texel.r, max( texel.g, texel.b ) ), 0.7 );');
+    }
     const bloomSetSize = this.bloom.setSize.bind(this.bloom);
     this.bloom.setSize = (sw, sh) =>
       bloomSetSize(Math.max(1, Math.floor(sw * 0.5)), Math.max(1, Math.floor(sh * 0.5)));
@@ -373,13 +381,14 @@ export class PostFX {
     this.grading.uniforms.uSharpen.value = 0; // làm nét và hạt phim do FSR1 lo ở bước cuối
     this.grading.uniforms.uGrain.value = 0;
     this.bloom.enabled = q !== 'low';
+    this.motion.allowed = q !== 'low';
     this.grading.enabled = q !== 'low';
   }
 
   setDrivingFX(speedKmh, impactPulse = 0, timeSec = 0) {
     const u = this.grading.uniforms;
     const sf = THREE.MathUtils.clamp((speedKmh - 60) / 95, 0, 1);
-    u.uSpeedFrac.value = sf * sf * (3 - 2 * sf);
+    u.uSpeedFrac.value = sf * sf * (3 - 2 * sf) * (this.motion.enabled ? 0.35 : 1); // có nhoè thật rồi thì bớt nhoè toả giả
     u.uImpactPulse.value = THREE.MathUtils.clamp(impactPulse, 0, 1);
     u.uTime.value = timeSec % 60;
   }

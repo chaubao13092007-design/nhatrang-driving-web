@@ -266,7 +266,7 @@ function makeCafeSetGeos() {
   return { tableGeo, stoolsGeo };
 }
 
-function makeUtilityPoleGeo() {
+export function makeUtilityPoleGeo() {
   // Cột điện bê tông ly tâm cao 8,6 m + gờ bậc thang + 2 xà thép ngang + sứ cách điện + hộp công tơ
   const pole = new THREE.CylinderGeometry(0.11, 0.17, 8.6, 7);
   pole.translate(0, 4.3, 0);
@@ -368,6 +368,62 @@ function pushDoubleQuad(pos, nor, uv, idx, px, py, pz, yaw, w, h, rect) {
   emitSide([[hw, -hh, -0.02], [-hw, -hh, -0.02], [-hw, hh, -0.02], [hw, hh, -0.02]], 0, 0, -1);
 }
 
+// Bụi cắt tỉa lá nhỏ 2–4 cm: lớp trong sẫm, lớp ngoài sáng, vài chùm hoa bông trang đỏ cam
+function makeTrimmedHedgeTex() {
+  return makeCanvasTex(512, 512, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const N = 1500;
+    for (let i = 0; i < N; i++) {
+      const u = i / N, a = i * 2.39996, r = Math.sqrt(h01(i * 1.7)) * (1 - 0.12 * h01(i * 3.9)), cx = w / 2 + Math.cos(a) * r * 232, cy = h * 0.56 + Math.sin(a) * r * 205, top = 1 - cy / h, L = 9 + h01(i * 5.1) * 8;
+      const li = 9 + 17 * u + 11 * top + h01(i * 7.3) * 7, hue = 92 + h01(i * 2.9) * 26;
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(h01(i * 9.7) * 6.283); ctx.fillStyle = `hsl(${hue},${30 + h01(i * 4.3) * 16}%,${li}%)`;
+      ctx.beginPath(); ctx.ellipse(0, 0, L, L * 0.45, 0, 0, 6.283); ctx.fill(); ctx.restore();
+    }
+    for (let b = 0; b < 7; b++) { const x = 90 + h01(b * 3.3) * 330, y = 110 + h01(b * 6.1) * 190; for (let k = 0; k < 9; k++) { ctx.fillStyle = `hsl(${6 + h01(b * 9 + k) * 14},72%,${36 + h01(b + k * 3) * 14}%)`; ctx.beginPath(); ctx.arc(x + (h01(b * 5 + k) - 0.5) * 22, y + (h01(b * 7 + k * 2) - 0.5) * 16, 3.4, 0, 6.283); ctx.fill(); } }
+  });
+}
+
+// Dải phân cách Trần Phú: luống cây liền mạch có viền bê tông thấp, đất phủ cỏ và hàng bụi cắt tỉa trồng dày (bề rộng, vị trí theo bản
+// đồ); chừa trống ở ngã tư và lối quay đầu.
+function buildMedianPlanting(group, route, med, inRoad, yPlaza) {
+  const pts = []; // điểm giữa dải mỗi ~0,9 m: [x, z, nửa bề rộng luống, hướng] hoặc null chỗ hở
+  let acc = 0;
+  for (let i = 0; i < route.length - 1; i++) {
+    const [ax, az] = route[i], [bx, bz] = route[i + 1], dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), [m0, w0] = med[i] || [0, 0], [m1, w1] = med[i + 1] || [0, 0];
+    if (L < 0.5) continue;
+    for (; acc < L; acc += 0.9) {
+      const t = acc / L, o = m0 + (m1 - m0) * t, w = w0 + (w1 - w0) * t, x = ax + dx * t + dz / L * o, z = az + dz * t - dx / L * o;
+      pts.push(m0 && m1 && Math.min(w0, w1) > 1 && !(inRoad && inRoad(x, z) > -0.4) ? [x, z, Math.min(1.1, w / 2 - 0.32), Math.atan2(dx, dz)] : null);
+    }
+    acc -= L;
+  }
+  // bỏ khúc ngắn dưới 6 m, thu nhỏ hai đầu mỗi luống
+  for (let i = 0; i < pts.length;) { if (!pts[i]) { i++; continue; } let j = i; while (pts[j]) j++; if (j - i < 8) pts.fill(null, i, j); else for (const k of [i, j - 1]) pts[k][2] *= 0.45; i = j; }
+  const pos = [], col = [], cb = new THREE.Color(0x918d85), so = new THREE.Color(0x2f3a1d), put = (p, y, c) => { pos.push(p[0], y, p[1]); col.push(c.r, c.g, c.b); };
+  const at = (p, o) => [p[0] - Math.cos(p[3]) * o, p[1] + Math.sin(p[3]) * o], H = yPlaza + 0.13;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1]; if (!a || !b) continue;
+    for (const [o0, y0, o1, y1, c] of [[1, yPlaza, 1, H, cb], [1, H, 0.86, H, cb], [0.86, H - 0.012, -0.86, H - 0.012, so], [-0.86, H, -1, H, cb], [-1, H, -1, yPlaza, cb]]) {
+      const p = at(a, a[2] * o0), q = at(a, a[2] * o1), r = at(b, b[2] * o0), s = at(b, b[2] * o1);
+      put(p, y0, c); put(r, y0, c); put(s, y1, c); put(p, y0, c); put(s, y1, c); put(q, y1, c);
+    }
+  }
+  if (!pos.length) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  const bed = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, side: THREE.DoubleSide })); bed.name = 'NT_luong_phan_cach'; bed.receiveShadow = true; bed.layers.set(LAYER_MAIN_ONLY); group.add(bed);
+  // bụi cây: 3 tấm lá chéo nhau, cao 45–80 cm; chia đoạn ~120 m để cắt khung nhìn
+  const cards = [0, 1, 2].map((k) => { const c = new THREE.PlaneGeometry(1.3, 0.92); c.rotateX((k - 1) * 0.16); c.rotateY(k * Math.PI / 3); c.translate(0, 0.40, 0); return toNI(c); });
+  const sg = mergeGeometries(cards, false); { const n = sg.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, n.getX(i) * 0.4, 0.9, n.getZ(i) * 0.4); } // pháp tuyến hướng lên: tán nhận nắng đều, không lộ từng tấm
+  const mat = new THREE.MeshStandardMaterial({ map: makeTrimmedHedgeTex(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.85 }), D = new THREE.Object3D(), C = new THREE.Color();
+  for (let i0 = 0; i0 < pts.length; i0 += 134) {
+    const L = []; for (let i = i0; i < Math.min(pts.length, i0 + 134); i++) if (pts[i]) { const p = pts[i]; for (const s of p[2] > 0.72 ? [-0.42, 0.42] : [0]) L.push([...at(p, s * p[2] + (h01(i * 3.7 + s) - 0.5) * 0.14), i * 2 + (s > 0 ? 1 : 0)]); }
+    if (!L.length) continue;
+    const m = new THREE.InstancedMesh(sg, mat, L.length);
+    L.forEach(([x, z, k], i) => { D.position.set(x, H - 0.03, z); D.rotation.set(0, h01(k * 7.9) * 6.28, 0); const sc = 0.62 + h01(k * 3.1) * 0.36; D.scale.set(sc * 1.08, sc * (Math.floor(k / 60) % 3 ? 0.82 : 1.05), sc * 1.08); D.updateMatrix(); m.setMatrixAt(i, D.matrix); const v = 0.62 + h01(k * 5.3) * 0.34; m.setColorAt(i, C.setRGB(v * 0.92, v, v * 0.80)); });
+    m.name = 'NT_bui_phan_cach'; m.receiveShadow = true; m.userData.ignoreGTAO = true; m.layers.set(LAYER_MAIN_ONLY); m.computeBoundingSphere(); group.add(m);
+  }
+}
+
 export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = null, yPlaza = 0.15 }) {
   const group = new THREE.Group();
   group.name = 'NT_StreetLife';
@@ -464,7 +520,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
           if (medIdx % 2 === 0) medianBanners.push({ x: mx, z: mz, yaw });
           let nearOpening = false;
           for (const nz of noseZs) if (Math.abs(cz - nz) < 16) nearOpening = true;
-          if (!nearOpening && Math.abs(cz + 68) > 22) medianBeds.push({ x: mx, z: mz, yaw, seed: medIdx });
+          if (!nearOpening && Math.abs(cz + 68) > 22) medianBeds.push({ x: mx, z: mz, yaw, seed: medIdx, w: Math.min(w0, w1) });
         }
         // Đầu dải phân cách sọc đỏ–trắng chéo tại các khe mở chính
         for (const nz of noseZs) {
@@ -771,18 +827,19 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
     group.add(mBan);
   }
 
+  medianBeds.length = 0; // luống dải phân cách nay liền mạch theo đường (mục 7)
   if (medianBeds.length) {
     // Cụm cây bụi nhiệt đới & hoa vàng/hoa giấy botanical alpha-cutout trên dải cỏ OSM (bỏ khối cầu đa diện nhẵn!)
     const shParts = [];
-    const centers = [-5.4, -3.6, -1.8, 0, 1.8, 3.6, 5.4];
-    for (let ci = 0; ci < centers.length; ci++) {
-      const sz = centers[ci];
-      const sc = 1.05 + (ci % 3) * 0.14;
+    // luống dài 25 m trồng dày như hàng bông trang / chuỗi ngọc cắt tỉa thật, giữa hai cột đèn
+    for (let ci = 0; ci < 27; ci++) {
+      const sz = (ci - 13) * 0.94 + (h01(ci * 5.7) - 0.5) * 0.3;
+      const sc = 0.62 + h01(ci * 3.3) * 0.34;
       for (let k = 0; k < 3; k++) {
         const card = new THREE.PlaneGeometry(1.45 * sc, 1.08 * sc).toNonIndexed();
         card.rotateX(-0.18 + (k - 1) * 0.14);
         card.rotateY((k * Math.PI) / 3 + ci * 0.55);
-        card.translate((k - 1) * 0.12, 0.44 * sc, sz);
+        card.translate((k - 1) * 0.12 + (h01(ci * 9.1) - 0.5) * 0.25, 0.10 + 0.42 * sc, sz);
         shParts.push(card);
       }
     }
@@ -795,6 +852,16 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
       side: THREE.DoubleSide,
       roughness: 0.82,
     });
+    // viền bê tông thấp + đất trồng phủ cỏ (trước đây bụi cây như cắm thẳng lên nền gạch)
+    const curbG = new THREE.BoxGeometry(1, 0.14, 25.6); curbG.translate(0, 0.07, 0);
+    const soilG = new THREE.PlaneGeometry(0.86, 25.4, 1, 1); soilG.rotateX(-Math.PI / 2); soilG.translate(0, 0.146, 0);
+    const mCurb = new THREE.InstancedMesh(curbG, new THREE.MeshStandardMaterial({ color: 0x8d8a82, roughness: 0.9 }), medianBeds.length);
+    const mSoil = new THREE.InstancedMesh(soilG, new THREE.MeshStandardMaterial({ color: 0x2e3a1c, roughness: 0.97 }), medianBeds.length);
+    medianBeds.forEach((b, i) => {
+      dummy.position.set(b.x, yPlaza, b.z); dummy.rotation.set(0, b.yaw, 0); dummy.scale.set(Math.max(0.5, Math.min(1.5, b.w - 0.35)), 1, 1); dummy.updateMatrix();
+      mCurb.setMatrixAt(i, dummy.matrix); mSoil.setMatrixAt(i, dummy.matrix);
+    });
+    for (const m of [mCurb, mSoil]) { m.receiveShadow = true; m.layers.set(LAYER_MAIN_ONLY); group.add(m); }
     const mShrub = new THREE.InstancedMesh(shrubGeo, shrubMat, medianBeds.length);
     for (let i = 0; i < medianBeds.length; i++) {
       const b = medianBeds[i];
@@ -1137,40 +1204,9 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
   group.add(mBoatHull, mBoatCab);
 
   // 7) Cụm bụi cây nhiệt đới tự nhiên (tụ cụm ngẫu nhiên, thay hàng khóm hoa đều 7 m!) + 64 nắp cống rãnh đường Trần Phú
-  const grassTex = makeCanvasTex(128, 128, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    for (let i = 0; i < 38; i++) {
-      const bx = 10 + (i / 37) * (w - 20);
-      const bh = 44 + h01(i * 4.3) * 62;
-      const lean = (h01(i * 9.1) - 0.5) * 36;
-      ctx.strokeStyle = i % 3 === 0 ? '#274f24' : (i % 3 === 1 ? '#36642b' : '#497834');
-      ctx.lineWidth = 4 + h01(i * 2.1) * 3.2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(bx, h - 2);
-      ctx.quadraticCurveTo(bx + lean * 0.45, h - bh * 0.55, bx + lean, h - bh);
-      ctx.stroke();
-    }
-    for (let k = 0; k < 4; k++) {
-      const fx = 28 + h01(k * 7.7) * 72;
-      const fy = 46 + h01(k * 5.9) * 42;
-      ctx.fillStyle = k % 2 === 0 ? '#db2777' : '#eab308';
-      ctx.beginPath(); ctx.arc(fx, fy, 3.6, 0, Math.PI * 2); ctx.fill();
-    }
-  });
-  const gP1 = new THREE.PlaneGeometry(1.05, 0.52); gP1.translate(0, 0.24, 0);
-  const gP2 = new THREE.PlaneGeometry(1.05, 0.52); gP2.rotateY(Math.PI * 0.5); gP2.translate(0, 0.24, 0);
-  const grassGeo = mergeGeometries([toNI(gP1), toNI(gP2)], false);
-  const grassMat = new THREE.MeshStandardMaterial({
-    map: grassTex,
-    alphaTest: 0.4,
-    side: THREE.DoubleSide,
-    roughness: 0.90,
-  });
-  const grassPts = [];
   const drainPts = [];
   if (tpRoute.length > 4) {
-    let acc = 0, dAcc = 0;
+    let dAcc = 0;
     for (let i = 1; i < tpRoute.length; i++) {
       const a = tpRoute[i - 1], b = tpRoute[i];
       if (a[1] < -2120 || b[1] < -2120) continue; // bỏ qua Cầu Trần Phú
@@ -1179,21 +1215,6 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
       if (len < 0.5) continue;
       const lx = dz / len, lz = -dx / len; // trái = dải phân cách; phải (-lx,-lz) = bó vỉa biển
       const yaw = Math.atan2(dx, dz);
-      // Rải cụm bụi tụ nhóm tự nhiên (2–3 bụi/cụm, bước nhảy ngẫu nhiên)
-      let t = acc;
-      while (t < len && grassPts.length < 420) {
-        const u = t / len;
-        const cx = a[0] + dx * u + lx * 6.2;
-        const cz = a[1] + dz * u + lz * 6.2;
-        const cl = 2 + (grassPts.length % 2);
-        for (let k = 0; k < cl && grassPts.length < 420; k++) {
-          const jx = (h01(grassPts.length * 4.7 + k) - 0.5) * 1.4;
-          const jz = (h01(grassPts.length * 8.1 + k) - 0.5) * 2.2;
-          grassPts.push({ x: cx + jx, z: cz + jz, s: 0.65 + h01(grassPts.length * 3.1) * 0.62, yaw: h01(grassPts.length * 7.9) * Math.PI });
-        }
-        t += 4.2 + h01(grassPts.length * 6.3) * 5.8;
-      }
-      acc = Math.max(0, t - len);
       // 64 nắp cống thoát nước gang sát bó vỉa phải đường Trần Phú
       let dt = dAcc;
       while (dt < len && drainPts.length < 64) {
@@ -1204,22 +1225,7 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
       dAcc = Math.max(0, dt - len);
     }
   }
-  if (grassPts.length) {
-    const mGrass = new THREE.InstancedMesh(grassGeo, grassMat, grassPts.length);
-    for (let i = 0; i < grassPts.length; i++) {
-      const g = grassPts[i];
-      dummy.position.set(g.x, 0.14, g.z);
-      dummy.rotation.set(0, g.yaw, 0);
-      dummy.scale.set(g.s, g.s, g.s);
-      dummy.updateMatrix();
-      mGrass.setMatrixAt(i, dummy.matrix);
-    }
-    mGrass.instanceMatrix.needsUpdate = true;
-    mGrass.castShadow = false;
-    mGrass.receiveShadow = true;
-    mGrass.layers.set(LAYER_MAIN_ONLY);
-    group.add(mGrass);
-  }
+  buildMedianPlanting(group, tpRoute, tpMed, inRoad, yPlaza);
   if (drainPts.length) {
     const drainTex = makeCanvasTex(64, 64, (ctx, w, h) => {
       ctx.fillStyle = '#262b31'; ctx.fillRect(0, 0, w, h);
@@ -1256,7 +1262,6 @@ export function buildNhaTrangStreetLife({ parent, cityData, poiData, inRoad = nu
       wireSegs: wireVerts.length / 6,
       beachSets: beachCount,
       bayBoats: boatCount,
-      medianGrass: grassPts.length,
       stormDrains: drainPts.length,
       drainPoints: drainPts, // vị trí nắp cống, cho vật lý mặt đường
     },

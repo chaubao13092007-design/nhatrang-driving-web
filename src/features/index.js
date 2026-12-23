@@ -25,3 +25,4 @@ import './replay.js';
 import './photo_mode.js';
 import './body_dirt.js';
 import './forest_debris.js';
+import './street_dress.js';

@@ -37,7 +37,7 @@ registerFeature({
     _p.copy(car.carGroup.position); _p.y += 0.6;
     // ẩn thân xe nhưng GIỮ 2 đèn pha: số đèn trong cảnh đổi là mọi shader phải biên dịch lại một bản riêng (khựng vài giây)
     if (body.length !== car.carGroup.children.length) body = car.carGroup.children.slice();
-    hide.length = 6;
+    hide.length = 7; hide[6] = map.skyLayers?.stars || null; // sao vẽ bằng chấm cỡ cố định: vào ảnh phản chiếu nhỏ thì thành đốm to loang lổ trên kính
     for (const c of body) if (!c.isLight) hide.push(c);
     hide[0] = null; hide[1] = car.contactShadow; hide[2] = weather.rainMesh; hide[3] = weather.splashMesh;
     hide[4] = vfx.smokePoints; hide[5] = player.active ? null : player.root || null;

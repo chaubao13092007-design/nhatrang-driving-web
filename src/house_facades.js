@@ -461,9 +461,9 @@ function makeDetailMaterial(thin) {
   m.userData.uShift = { value: 0 };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uShift = m.userData.uShift;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vHf;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHf = uv;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vHf; varying vec3 vHfW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHf = uv; vHfW = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vHf;\nuniform float uShift;\nfloat hfRough;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vHf; varying vec3 vHfW;\nuniform float uShift;\nfloat hfRough;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           float code = floor(vColor.a * 255.0 + 0.5);
@@ -496,10 +496,15 @@ function makeDetailMaterial(thin) {
             if (h < 0.16 + 0.5 * smoothstep(0.2, 0.6, vHf.y)) discard;
             diffuseColor.rgb *= 0.6 + 1.1 * h;
           }
+          float gh = vHfW.y - 0.15;
+          if (gh < 1.4 && !(code > 10.0 && code < 30.0)) { // chân tường, cửa cuốn bám bụi
+            float gn = 0.5 + 0.25 * sin((vHfW.x + vHfW.z) * 2.3) + 0.25 * sin((vHfW.x - vHfW.z) * 5.9 + 1.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5 + vec3(0.028, 0.023, 0.017), 0.55 * smoothstep(0.22 + 0.55 * gn, 0.0, gh)) * mix(0.82, 1.0, smoothstep(0.0, 1.3, gh));
+          }
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + hfRough, 0.05, 1.0);');
   };
-  m.customProgramCacheKey = () => 'ntFront2' + (thin ? 't' : 's');
+  m.customProgramCacheKey = () => 'ntFront3' + (thin ? 't' : 's');
   return m;
 }
 
