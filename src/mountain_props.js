@@ -32,7 +32,12 @@ export function buildMountainProps(M, addHeadlightRetro, text = {}) {
   CODES.forEach((k, i) => { c.save(); c.translate((i % COLS) * S + S / 2, Math.floor(i / COLS) * S + S / 2); c.beginPath(); c.rect(-S / 2, -S / 2, S, S); c.clip(); paint(c, k, L); c.restore(); });
   const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const plate = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.42, side: THREE.DoubleSide }); plate.name = 'Bien_deo';
-  if (addHeadlightRetro) { plate.onBeforeCompile = (sh) => addHeadlightRetro(sh, 'diffuseColor.rgb * 0.55'); plate.customProgramCacheKey = () => 'mtBien1'; }
+  // lưng biển là tôn xám: người chiều ngược lại không đọc thấy hình lật
+  plate.onBeforeCompile = (sh) => {
+    if (addHeadlightRetro) addHeadlightRetro(sh, 'diffuseColor.rgb * (gl_FrontFacing ? 0.55 : 0.03)');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.30, 0.31, 0.32);');
+  };
+  plate.customProgramCacheKey = () => 'mtBien2';
 
   const pos = [], nor = [], uv = [], idx = [], poles = [], mirrors = [], v = new THREE.Vector3();
   // dir = 1: mặt biển quay về người đang LÊN đèo; -1: về người đang xuống
@@ -40,7 +45,7 @@ export function buildMountainProps(M, addHeadlightRetro, text = {}) {
     const px = -R.tz[i], pz = R.tx[i], x = R.x[i] + px * lat, z = R.z[i] + pz * lat, g = Math.max(f.height(x, z), R.y[i] - 1.2), a = Math.atan2(-R.tx[i] * dir, -R.tz[i] * dir) + turn, cs = Math.cos(a), sn = Math.sin(a), q = CODES.indexOf(code), flip = turn === 9 ? -1 : 1;
     const u0 = (q % COLS) / COLS, v1 = 1 - Math.floor(q / COLS) / ROWS, b = pos.length / 3;
     for (const [m, k] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(x + m * w * cs + 0.05 * sn, R.y[i] + y + k * h, z - m * w * sn + 0.05 * cs); nor.push(sn, 0, cs); uv.push(u0 + ((m * flip + 1) / 2) / COLS, v1 - ((1 - k) / 2) / ROWS); }
-    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    if (w < 0) idx.push(b, b + 2, b + 1, b, b + 3, b + 2); else idx.push(b, b + 1, b + 2, b, b + 2, b + 3); // w âm = hình lật: giữ mặt trước đúng phía
     const wide = w > 0.8; for (const o of wide ? [-w * 0.7, w * 0.7] : [0]) poles.push([x + o * cs, g - 0.3, z - o * sn, R.y[i] + y + h * 0.8 - g + 0.3]);
   };
   const right = (i) => (R.hill[i] > 0 ? R.w[i] + SHOULDER + DITCH + 0.55 : R.w[i] + SHOULDER + 0.45), left = (i) => -(R.hill[i] < 0 ? R.w[i] + SHOULDER + DITCH + 0.55 : R.w[i] + SHOULDER + 0.45);
@@ -64,11 +69,7 @@ export function buildMountainProps(M, addHeadlightRetro, text = {}) {
     for (let k = 0; k < 16; k++) {
       const q = Math.max(4, Math.min(n - 5, i + out * k)), lat = dir > 0 ? right(q) : left(q), x = R.x[q] - R.tz[q] * lat, z = R.z[q] + R.tx[q] * lat;
       if (poles.some((p) => Math.hypot(p[0] - x, p[2] - z) < 6) && k < 15) continue;
-      const b = pos.length / 3; sign(q, lat, code, dir);
-      // lưng biển xám (vật liệu hai mặt: không để người chiều ngược lại đọc thấy hình lật)
-      const u = (CODES.indexOf('BACK') % COLS + 0.5) / COLS, v = 1 - (Math.floor(CODES.indexOf('BACK') / COLS) + 0.5) / ROWS, m = pos.length / 3;
-      for (let j = b; j < b + 4; j++) { pos.push(pos[j * 3] - nor[j * 3] * 0.02, pos[j * 3 + 1], pos[j * 3 + 2] - nor[j * 3 + 2] * 0.02); nor.push(-nor[j * 3], 0, -nor[j * 3 + 2]); uv.push(u, v); }
-      idx.push(m, m + 2, m + 1, m, m + 3, m + 2);
+      sign(q, lat, code, dir);
       noPass++;
       return;
     }

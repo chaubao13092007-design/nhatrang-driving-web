@@ -18,7 +18,7 @@ import { makeTreeKit, buildStreetTrees, buildCoconutPalms, updateTreeLOD } from 
 //   assets/models/nt_city_water.glb      : mặt biển + sông hồ
 //   assets/data/nt_city.json             : cây, đèn, đèn tín hiệu, mốc công trình, tên đường, điểm xuất phát
 // Toạ độ: 1 đơn vị = 1 m, +X đông, +Z nam; gốc = tâm Tháp Trầm Hương.
-const UV_SCALE = 0.12;
+const UV_SCALE = 0.42; // một ô ảnh nhựa = 2,4 m → hạt đá 1–2 cm như thật (trước 8,3 m: hạt to 8 cm)
 // [HIỆU NĂNG] lớp 1: vật chỉ camera chính thấy — gương (lớp 0) bỏ qua, lượt vẽ bóng (lớp 0) cũng bỏ qua
 export const LAYER_MAIN_ONLY = 1; // texture nhựa lặp ~8,3 m (khớp đường spline cũ)
 
@@ -61,7 +61,7 @@ function makeRoadMaterial(asphaltMat) {
   const m = asphaltMat.clone();
   m.vertexColors = true;
   m.flatShading = true;
-  if (m.normalScale) m.normalScale = new THREE.Vector2(0.18, 0.18);
+  if (m.normalScale) m.normalScale = new THREE.Vector2(0.45, 0.45);
   const roadUniforms = {
     uNight: { value: 0.0 },
     uSunset: { value: 0.0 },
@@ -151,7 +151,12 @@ function makeRoadMaterial(asphaltMat) {
           // Phong hoá mặt đường thực tế (ETS2/BeamNG): mảng loang tối & vệt mòn (vết nứt, miếng vá: road_decals.js)
           float _tarPatch = smoothstep(0.67, 0.74, rdNoise(vRdWPos.xz * 0.085 + 4.2)) * smoothstep(0.52, 0.70, rdNoise(vRdWPos.xz * 0.23 - 2.1));
           float _trackDark = mix(1.03, 0.87, _rdTrack) * (1.0 - _tarPatch * 0.16);
-          vec3 _asph = mix(diffuseColor.rgb, vec3(0.140, 0.148, 0.160), 0.58) * _trackDark * (1.0 + _rdMacro + _rdMicro);
+          #ifdef USE_MAP
+            // trộn lần lấy mẫu thứ hai xoay lệch: không lộ ô ảnh lặp
+            float _tl = smoothstep(0.35, 0.65, rdNoise(vRdWPos.xz * 0.21 + 9.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * texture2D(map, mat2(0.8, 0.6, -0.6, 0.8) * vMapUv * 0.83 + 0.37).rgb, _tl);
+          #endif
+          vec3 _asph = mix(diffuseColor.rgb, vec3(0.145, 0.147, 0.150), 0.58) * _trackDark * (1.0 + _rdMacro + _rdMicro);
           _rdPaint = vColor.a;
           float _pFade = 1.0 - smoothstep(115.0, 250.0, _rdDist);
           float _pBase = rdNoise(vRdWPos.xz * 0.052 + vec2(1.4, -0.8)) * 0.62 + rdNoise(vRdWPos.xz * 0.16 + vec2(3.1, -1.7)) * 0.28 + rdNoise(vRdWPos.xz * 0.44) * 0.10;
@@ -258,7 +263,7 @@ function makeRoadMaterial(asphaltMat) {
         }`
       );
   };
-  m.customProgramCacheKey = () => 'ntRoad12';
+  m.customProgramCacheKey = () => 'ntRoad13';
   return m;
 }
 

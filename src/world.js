@@ -46,21 +46,22 @@ const VISTA_SCALE = STUD * 3.5 * 2.28;
 
 // [SỬA chân thật] Bầu trời Preetham (Sky.js) cho ra độ sáng rất lớn (mẫu của three dùng phơi sáng 0,5). Thêm hệ số
 // uSkyGain để hạ độ sáng trời nhìn thấy VÀ trời dùng để nướng phản chiếu, giữ hai thứ khớp nhau.
-function addSkyGain(sky) {
+// desat: ánh sáng trời dùng để chiếu bóng râm pha thêm phần hắt từ nhà, đất, mây → bớt xanh gắt (ảnh chụp thật: bóng râm chỉ hơi xanh)
+function addSkyGain(sky, desat = 0) {
   const m = sky.material;
   m.uniforms.uSkyGain = { value: 1 };
   m.fragmentShader = m.fragmentShader
     .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float uSkyGain;')
-    .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * uSkyGain, 1.0 );');
+    .replace('gl_FragColor = vec4( retColor, 1.0 );', `gl_FragColor = vec4( mix(retColor, vec3(dot(retColor, vec3(0.2126, 0.7152, 0.0722))), ${desat.toFixed(2)}) * uSkyGain, 1.0 );`);
   m.needsUpdate = true;
 }
 
 // [SỬA chân thật] Thông số ánh sáng theo giờ. skyGain: độ sáng trời; hemi/fill: ánh sáng nền phụ; exposure: phơi sáng;
 // fog: mật độ sương FogExp2; groundRad: độ sáng mặt đất trong ảnh phản chiếu (thay nửa dưới trời Preetham vốn sáng như trời).
 const TIME_PRESETS = {
-  dawn: { elev: 14, azim: 85, sun: 3.4, sunCol: 0xffe2b5, ambSky: 0xd0e8fb, ambGround: 0x6b6258, fogCol: 0xcbe0ef,
+  dawn: { elev: 14, azim: 85, sun: 3.4, sunCol: 0xffe2b5, ambSky: 0xdde8f0, ambGround: 0x6b6258, fogCol: 0xcbe0ef,
     skyGain: 0.24, hemi: 0.36, fill: 0.04, exposure: 1.08, fog: 0.00024, groundRad: [0.12, 0.10, 0.08] },
-  noon: { elev: 52, azim: 112, sun: 5.0, sunCol: 0xfff7e2, ambSky: 0xb8dcff, ambGround: 0x736b5e, fogCol: 0xafd0ee,
+  noon: { elev: 52, azim: 112, sun: 5.0, sunCol: 0xfff7e2, ambSky: 0xdbe8f2, ambGround: 0x736b5e, fogCol: 0xafd0ee,
     skyGain: 0.21, hemi: 0.30, fill: 0.03, exposure: 0.96, fog: 0.00018, groundRad: [0.30, 0.29, 0.26] },
   sunset: { elev: 11, azim: 265, sun: 3.4, sunCol: 0xffa05e, ambSky: 0xfed7aa, ambGround: 0x6b5a4c, fogCol: 0xd8a88c,
     skyGain: 0.30, hemi: 0.31, fill: 0.03, exposure: 1.28, fog: 0.00026, groundRad: [0.10, 0.075, 0.055] },
@@ -219,7 +220,7 @@ export class OpenWorldMap {
     if (this.pmrem) {
       const envScene = new THREE.Scene();
       const envSky = new Sky();
-      addSkyGain(envSky);
+      addSkyGain(envSky, isNight ? 0 : mode === 'sunset' ? 0.35 : 0.55);
       envSky.scale.setScalar(100);
       envSky.material.uniforms['turbidity'].value = u['turbidity'].value;
       envSky.material.uniforms['rayleigh'].value = u['rayleigh'].value;
