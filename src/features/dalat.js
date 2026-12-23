@@ -3,6 +3,7 @@ import { registerFeature } from '../core/features.js';
 import { makeForestKit, ForestField } from '../forest_kit.js';
 import { LAYER_MAIN_ONLY } from '../city_nt.js';
 import { buildDaLat } from '../dalat_market.js';
+import { setPlateProvince } from '../vehicles_ai.js';
 import { freezeTree } from '../core/static_group.js';
 import { singlePass } from '../core/render_tweaks.js';
 
@@ -37,10 +38,10 @@ registerFeature({
   onPresetChange(name, ctx) { ctx?.map?.daLat?.setQuality(name); field?.setQuality(Math.min(1, LEVEL[name] ?? 1)); },
   update(dt, ctx) {
     const R = ctx.map.daLat; if (field) field.group.visible = !!ctx.map.inDaLat; if (!R) return;
-    if (!ctx.map.inDaLat) { trong = false; return; }
+    if (!ctx.map.inDaLat) { if (trong) setPlateProvince('79'); trong = false; return; }
     const c = ctx.camera.position, xa = Math.hypot(c.x - lx, c.z - lz) > 120; lx = c.x; lz = c.z;
     if (!trong) { // vừa tới: chợ đêm thì phải là ban đêm (người chơi đổi giờ lại được)
-      trong = true; const s = document.getElementById('time-select'); if (s && s.value !== 'night' && !ctx.map._isNight) { s.value = 'night'; s.dispatchEvent(new Event('change')); }
+      trong = true; setPlateProvince('49'); const s = document.getElementById('time-select'); if (s && s.value !== 'night' && !ctx.map._isNight) { s.value = 'night'; s.dispatchEvent(new Event('change')); }
       ctx.minimap?.setAlt?.(...(R.mini ||= R.minimap()));
     }
     if (!field) cay(ctx, R); if (xa) field.prime(ctx.camera);

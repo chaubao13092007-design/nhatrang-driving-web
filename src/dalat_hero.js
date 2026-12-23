@@ -39,18 +39,18 @@ export function noi(p, d, kin = true) { // nới đa giác ra ngoài d mét (đa
   for (let i = 0; i < (kin ? n : n - 1); i++) { const a = p[i], b = p[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; N.push([(b[1] - a[1]) / L, -(b[0] - a[0]) / L]); }
   return p.map((q, i) => { const a = N[kin ? (i - 1 + n) % n : Math.max(0, i - 1)], b = N[kin ? i : Math.min(n - 2, i)], k = 1 / Math.max(0.35, 1 + a[0] * b[0] + a[1] * b[1]); return [q[0] + (a[0] + b[0]) * d * k, q[1] + (a[1] + b[1]) * d * k]; });
 }
-const mai = (B, p, y, hex) => { // mặt nằm
+export const mai = (B, p, y, hex) => { // mặt nằm
   const s = new THREE.Shape(p.map((q) => new THREE.Vector2(q[0], -q[1]))), g = new THREE.ShapeGeometry(s); g.rotateX(-Math.PI / 2); B.geo(g, hex, 0, y, 0);
 };
-const tuong = (B, p, y0, y1, hex, kin = true) => { for (let i = 0; i < (kin ? p.length : p.length - 1); i++) { const a = p[i], b = p[(i + 1) % p.length]; B.quad([[b[0], y0, b[1]], [a[0], y0, a[1]], [a[0], y1, a[1]], [b[0], y1, b[1]]], hex); } };
-const dai = (B, p, y0, y1, d, hex, kin = true) => { // gờ nhô d mét quanh nhà (đáy + mặt đứng + nắp)
+export const tuong = (B, p, y0, y1, hex, kin = true) => { for (let i = 0; i < (kin ? p.length : p.length - 1); i++) { const a = p[i], b = p[(i + 1) % p.length]; B.quad([[b[0], y0, b[1]], [a[0], y0, a[1]], [a[0], y1, a[1]], [b[0], y1, b[1]]], hex); } };
+export const dai = (B, p, y0, y1, d, hex, kin = true) => { // gờ nhô d mét quanh nhà (đáy + mặt đứng + nắp)
   const o = noi(p, d, kin); tuong(B, o, y0, y1, hex, kin);
   for (let i = 0; i < (kin ? p.length : p.length - 1); i++) { const j = (i + 1) % p.length, a = p[i], b = p[j], c = o[j], e = o[i]; B.quad([[a[0], y1, a[1]], [b[0], y1, b[1]], [c[0], y1, c[1]], [e[0], y1, e[1]]], hex); B.quad([[b[0], y0, b[1]], [a[0], y0, a[1]], [e[0], y0, e[1]], [c[0], y0, c[1]]], hex); }
   if (!kin) for (const [i, f] of [[0, 1], [p.length - 1, 0]]) { const a = p[i], c = o[i], q = [[a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]]]; B.quad(f ? q.reverse() : q, hex); }
 };
 
 // Tường dán ảnh lặp: gom theo vật liệu
-class Vach {
+export class Vach {
   constructor() { this.m = new Map(); }
   add(mat, p, y0, y1, uM, vM, kin = true, u0 = 0) {
     let b = this.m.get(mat); if (!b) this.m.set(mat, b = { p: [], n: [], u: [], i: [] });
@@ -73,7 +73,7 @@ class Vach {
 }
 
 // ---------------------------------------------------------------- ảnh mặt tiền: 8 nhịp × 4 tầng, kèm ảnh phát sáng
-function anh(ve, name, cw = 128, ch = 128, rough = 0.8) {
+export function anh(ve, name, cw = 128, ch = 128, rough = 0.8) {
   const mk = () => { const c = document.createElement('canvas'); c.width = cw * 8; c.height = ch * 4; return c; };
   const A = mk(), E = mk(), a = A.getContext('2d'), e = E.getContext('2d'); e.fillStyle = '#000'; e.fillRect(0, 0, E.width, E.height);
   for (let j = 0; j < 4; j++) for (let i = 0; i < 8; i++) { a.save(); e.save(); a.translate(i * cw, j * ch); e.translate(i * cw, j * ch); a.beginPath(); a.rect(0, 0, cw, ch); a.clip(); ve(a, e, cw, ch, h01(i * 13.7 + j * 71.3 + name.length), i, j); a.restore(); e.restore(); }
@@ -82,7 +82,7 @@ function anh(ve, name, cw = 128, ch = 128, rough = 0.8) {
   const m = new THREE.MeshStandardMaterial({ map: T(A), emissiveMap: T(E), emissive: 0xffffff, emissiveIntensity: 0, roughness: rough }); m.name = 'DL_' + name; m.userData.dem = 0.95; return m;
 }
 const AM = ['#ffd08a', '#ffe2b0', '#f6f1e2', '#cfe3ff'];
-function cua(a, e, x, y, w, h, r, { khung = '#4a3328', kinh = '#26313a', sang = 0.35, vom = false, giua = true, mau } = {}) {
+export function cua(a, e, x, y, w, h, r, { khung = '#4a3328', kinh = '#26313a', sang = 0.35, vom = false, giua = true, mau } = {}) {
   const lit = r < sang, col = mau || AM[Math.floor(h01(r * 991) * 4)], path = (c, p) => { c.beginPath(); if (vom) { c.moveTo(x - p, y + h + p); c.lineTo(x - p, y + w / 2); c.arc(x + w / 2, y + w / 2, w / 2 + p, Math.PI, 0); c.lineTo(x + w + p, y + h + p); } else c.rect(x - p, y - p, w + 2 * p, h + 2 * p); c.closePath(); };
   a.fillStyle = khung; path(a, 3); a.fill(); const g = a.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#5d6d78'); g.addColorStop(1, kinh); a.fillStyle = g; path(a, 0); a.fill();
   if (lit) { e.save(); path(e, 0); e.clip(); const q = e.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, col); q.addColorStop(1, '#6b4a22'); e.fillStyle = q; e.globalAlpha = 0.45 + 0.5 * h01(r * 77); e.fillRect(x, y, w, h); e.globalAlpha = 1; if (h01(r * 55) < 0.6) { e.fillStyle = 'rgba(60,40,24,.8)'; e.fillRect(h01(r * 5) < 0.5 ? x : x + w * 0.6, y, w * 0.4, h); } e.restore(); }
@@ -108,7 +108,7 @@ function vatLieu() {
 }
 
 // ---------------------------------------------------------------- biển hiệu: một ảnh 2048² cho mọi biển
-class Bien {
+export class Bien {
   constructor() { const c = this.cv = document.createElement('canvas'); c.width = c.height = 2048; this.c = c.getContext('2d'); this.x = 0; this.y = 0; this.rowH = 0; this.q = { p: [], n: [], u: [], i: [] }; this.cache = new Map(); }
   // o: { bg, col, w, h (px), sub, font, doc (chữ dọc), vien }
   o(text, o = {}) {

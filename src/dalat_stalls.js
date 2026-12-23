@@ -18,7 +18,7 @@ const tron = (r, d) => { const g = new THREE.IcosahedronGeometry(r, d); g.setAtt
 const banhang = (B, w, d, h, hex) => { B.box(w, 0.05, d, hex, 0, h, 0); B.box(w - 0.06, h - 0.1, 0.03, hex, 0, h / 2, d / 2 - 0.02); for (const a of [-1, 1]) for (const b of [-1, 1]) B.box(0.04, h, 0.04, thep, a * (w / 2 - 0.05), h / 2, b * (d / 2 - 0.05)); };
 
 // Trục sạp: +z quay ra lối đi, rộng 2,6 m theo x
-function sapAo(v) {
+export function sapAo(v) {
   const B = new Mau(); let n = v * 57 + 3;
   for (const [x, k] of [[-0.95, 0], [0.05, 1], [1.02, 2]]) { // ba thanh treo vuông góc lối đi
     for (const z of [-1.05, 1.05]) B.bar([x, 0, z], [x, 1.86, z], 0.018, thep); B.bar([x, 1.84, -1.1], [x, 1.84, 1.1], 0.018, thep);
@@ -28,14 +28,14 @@ function sapAo(v) {
   for (let i = 0; i < 4; i++) { n++; aoTreo(B, AO[Math.floor(h01(n * 2.3) * AO.length)], 0, 0, 0, 1.1, n); const L = B.list.splice(-10); L.forEach((g) => { g.rotateY(Math.PI / 2); g.translate(-0.95 + i * 0.63, 2.28, 1.22); B.list.push(g); }); } // áo treo mặt ngoài
   return B.build();
 }
-function sapLen(v) { // bàn mũ len, khăn, túi: khay dốc nhiều hàng
+export function sapLen(v) { // bàn mũ len, khăn, túi: khay dốc nhiều hàng
   const B = new Mau(); banhang(B, 2.5, 1.3, 0.72, [0x7b2030, 0x27406b, 0x3c5a3a][v]); let n = v * 91;
   for (let j = 0; j < 5; j++) for (let i = 0; i < 11; i++) { n++; const g = new THREE.SphereGeometry(0.105, 6, 3, 0, 6.29, 0, 1.6); g.scale(1, 1.15, 1); const c = AO[Math.floor(h01(n * 3.1 + v) * AO.length)]; B.geo(g, c, -1.12 + i * 0.224, 0.78 + j * 0.1, 0.5 - j * 0.24); if (h01(n) < 0.6) B.geo(new THREE.IcosahedronGeometry(0.035, 0), h01(n + 1) < 0.5 ? 0xf0ede6 : c, -1.12 + i * 0.224, 0.92 + j * 0.1, 0.5 - j * 0.24); }
   B.box(2.4, 0.36, 0.04, 0x6b5a48, 0, 0.95, -0.62); for (const x of [-1.2, 1.2]) B.bar([x, 0, -0.65], [x, 2.3, -0.65], 0.02, thep); B.bar([-1.2, 2.28, -0.65], [1.2, 2.28, -0.65], 0.02, thep);
   for (let i = 0; i < 6; i++) { n++; const k = B.list.length; if (i % 3 === 1) for (let j = 0; j < 4; j++) B.box(0.13, 0.62 + 0.2 * h01(n + j), 0.03, AO[Math.floor(h01(n * 5.3 + j) * AO.length)], -1.08 + i * 0.43 + (j - 1.5) * 0.09, 1.86 - 0.1 * h01(n + j), -0.6 + j * 0.015); else { aoTreo(B, AO[Math.floor(h01(n * 5.3) * AO.length)], 0, 0, 0, 0.95, n); B.list.splice(k).forEach((g) => { g.rotateY(Math.PI / 2 + 0.2 * (h01(n) - 0.5)); g.translate(-1.08 + i * 0.43, 2.24, -0.62); B.list.push(g); }); } }
   return B.build();
 }
-function xeDoAn(v) { // xe đẩy: tủ kính, bếp than, chảo, đồ xếp trên mặt
+export function xeDoAn(v) { // xe đẩy: tủ kính, bếp than, chảo, đồ xếp trên mặt
   const B = new Mau(); B.box(1.7, 0.75, 0.75, [0xb9bec2, 0xb8362c, 0x2e6f9e][v], 0, 0.62, 0); B.box(1.78, 0.04, 0.83, 0xd7dadc, 0, 1.01, 0); for (const x of [-0.55, 0.55]) for (const z of [-0.38, 0.38]) B.geo(new THREE.TorusGeometry(0.2, 0.035, 5, 12), 0x1a1a1a, x, 0.23, z);
   for (const x of [-0.8, 0.02]) for (const z of [-0.36, 0.36]) B.box(0.025, 0.62, 0.025, 0xc5c9cc, x, 1.33, z); B.box(0.86, 0.03, 0.76, 0xc5c9cc, -0.39, 1.65, 0); B.box(0.82, 0.015, 0.7, 0xc5c9cc, -0.39, 1.33, 0);
   let n = v * 37; const mon = [[0xd98b35, 0xb5562a, 0xe2b04c], [0xc4442c, 0xe07a3a, 0x7a2d1c], [0xe9e2cf, 0xd8c08a, 0x8b5a2b]][v]; for (const y of [1.06, 1.37]) for (let i = 0; i < 7; i++) for (let j = 0; j < 5; j++) { n++; const g = v === 0 ? new THREE.SphereGeometry(0.05, 6, 4) : v === 1 ? new THREE.CapsuleGeometry(0.02, 0.09, 1, 5) : new THREE.CylinderGeometry(0.05, 0.05, 0.03, 7); if (v === 1) g.rotateZ(1.57); B.geo(g, mon[n % 3], -0.74 + i * 0.115, y, -0.26 + j * 0.13, h01(n) * 3); }
@@ -43,14 +43,14 @@ function xeDoAn(v) { // xe đẩy: tủ kính, bếp than, chảo, đồ xếp t
   B.cyl(0.11, 0.11, 0.26, 9, 0xd9d9d4, 0.8, 1.16, 0.2); B.cyl(0.05, 0.06, 0.2, 7, 0xc22f1f, 0.76, 1.12, -0.24); B.cyl(0.05, 0.06, 0.2, 7, 0xd8921e, 0.62, 1.12, -0.3);
   return B.build();
 }
-function sapNong(v) { // sạp nông sản: khay dốc đầy dâu, hồng, bơ, khoai lang, atiso, mứt
+export function sapNong(v) { // sạp nông sản: khay dốc đầy dâu, hồng, bơ, khoai lang, atiso, mứt
   const B = new Mau(); banhang(B, 2.4, 1.2, 0.6, [0x2f6d3a, 0x9a5a22, 0x2b5b8c][v]); let n = v * 53; const loai = [[0xc11f2c, 0.035], [0xe0782a, 0.062], [0x3f6b28, 0.07], [0x8a2f4a, 0.06], [0x5d8a3a, 0.075], [0xd8b13a, 0.05]];
   for (let c = 0; c < 4; c++) { const [hex, r] = loai[(c + v * 2) % 6], X = -0.9 + c * 0.6; B.box(0.56, 0.1, 1.06, 0xcab58d, X, 0.72, 0, 0, 0.22); const m = Math.floor(0.46 / (r * 2)); for (let i = 0; i <= m; i++) for (let j = 0; j < Math.floor(0.94 / (r * 2)); j++) { n++; const z = -0.46 + j * r * 2, g = tron(r * (0.9 + 0.25 * h01(n)), r > 0.05 ? 1 : 0), k = new THREE.Color(hex).multiplyScalar(0.75 + 0.5 * h01(n + 4)); B.geo(g, k.getHex(), X - 0.23 + i * r * 2, 0.79 - z * 0.22 + 0.02 * h01(n), z); } }
   for (let i = 0; i < 9; i++) { n++; B.box(0.2, 0.26, 0.12, [0xb5202a, 0xe6c15a, 0x7a3a1c, 0xd8d2c4][n % 4], -1.05 + i * 0.26, 0.96, -0.52); }
   return B.build();
 }
 // bản nhẹ khi nhìn xa (> 45 m): khối màu cùng dáng, vài chục tới ~200 tam giác
-function sapXa(k, v) {
+export function sapXa(k, v) {
   const B = new Mau(); let n = v * 57 + 3; const mau = () => AO[Math.floor(h01(++n * 1.7) * AO.length)];
   if (k === 'ao') { for (const x of [-0.95, 0.05, 1.02]) for (let i = 0; i < 5; i++) B.box(0.5, 0.72, 0.36, mau(), x, 1.4, -0.84 + i * 0.42); for (const x of [-1.3, 1.3]) for (const z of [-1.2, 1.2]) B.box(0.05, 2.35, 0.05, thep, x, 1.17, z); }
   else if (k === 'len') { B.box(2.5, 0.72, 1.3, [0x7b2030, 0x27406b, 0x3c5a3a][v], 0, 0.36, 0); for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) B.box(0.38, 0.16, 0.5, mau(), -1.0 + i * 0.4, 0.85 + j * 0.24, 0.3 - j * 0.6); for (let i = 0; i < 6; i++) B.box(0.36, 0.7, 0.05, mau(), -1.05 + i * 0.42, 1.8, -0.62); }
@@ -58,9 +58,9 @@ function sapXa(k, v) {
   else { B.box(2.4, 0.6, 1.2, [0x2f6d3a, 0x9a5a22, 0x2b5b8c][v], 0, 0.3, 0); const c = [0xc11f2c, 0xe0782a, 0x3f6b28, 0x8a2f4a, 0x5d8a3a, 0xd8b13a]; for (let i = 0; i < 4; i++) B.box(0.5, 0.12, 1.0, c[(i + v * 2) % 6], -0.9 + i * 0.6, 0.77, 0, 0, 0.22); }
   return B.build();
 }
-function bobanGhe() { const B = new Mau(); B.box(0.62, 0.035, 0.62, 0xffffff, 0, 0.5, 0); for (const a of [-1, 1]) for (const b of [-1, 1]) B.box(0.05, 0.48, 0.05, 0xffffff, a * 0.26, 0.24, b * 0.26); for (let i = 0; i < 5; i++) { const a = i * 1.2566 + 0.3, x = Math.cos(a) * 0.68, z = Math.sin(a) * 0.68; B.box(0.27, 0.03, 0.27, 0xffffff, x, 0.3, z, a); B.cyl(0.13, 0.19, 0.29, 4, 0xe2e2e2, x, 0.145, z, a + 0.78); } return B.build(); }
-function duChe(r = 1.35) { const B = new Mau(); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283, b = (i + 1) / 8 * 6.283, p = (t, R, y) => [Math.cos(t) * R, y, Math.sin(t) * R], hex = i % 2 ? 0xffffff : 0xd0d0d0; B.quad([p(b, r, 2.12), p(a, r, 2.12), p(a, 0.02, 2.62), p(b, 0.02, 2.62)], hex); B.quad([p(b, r, 1.95), p(a, r, 1.95), p(a, r, 2.12), p(b, r, 2.12)], hex); } B.cyl(0.02, 0.02, 2.6, 5, 0x9a9a9a, 0, 1.3, 0); return B.build(); }
-function bat() { // bạt che võng nhẹ 2,9 × 2,9 m
+export function bobanGhe() { const B = new Mau(); B.box(0.62, 0.035, 0.62, 0xffffff, 0, 0.5, 0); for (const a of [-1, 1]) for (const b of [-1, 1]) B.box(0.05, 0.48, 0.05, 0xffffff, a * 0.26, 0.24, b * 0.26); for (let i = 0; i < 5; i++) { const a = i * 1.2566 + 0.3, x = Math.cos(a) * 0.68, z = Math.sin(a) * 0.68; B.box(0.27, 0.03, 0.27, 0xffffff, x, 0.3, z, a); B.cyl(0.13, 0.19, 0.29, 4, 0xe2e2e2, x, 0.145, z, a + 0.78); } return B.build(); }
+export function duChe(r = 1.35) { const B = new Mau(); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283, b = (i + 1) / 8 * 6.283, p = (t, R, y) => [Math.cos(t) * R, y, Math.sin(t) * R], hex = i % 2 ? 0xffffff : 0xd0d0d0; B.quad([p(b, r, 2.12), p(a, r, 2.12), p(a, 0.02, 2.62), p(b, 0.02, 2.62)], hex); B.quad([p(b, r, 1.95), p(a, r, 1.95), p(a, r, 2.12), p(b, r, 2.12)], hex); } B.cyl(0.02, 0.02, 2.6, 5, 0x9a9a9a, 0, 1.3, 0); return B.build(); }
+export function bat() { // bạt che võng nhẹ 2,9 × 2,9 m
   const B = new Mau(), n = 7, f = (i, j) => { const u = i / n, v = j / n; return [(u - 0.5) * 2.9, 2.72 - v * 0.42 - 0.2 * Math.sin(u * Math.PI) * Math.sin(v * Math.PI) + 0.03 * Math.sin(u * 9 + v * 5), (v - 0.5) * 2.9]; };
   const pg = new THREE.PlaneGeometry(1, 1, n, n), pp = pg.attributes.position; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) pp.setXYZ(j * (n + 1) + i, ...f(i, j)); pg.computeVertexNormals(); B.geo(pg, 0xffffff); for (const x of [-1.4, 1.4]) for (const [z, h] of [[-1.4, 2.7], [1.4, 2.3]]) B.bar([x, 0, z], [x, h, z], 0.022, thep); return B.build();
 }

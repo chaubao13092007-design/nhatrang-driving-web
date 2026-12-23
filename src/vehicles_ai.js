@@ -981,12 +981,13 @@ export function makeVehicleGeometry(type, far = false) {
   return makeCar(type, far);
 }
 
-// ---------------------------------------------------------------- atlas biển số (đầu 79 - Khánh Hoà)
-function makePlateAtlas() {
+// ---------------------------------------------------------------- atlas biển số (79 Khánh Hoà; ở Đà Lạt: 49 Lâm Đồng, lẫn vài biển 79)
+function makePlateAtlas(tinh = '79') {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 512;
   const c = cv.getContext('2d');
   let seed = 7;
+  const dau = (i) => (i % 5 === 3 ? '79' : tinh);
   const rnd = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
   const digits = () => `${rnd(9)}${rnd(10)}${rnd(10)}.${rnd(10)}${rnd(10)}`;
   const letter = () => 'ACDEFGH'[rnd(7)];
@@ -1005,14 +1006,14 @@ function makePlateAtlas() {
     const x = (i % 2) * 256, y = Math.floor(i / 2) * 54;
     face(x, y, 256, 54, i >= 8);
     c.font = 'bold 42px "Arial Narrow", Arial, sans-serif';
-    c.fillText(`79${letter()}-${digits()}`, x + 128, y + 29, 236);
+    c.fillText(`${dau(i)}${letter()}-${digits()}`, x + 128, y + 29, 236);
   }
   // 8 biển vuông hai dòng (0–5 trắng, 6–7 vàng)
   for (let i = 0; i < 8; i++) {
     const x = (i % 4) * 128, y = 324 + Math.floor(i / 4) * 94;
     face(x, y, 128, 92, i >= 6);
     c.font = 'bold 36px "Arial Narrow", Arial, sans-serif';
-    c.fillText(`79${letter()}`, x + 64, y + 27, 112);
+    c.fillText(`${dau(i)}${letter()}`, x + 64, y + 27, 112);
     c.fillText(digits(), x + 64, y + 68, 112);
   }
   const t = new THREE.CanvasTexture(cv);
@@ -1022,6 +1023,8 @@ function makePlateAtlas() {
 }
 
 // ---------------------------------------------------------------- vật liệu dùng chung
+const bien = {};
+export function setPlateProvince(tinh) { uniforms.uPlate.value = bien[tinh] ||= makePlateAtlas(tinh); }
 const uniforms = { uNight: { value: 0 }, uBlink: { value: 0 }, uFrame: { value: 0 }, uPlate: { value: null } };
 
 const VERT_PARS = /* glsl */ `
@@ -1264,7 +1267,7 @@ function patchVertex(shader) {
 let shared = null;
 function sharedMaterials() {
   if (shared) return shared;
-  uniforms.uPlate.value = makePlateAtlas();
+  uniforms.uPlate.value = bien['79'] ||= makePlateAtlas();
   const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.15 });
   mat.name = 'NT_Vehicle';
   mat.onBeforeCompile = (sh) => {

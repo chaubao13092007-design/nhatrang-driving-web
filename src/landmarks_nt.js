@@ -521,22 +521,6 @@ function makeLongSonDrumTex() {
   });
 }
 
-function makeChoDamBannerTex() {
-  return makeLmCanvasTex(2048, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#e5e7eb';
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#b82528';
-    ctx.fillRect(0, 0, w, 12);
-    ctx.fillRect(0, h - 12, w, 12);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '800 50px "Segoe UI", Arial, sans-serif';
-    ctx.fillStyle = '#be1f24';
-    ctx.fillText('TRUNG TÂM THƯƠNG MẠI NHA TRANG', w * 0.25, h * 0.52);
-    ctx.fillText('TRUNG TÂM THƯƠNG MẠI NHA TRANG', w * 0.75, h * 0.52);
-  });
-}
-
 function makePagodaSignTex(text, bg = '#8a231c', fg = '#f8d262') {
   return makeLmCanvasTex(512, 128, (ctx, w, h) => {
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
@@ -604,16 +588,6 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
   const matBuddhaHair = new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.72 });
   const matLongSonDrum = new THREE.MeshStandardMaterial({ map: makeLongSonDrumTex(), roughness: 0.78 });
   const matPagodaSign = new THREE.MeshStandardMaterial({ map: makePagodaSignTex('CHÙA LONG SƠN'), roughness: 0.45 });
-  const matChoDamSign = new THREE.MeshStandardMaterial({ map: makePagodaSignTex('CHỢ ĐẦM', '#d47a2a', '#24180c'), roughness: 0.48 });
-  const matChoDamOrange = new THREE.MeshStandardMaterial({ color: 0xd47a2a, roughness: 0.58 });
-  const matChoDamBannerTex = makeChoDamBannerTex();
-  matChoDamBannerTex.wrapS = THREE.RepeatWrapping;
-  matChoDamBannerTex.wrapT = THREE.ClampToEdgeWrapping;
-  matChoDamBannerTex.repeat.set(4, 1);
-  const matChoDamBanner = new THREE.MeshStandardMaterial({ map: matChoDamBannerTex, roughness: 0.50, side: THREE.DoubleSide });
-  const matChoDamRoof = new THREE.MeshStandardMaterial({ color: 0xb04832, roughness: 0.82, flatShading: true });
-  const matChoDamApron = new THREE.MeshStandardMaterial({ color: 0x7aa395, roughness: 0.78 });
-  const matChoDamBlue = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.65 });
   const matConcrete = new THREE.MeshStandardMaterial({ color: 0xcfd4d8, roughness: 0.86, flatShading: true });    // Chợ Đầm
   const matWhite = new THREE.MeshStandardMaterial({ color: 0xebedf0, roughness: 0.66 });
   const matCream = new THREE.MeshStandardMaterial({ color: 0xe3dac8, roughness: 0.74 });
@@ -979,70 +953,7 @@ export function buildNhaTrangLandmarksAndPois({ RAPIER, world, parent, data, uNi
       addLocalBoxCollider(RAPIER, world, cx, y0 + 4, cz, 22, 8, 15, yaw);
 
     } else if (style === 'chodam') {
-      // Chợ Đầm Nha Trang (chuẩn ảnh thực tế final_step_61.png!):
-      // Chợ Đầm Tròn mái sen xếp ly đỏ gạch + vòng răng cưa bê tông trắng + mái che xanh ngọc + bảng đỏ cong
-      // + Toà nhà Chợ Đầm mới (2021+) mái xanh dương phía sau + Cổng chào cam 3 nhịp phía trước!
-      const rad = Math.min(31, Math.max(24, Math.min(w, d) * 0.28));
-      addM(matConcrete, new THREE.CylinderGeometry(rad * 0.84, rad * 0.88, 7.6, 28), 0, y0 + 3.8, 0);
-      // Hàng cột tròn trắng đỡ vành mái hiên xanh ngọc bên ngoài
-      for (let c = 0; c < 18; c++) {
-        const a = (c / 18) * Math.PI * 2;
-        addM(matWhite, new THREE.CylinderGeometry(0.45, 0.52, 7.6, 8), Math.sin(a) * rad * 1.07, y0 + 3.8, Math.cos(a) * rad * 1.07, 0, 0, 0, 1, 1, 1, false);
-      }
-      // Vành mái hiên dưới xanh ngọc nhạt xoè rộng (pale teal cantilevered lower apron)
-      addM(matChoDamApron, new THREE.CylinderGeometry(rad * 1.18, rad * 1.16, 0.85, 32), 0, y0 + 7.9, 0, 0, 0, 0, 1, 1, 1, false);
-      // Dải băng rôn cong chữ đỏ "TRUNG TÂM THƯƠNG MẠI NHA TRANG"
-      addM(matChoDamBanner, new THREE.CylinderGeometry(rad * 1.175, rad * 1.175, 1.45, 36, 1, true), 0, y0 + 9.0, 0, 0, 0, 0, 1, 1, 1, false);
-      // Vòng clerestory răng cưa bê tông trắng (18 mặt gập chữ V với khe gió tối)
-      addM(matSlate, new THREE.CylinderGeometry(rad * 0.80, rad * 0.82, 2.8, 28), 0, y0 + 10.6, 0, 0, 0, 0, 1, 1, 1, false);
-      for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * Math.PI * 2;
-        addM(matWhite, new THREE.ConeGeometry(rad * 0.19, 3.1, 3), Math.sin(a) * rad * 0.83, y0 + 10.9, Math.cos(a) * rad * 0.83, 0, a, 0, 1.0, 1.0, 0.72, false);
-      }
-      // Mái hoa sen xếp ly ĐỎ GẠCH đặc trưng Chợ Đầm Tròn + 18 gân múi nghiêng ôm sát độ dốc mái + giếng trời trung tâm!
-      addM(matChoDamRoof, new THREE.CylinderGeometry(rad * 0.24, rad * 0.88, 3.8, 24), 0, y0 + 13.7, 0);
-      for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * Math.PI * 2;
-        const ribGeo = new THREE.BoxGeometry(0.42, 0.48, rad * 0.61);
-        ribGeo.rotateX(Math.atan2(3.8, rad * 0.64));
-        addM(matWhite, ribGeo, Math.sin(a) * rad * 0.54, y0 + 13.72, Math.cos(a) * rad * 0.54, 0, a, 0, 1, 1, 1, false);
-      }
-      addM(matWhite, new THREE.CylinderGeometry(rad * 0.22, rad * 0.24, 2.0, 18), 0, y0 + 16.0, 0, 0, 0, 0, 1, 1, 1, false);
-      // Cờ đuôi nheo nhiều màu trên nóc vành băng rôn
-      const penCols = [matRedBrand, matGoldTrim, matBlueBrand, matGlowEmerald];
-      for (let p = 0; p < 16; p++) {
-        const a = (p / 16) * Math.PI * 2;
-        addBox(penCols[p % 4], 0.12, 2.4, 0.75, Math.sin(a) * rad * 1.15, y0 + 11.4, Math.cos(a) * rad * 1.15, a, false);
-      }
-
-      // Toà nhà Chợ Đầm MỚI (2021+) chữ U trắng kem 3 tầng mái xanh dương sẫm — cách Chợ Đầm Tròn 6 m sân đi bộ!
-      const rearZ = -rad - 24.5;
-      addBox(matCream, 66.0, 12.8, 16.0, 0, y0 + 6.4, rearZ);
-      addBox(matChoDamBlue, 68.0, 3.4, 18.0, 0, y0 + 14.3, rearZ);
-      addBox(matWhite, 16.0, 15.2, 18.2, 0, y0 + 7.6, rearZ + 1.5); // sảnh chính giữa
-      addM(matChoDamBlue, new THREE.ConeGeometry(12.2, 4.6, 4), 0, y0 + 17.5, rearZ + 1.5, 0, Math.PI * 0.25, 0, 1.15, 1, 1.25, false);
-      for (let b = -4; b <= 4; b++) {
-        addBox(matGlassBlue, 4.2, 5.2, 16.3, b * 6.8, y0 + 3.4, rearZ, 0, false);
-        addBox(matGlassBlue, 4.2, 3.8, 16.3, b * 6.8, y0 + 9.2, rearZ, 0, false);
-      }
-      for (const sx of [-1, 1]) {
-        addBox(matCream, 14.0, 11.8, 20.0, sx * 29.0, y0 + 5.9, rearZ + 11.0);
-        addBox(matChoDamBlue, 15.4, 3.0, 21.2, sx * 29.0, y0 + 13.2, rearZ + 11.0);
-      }
-
-      // Cổng chào 3 nhịp MÀU CAM "CHỢ ĐẦM" phía trước đường (có chân đế đá trắng & gờ mái phào!)
-      const gateZ = rad + 12.5;
-      addBox(matChoDamOrange, 16.8, 2.2, 1.25, 0, y0 + 7.2, gateZ);
-      addBox(matWhite, 17.6, 0.36, 1.65, 0, y0 + 8.48, gateZ, 0, false);
-      for (const gx of [-7.5, -2.5, 2.5, 7.5]) {
-        addBox(matWhite, 1.5, 0.55, 1.65, gx, y0 + 0.275, gateZ, 0, false);
-        addBox(matChoDamOrange, 1.1, 6.5, 1.2, gx, y0 + 3.55, gateZ);
-      }
-      addM(matChoDamSign, new THREE.PlaneGeometry(11.0, 1.95), 0, y0 + 7.2, gateZ + 0.66, 0, 0, 0, 1, 1, 1, false);
-      addM(matChoDamSign, new THREE.PlaneGeometry(11.0, 1.95), 0, y0 + 7.2, gateZ - 0.66, 0, Math.PI, 0, 1, 1, 1, false);
-
-      addLocalBoxCollider(RAPIER, world, cx, y0 + 6, cz, rad * 1.65, 12, rad * 1.65, yaw);
-
+      // dựng riêng theo ảnh chụp từ trên cao: src/cho_dam.js
     } else if (style === 'panorama') {
       // Panorama Nha Trang (chuẩn video @nhadatkhanhhoa): khối đế xám than + kính xanh đen sâu & ban công trắng thanh thoát + hồ bơi vô cực xanh ngọc + giàn lam mái cong mảnh!
       const rx = Math.max(16, w * 0.42), rz = Math.max(12, d * 0.44);

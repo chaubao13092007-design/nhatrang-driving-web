@@ -1096,6 +1096,7 @@ const srgbToLin8 = (c) => {
   const v = c / 255;
   return Math.round((v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)) * 255);
 };
+const SAN_CHO_DAM = [[-557, -1587, 66], [-600, -1640, 50], [-555, -1655, 44]];
 function parseGenHouses(buf, palette, tileOf) {
   const dv = new DataView(buf);
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
@@ -1114,6 +1115,7 @@ function parseGenHouses(buf, palette, tileOf) {
     const ci = dv.getUint8(off + 22);
     const nx = uz, nz = -ux; // chiều sâu: vào trong ô phố
     const cx = ox + ux * w * 0.5 + nx * d * 0.5, cz = oz + uz * w * 0.5 + nz * d * 0.5;
+    if (SAN_CHO_DAM.some(([x, z, r]) => (cx - x) ** 2 + (cz - z) ** 2 < r * r)) continue; // sân chợ Đầm là sân trống, không có nhà
     const key = tileOf(cx, cz);
     if (!perTile.has(key)) perTile.set(key, []);
     perTile.get(key).push([ox, oz, ux, uz, nx, nz, w, d, h, pal[ci] || pal[0]]);
