@@ -629,7 +629,7 @@ export class LaneSim {
   }
 
   _move(v, dt) {
-    const K = v.K, moto = v.k === 'scooter', s0 = v.s, lat0 = v.lat, turn0 = v.turning, x0 = v.x, z0 = v.z, yaw0 = v.yaw;
+    const K = v.K, moto = v.k === 'scooter', s0 = v.s, lat0 = v.lat, turn0 = v.turning, x0 = v.x, z0 = v.z, yaw0 = v.yaw, drift0 = v.drift || 0;
     v.v = Math.max(0, v.v + v.a * dt);
     if (v.creep > 0) { v.creep -= dt; v.v = Math.max(v.v, 0.7); }
     let zr = this._waiting(v) && v.pre && v.pre.curve === v.curve ? v.pre : v.rec;
@@ -674,8 +674,10 @@ export class LaneSim {
     v.x = (f.x + r.x) / 2; v.z = (f.z + r.z) / 2; v.y = (f.y + r.y) / 2; v.hx = dx / l; v.hz = dz / l;
     // chốt chặn: không bao giờ tự lăn vào xe người chơi (đi ra xa thì được)
     const p = this.player;
+    // hoặc tâm xe đi ra xa nhưng hông/đuôi quét vào (bước trước chưa chạm mà bước này chạm)
     if (p && x0 !== 0 && turn0 === v.turning && Math.abs(v.x - p.x) < 9 && Math.abs(v.z - p.z) < 9 && boxHit(p, v.x, v.z, v.yawOut, K.len / 2, K.wid / 2, 0.15)
-      && (v.x - p.x) ** 2 + (v.z - p.z) ** 2 < (x0 - p.x) ** 2 + (z0 - p.z) ** 2 + 1e-9) { v.s = s0; v.lat = lat0; v.x = x0; v.z = z0; v.yaw = yaw0; v.yawOut = yaw0 - v.drift; v.v = 0; v.creep = 0; }
+      && ((v.x - p.x) ** 2 + (v.z - p.z) ** 2 < (x0 - p.x) ** 2 + (z0 - p.z) ** 2 + 1e-9
+        || (boxHit(p, v.x, v.z, v.yawOut, K.len / 2, K.wid / 2, 0) && !boxHit(p, x0, z0, yaw0 - drift0, K.len / 2, K.wid / 2, 0)))) { v.s = s0; v.lat = lat0; v.x = x0; v.z = z0; v.yaw = yaw0; v.drift = drift0; v.yawOut = yaw0 - drift0; v.v = 0; v.creep = 0; }
     v.pitch = Math.atan2(f.y - r.y, l);
     const st = v.v > 0.4 ? clamp(Math.atan((-rate * K.wb) / Math.max(v.v, 1)), -0.6, 0.6) : v.steer; // > 0: bẻ sang phải? yaw giảm = quay phải
     v.steer += (st - v.steer) * Math.min(1, dt * 7);
