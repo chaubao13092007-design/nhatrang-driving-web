@@ -81,7 +81,7 @@
   - Trần Phú về đêm: `src/bien_dem.js` (5 quán hải sản, 13 xe đồ ăn, 11 cột đèn rọi bãi, thuyền câu). Vệt đèn trên nước: `matDem()` / `vetDen()` trong `src/textures.js`, chỉ chạy khi `uNight > 0,5`.
   - Sự nghiệp: `src/features/career.js` (bảng kết quả, cuốc taxi ngẫu nhiên đi theo lưới làn đường, mua và nâng cấp xe, bản đồ khám phá; phím 0). Dữ liệu: `nt_career_v1`, `nt_kham_pha_v1`. Nâng cấp chỉ thay `car.C`, bản gốc trong `vehicles_db.js` không đổi.
   - Biển số xe AI ở Đà Lạt đầu 49 (`setPlateProvince`).
-  - CHƯA ĐO: FPS trên RTX 4060 sau các phần này.
+  - Đo trên RTX 4060 (19:25, Chrome 1440×812 ×2, bản 138a65b4), FPS trung bình: Vừa 105–120 (GPU 5,6–8,6 ms), Cao 93–120 (GPU 7,6–10 ms), Siêu thực 50–62, riêng Đà Lạt đêm 37 (GPU 26 ms). Chạy 58 km/h dọc Trần Phú ban đêm 24 giây ở mức Vừa: không khung nào quá 28 ms.
 
 ---
 
