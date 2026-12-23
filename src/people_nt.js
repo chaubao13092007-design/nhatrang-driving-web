@@ -640,6 +640,7 @@ function computeLook(style, seed, o = LOOK) {
   }
   o.mask = m;
   // người thật: chọn người mẫu, màu vải, đồ đội/đeo tương ứng
+  o.aoDai = m & bit(P_AODAI) ? PALETTE[o.top] : 0;
   chonNguoi(style, seed, o);
   o.ram = style === 0 ? 0.08 + 0.25 * r(20) : 0.3 + 0.5 * r(20);
   const deo = [];

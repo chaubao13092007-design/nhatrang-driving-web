@@ -111,6 +111,6 @@ Tên khách sạn, cửa hàng, địa điểm thật ở Nha Trang và tên xe 
 ## Người đi bộ, người lái xe máy (23/12/2026)
 
 `assets/models/nguoi/` lấy từ **Microsoft Rocketbox** (https://github.com/microsoft/microsoft-rocketbox), giấy phép **MIT**, © 2020 Microsoft; toàn văn ở `assets/models/nguoi/LICENSE.txt`.
-Dùng 14 người (7 nữ, 7 nam) và 9 động tác (đi, dạo, chạy, đứng, nhìn quanh, nói chuyện ×2, nghe, ngồi). Đã giảm lưới còn 6.400 / 2.200 / 1.000 tam giác, ghép ảnh, làm mặt nạ nhuộm áo quần, gộp còn 22 xương.
+Dùng 14 người (7 nữ, 7 nam), thêm 2 người mặc áo dài ghép từ bộ này (tà và cổ áo tự dựng) và 9 động tác (đi, dạo, chạy, đứng, nhìn quanh, nói chuyện ×2, nghe, ngồi). Đã giảm lưới còn 6.400 / 2.200 / 1.000 tam giác, ghép ảnh, làm mặt nạ nhuộm áo quần, gộp còn 22 xương.
 Tạo lại: `node tools/char/nguoi_rocketbox.mjs <thư mục rocketbox> <ra>` (cần `three`, `meshoptimizer` từ npm) rồi `python3 tools/char/nguoi_atlas.py <rocketbox> <ra> assets/models/nguoi`.
 Nón lá, mũ lưỡi trai, mũ bảo hiểm, khẩu trang, ba lô, xe máy: tự dựng bằng code.

@@ -28,7 +28,7 @@ export const GFX_PRESETS = {
   SieuThuc: { // cho card rời (RTX 3060/4060 trở lên)
     label: 'Siêu thực', drawRadius: 1600, propRadius: 800, parkTrees: true,
     mirrorFar: 420, mirrorBudget: 3, mirrorScale: 1.25, mirrorSamples: 4, 
-    shadow: { cascades: [{ half: 14, ahead: 5 }, { half: 62, ahead: 40 }, { half: 280, ahead: 210 }], tile: 2560, samples: 16, pcss: true }, pixelRatioMax: 2, renderScale: 1, realGlass: true,
+    shadow: { cascades: [{ half: 14, ahead: 5 }, { half: 62, ahead: 40 }, { half: 280, ahead: 210 }], tile: 2048, samples: 12, pcss: true }, pixelRatioMax: 2, renderScale: 0.94, realGlass: false, // kính "transmission" vẽ lại cả cảnh lần hai: 33 fps -> bỏ, dùng kính nhẹ như mức Cao
   },
 };
 const ORDER = ['Thap', 'Vua', 'Cao', 'SieuThuc'];
@@ -45,7 +45,7 @@ export class GraphicsQuality {
     // Kính cửa xe: vật liệu "transmission" của mô hình bắt three.js vẽ lại TOÀN BỘ vật đục của cảnh thêm một lượt
     // (độ phân giải đầy đủ, khử răng cưa 4×, kèm chuỗi mipmap) mỗi khung hình — gần gấp đôi chi phí cảnh chính.
     // Chế độ Thấp/Vừa/Cao dùng kính trong suốt thường chỉnh cho cùng độ sáng/màu nhìn qua kính (đo: lệch ≤ 2/255 nhìn từ
-    // ghế lái, ≤ 5/255 nhìn từ ngoài); chế độ Siêu thực giữ nguyên kính gốc.
+    // ghế lái, ≤ 5/255 nhìn từ ngoài); từ 23/12/2026 mọi mức đều dùng kính nhẹ.
     this.glassMesh = mirrors.windowMesh || null;
     this.glassReal = this.glassMesh ? this.glassMesh.material : null;
     this.glassLite = null;

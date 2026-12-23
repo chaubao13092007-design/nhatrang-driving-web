@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { assetUrl } from './core/asset_versions.js';
 
-// NGƯỜI THẬT: 14 người quét từ người mẫu (Microsoft Rocketbox, giấy phép MIT) + động tác thu từ diễn viên.
+// NGƯỜI THẬT: 16 người quét từ người mẫu (Microsoft Rocketbox, giấy phép MIT) + động tác thu từ diễn viên.
 // Gói dữ liệu do tools/char/nguoi_rocketbox.mjs + nguoi_atlas.py tạo ra:
 //   nguoi.bin/json: 3 mức chi tiết mỗi người (6400/2000/560 tam giác) + góc xoay 22 xương của từng động tác (nam, nữ riêng)
 //   <tên>_mau.webp: ảnh màu; <tên>_phu.webp: r,g = pháp tuyến, b = chỗ nào là vải (để nhuộm màu khác)
@@ -188,7 +188,8 @@ export function chonNguoi(style, seed, look) {
   if (r(1) < 0.8) look.tTop = 1 + from(AO, r(2));
   if (r(3) < 0.6) look.tBot = 1 + from(QUAN, r(4));
   if (look.av === 'Female_Party_02') look.toDau = true; else look.toDau = false;
-  if (style === 2) { look.tTop = 1 + 0xeeece6; look.tBot = 1 + 0x2a3448; }
+  if (look.aoDai) { look.av = r(0) < 0.5 ? 'Ao_Dai_1' : 'Ao_Dai_2'; look.tTop = 1 + look.aoDai; look.tBot = 1 + (style === 2 || r(7) < 0.75 ? 0xf1eee6 : 0x2a2624); }
+  else if (style === 2) { look.tTop = 1 + 0xeeece6; look.tBot = 1 + 0x2a3448; }
   if (look.av === 'Female_Party_02') look.tBot = look.tTop;
   look.rSeed = r(5); look.rA = r(6);
   return look;

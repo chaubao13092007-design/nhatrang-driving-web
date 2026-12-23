@@ -767,3 +767,4 @@ flowchart LR
 - `src/vehicles_ai.js`: xe tay ga nhìn gần dựng lại (`xeGa`), xe đỗ dùng bản ít cạnh hơn (`GIAM`).
 - `src/bui_cay.js`: bụi lá, khóm cỏ, nền cỏ, sân lát gạch (Quảng trường 2/4, Chợ Đầm).
 - `src/house_facades.js`, `src/city_nt.js`, `src/landmark_ga.js`: ống nước, công tơ, chuồng cọp, đồ phơi, tường hông trát vá/lộ gạch, cửa sổ có khung và chớp.
+- 23/12 (22h): Siêu thực bỏ kính `transmission` (vẽ lại cả cảnh lần hai), bóng 2048 ×12 mẫu, tỉ lệ vẽ 0,94. Người/xe máy ngoài khung nhìn không gửi lên card. Áo dài: `Ao_Dai_1/2` (hàm `themTa` trong `tools/char/nguoi_rocketbox.mjs`).
