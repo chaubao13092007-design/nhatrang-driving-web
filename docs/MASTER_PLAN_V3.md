@@ -76,6 +76,13 @@
   - Gần 3A: `src/motion_blur.js` (nút 💨 trong Tiện ích), bloom xét kênh màu mạnh nhất, mây mép xù, luống phân cách liền mạch, `src/features/street_dress.js` (đồ trước cửa nhà, cột điện + dây ở phố cũ), chân tường bẩn.
   - CHƯA ĐO: FPS sau đợt này trên máy thật (máy mất kết nối). Chưa làm: thẻ kết quả nhiệm vụ, tiền có chỗ tiêu, % đường đã khám phá; Đà Lạt còn đồ chơi.
 
+- **Tối 23/12 — bốn việc nối tiếp:**
+  - Chợ Đầm: `src/cho_dam.js` dựng theo ảnh chụp thẳng (tỉ lệ 0,36 m mỗi điểm ảnh, công thức `P(px, py)` ở đầu tệp); sạp và người dùng chung `src/sap_cho.js`. Sân chợ bỏ nhà sinh tự động bằng `SAN_CHO_DAM` trong `city_nt.js`. Phím 8.
+  - Trần Phú về đêm: `src/bien_dem.js` (5 quán hải sản, 13 xe đồ ăn, 11 cột đèn rọi bãi, thuyền câu). Vệt đèn trên nước: `matDem()` / `vetDen()` trong `src/textures.js`, chỉ chạy khi `uNight > 0,5`.
+  - Sự nghiệp: `src/features/career.js` (bảng kết quả, cuốc taxi ngẫu nhiên đi theo lưới làn đường, mua và nâng cấp xe, bản đồ khám phá; phím 0). Dữ liệu: `nt_career_v1`, `nt_kham_pha_v1`. Nâng cấp chỉ thay `car.C`, bản gốc trong `vehicles_db.js` không đổi.
+  - Biển số xe AI ở Đà Lạt đầu 49 (`setPlateProvince`).
+  - CHƯA ĐO: FPS trên RTX 4060 sau các phần này.
+
 ---
 
 ## PHẦN 0. TỔNG HỢP LỊCH SỬ RÀ SOÁT (v1 → v2 → v3)

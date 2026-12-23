@@ -21,6 +21,7 @@ import './windows.js';
 import './soundscape.js';
 import './gamepad_settings.js';
 import './static_world.js';
+import './career.js';
 import './garage.js';
 import './mark_spot.js';
 import './replay.js';

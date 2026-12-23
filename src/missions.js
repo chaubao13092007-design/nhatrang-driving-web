@@ -114,6 +114,7 @@ export class MissionManager {
     this._doneTimer = 0;
     this._doneBanner = '';
 
+    this.taoCuoc = null; this.khiXong = null; this.soDu = null; // features/career.js gắn vào: tạo cuốc theo phố thật, bảng kết quả, số dư
     this.career = this._loadCareer();
 
     // DOM refs
@@ -241,7 +242,7 @@ export class MissionManager {
   _renderCareerSummary() {
     if (!this.elCareer) return;
     const best = this.career.bestTimeSec ? fmtTime(this.career.bestTimeSec) : '--:--';
-    this.elCareer.textContent = `💰 ${fmtMoney(this.career.earnings)} • ${this.career.trips} cuốc • Kỷ lục đèo: ${best}`;
+    this.elCareer.textContent = `💰 ${this.soDu ? this.soDu() : fmtMoney(this.career.earnings)} • ${this.career.trips} cuốc • Kỷ lục đèo: ${best}`;
   }
 
   _showBeacon(x, y, z, colorHex = 0x22d3ee) {
@@ -279,19 +280,21 @@ export class MissionManager {
     this._lastCrashSeq = this.car?.crashSeq || 0;
     this._lastEngineOn = !!this.car?.engineOn;
     this._lastMsgSeq = this.car?._msgSeq || 0;
+    this._vaCham = 0; this._gat = 0; this._dangGat = false; this._vmax = 0; this._quang = 0;
 
     if (mode === 'taxi') {
+      const cuoc = opts.routeIdx === undefined ? this.taoCuoc?.() : null;
       const idx = opts.routeIdx !== undefined ? opts.routeIdx % TAXI_ROUTES.length : this.routeIdx;
       this.routeIdx = (idx + 1) % TAXI_ROUTES.length;
-      const route = TAXI_ROUTES[idx];
+      const route = cuoc || TAXI_ROUTES[idx];
       this.currentRoute = route;
-      if (route.startTp && this.teleportTo && !opts.noTeleport) this.teleportTo(route.startTp, true);
+      if (!cuoc && route.startTp && this.teleportTo && !opts.noTeleport) this.teleportTo(route.startTp, true);
       const last = route.waypoints[route.waypoints.length - 1];
       this.waypoints = route.waypoints;
       this.dest = { x: last[0], y: 0.0, z: last[1] };
       this._showBeacon(this.dest.x, 0.05, this.dest.z, 0x22d3ee);
       if (this.minimap?.setRoute) this.minimap.setRoute(this.waypoints, this.dest);
-      this.hud?.showToast(`🚕 Nhận cuốc: ${route.name}`, 3200);
+      this.hud?.showToast(cuoc ? `🚕 “${cuoc.khach}” · ${(cuoc.dai / 1000).toFixed(1).replace('.', ',')} km · ${fmtMoney(cuoc.reward)}` : `🚕 Nhận cuốc: ${route.name}`, 4200);
     } else if (mode === 'b2') {
       if (this.car && this.car.transmission !== 'Manual') {
         this.car.transmission = 'Manual';
@@ -329,6 +332,13 @@ export class MissionManager {
     const dist0 = (this.dest && cp0) ? Math.hypot(cp0.x - this.dest.x, cp0.z - this.dest.z) : 0;
     this._renderHud(dist0, true);
     return { mode: this.mode, dest: this.dest, hasRoute: !!this.minimap?.hasRoute };
+  }
+
+  // Xong nhiệm vụ: có bảng kết quả (features/career.js) thì hiện bảng, không thì báo bằng dòng chữ như trước
+  _ketQua(r, mode, chu) {
+    if (!this.khiXong) { this.hud?.showToast(chu, 4500); this._renderHud(0, true); return; }
+    this._doneTimer = 0.01; this.elHud?.classList.add('hidden');
+    this.khiXong({ ...r, choiTiep: () => this.start(mode) });
   }
 
   _renderHud(distM, force = false) {
@@ -393,9 +403,12 @@ export class MissionManager {
     if (crashed) this._lastCrashSeq = car.crashSeq || 0;
     const stalled = this._lastEngineOn && !car.engineOn && speedKmh < 8;
     this._lastEngineOn = !!car.engineOn;
+    if (crashed) this._vaCham++;
+    this._vmax = Math.max(this._vmax, speedKmh); this._quang += speedKmh / 3.6 * dt;
 
     if (this.mode === 'taxi') {
       const gTot = Math.hypot(longG, latG);
+      if (gTot > 0.55 !== this._dangGat) { this._dangGat = gTot > 0.55; if (this._dangGat) this._gat++; }
       if (gTot > 0.85) this.comfort = Math.max(0, this.comfort - (gTot - 0.85) * 26 * dt);
       if (crashed) {
         this.comfort = Math.max(0, this.comfort - 14);
@@ -403,8 +416,9 @@ export class MissionManager {
       }
       if (distM < 14 && speedKmh < 18) {
         const stars = this.comfort >= 85 ? 3 : (this.comfort >= 60 ? 2 : 1);
-        const mult = stars === 3 ? 1.25 : (stars === 2 ? 1.0 : 0.7);
-        const earned = Math.round((this.currentRoute?.reward || 100000) * mult);
+        const goc = this.currentRoute?.reward || 100000, han = this.currentRoute?.han || 0, som = han && this.elapsed < han;
+        const boa = Math.round(goc * (stars === 3 ? 0.25 : stars === 2 ? 0 : -0.3) / 1000) * 1000, nhanh = som && stars > 1 ? Math.round(goc * 0.15 / 1000) * 1000 : 0;
+        const earned = goc + boa + nhanh;
         this.career.earnings += earned;
         this.career.trips += 1;
         this._saveCareer();
@@ -412,8 +426,9 @@ export class MissionManager {
         this._doneBanner = `${'★'.repeat(stars)} +${fmtMoney(earned)} (Êm ${Math.round(this.comfort)}%)`;
         this._doneTimer = 4.2;
         this._hideVisuals();
-        this.hud?.showToast(`🎉 Hoàn thành cuốc! ${this._doneBanner}`, 4200);
-        this._renderHud(0, true);
+        this._ketQua({ ten: this.currentRoute?.name || 'Hoàn thành cuốc', sao: stars, tong: earned, tiep: 'Khách tiếp theo (Enter)', loi: stars === 3 ? 'Khách: “Bác tài chạy êm ghê, cảm ơn nha!”' : stars === 2 ? 'Khách: “Cũng được, cảm ơn anh.”' : 'Khách: “Trời ơi, đi mà say xe luôn!”', dong: [
+          ['Tiền cuốc', fmtMoney(goc)], [boa < 0 ? 'Bớt tiền vì xóc' : 'Tiền boa', `${boa > 0 ? '+' : ''}${fmtMoney(boa)}`, boa > 0 ? 'tot' : boa < 0 ? 'xau' : ''], ...(han ? [[`Đúng hẹn (trước ${fmtTime(han).slice(0, 5)})`, nhanh ? `+${fmtMoney(nhanh)}` : som ? 'Đúng giờ' : 'Trễ', som ? 'tot' : 'xau']] : []),
+          ['Độ êm', `${Math.round(this.comfort)}%`], ['Phanh gấp, cua gắt', `${this._gat} lần`, this._gat > 6 ? 'xau' : ''], ['Va chạm', `${this._vaCham} lần`, this._vaCham ? 'xau' : 'tot'], ['Thời gian', fmtTime(this.elapsed)], ['Quãng đường', `${(this._quang / 1000).toFixed(2).replace('.', ',')} km`]] }, 'taxi', `🎉 Hoàn thành cuốc! ${this._doneBanner}`);
       }
     } else if (this.mode === 'b2') {
       if (crashed) { this.score = Math.max(0, this.score - 20); this.hud?.showToast('❌ Va chạm (-20 điểm)', 2000); }
@@ -446,19 +461,19 @@ export class MissionManager {
         this.hud?.showToast('✅ Dừng chuẩn! Về số 1 khởi hành qua vạch đích (25 m)', 2800);
       } else if (this.stage === 3 && traveled >= 25 && car.gear >= 1) {
         const passed = this.score >= 80;
+        const thuongB2 = passed ? (this.career.b2Passed ? 40000 : 150000) : 0;
         if (passed) {
           this.career.b2Passed = true;
-          this.career.earnings += 150000;
+          this.career.earnings += thuongB2;
           this._saveCareer();
         }
         this.audio?.playMissionChime?.(passed);
         this._doneBanner = passed
-          ? `ĐẠT B2! ${this.score}/100 điểm (+150.000 đ)`
+          ? `ĐẠT B2! ${this.score}/100 điểm (+${fmtMoney(thuongB2)})`
           : `CHƯA ĐẠT (${this.score}/100 điểm — cần ≥ 80)`;
         this._doneTimer = 4.5;
         this._hideVisuals();
-        this.hud?.showToast(this._doneBanner, 4500);
-        this._renderHud(0, true);
+        this._ketQua({ ten: 'Sát hạch bằng B2', sao: this.score >= 95 ? 3 : this.score >= 80 ? 2 : 0, tong: thuongB2, tiep: 'Thi lại (Enter)', loi: passed ? 'Giám khảo: “Đạt. Lái cẩn thận nhé.”' : 'Giám khảo: “Chưa đạt, về luyện thêm.” Cần từ 80 điểm.', dong: [['Điểm', `${this.score}/100`, passed ? 'tot' : 'xau'], ['Va chạm', `${this._vaCham} lần`, this._vaCham ? 'xau' : 'tot'], ['Thời gian', fmtTime(this.elapsed)]] }, 'b2', this._doneBanner);
       }
     } else if (this.mode === 'timeattack') {
       if (distM < 13.5) {
@@ -466,15 +481,15 @@ export class MissionManager {
         this.gates[this.cpIdx].visible = false;
         this.cpIdx++;
         if (this.cpIdx >= PASS_CHECKPOINTS.length) {
-          const isBest = !this.career.bestTimeSec || this.elapsed < this.career.bestTimeSec;
+          const cu = this.career.bestTimeSec, isBest = !cu || this.elapsed < cu, tong = 200000 + (isBest && cu ? 100000 : 0);
           if (isBest) this.career.bestTimeSec = this.elapsed;
-          this.career.earnings += 200000;
+          this.career.earnings += tong;
           this._saveCareer();
-          this._doneBanner = `${isBest ? '🏆 KỶ LỤC MỚI! ' : ''}${fmtTime(this.elapsed)} (+200.000 đ)`;
+          this._doneBanner = `${isBest ? '🏆 KỶ LỤC MỚI! ' : ''}${fmtTime(this.elapsed)} (+${fmtMoney(tong)})`;
           this._doneTimer = 4.8;
           this._hideVisuals();
-          this.hud?.showToast(this._doneBanner, 4800);
-          this._renderHud(0, true);
+          const tb = this._quang / Math.max(1, this.elapsed) * 3.6;
+          this._ketQua({ ten: 'Đèo Khánh Lê', sao: tb >= 62 ? 3 : tb >= 48 ? 2 : 1, tong, tiep: 'Chạy lại (Enter)', loi: isBest ? (cu ? `Kỷ lục mới, nhanh hơn ${fmtTime(cu - this.elapsed)}` : 'Kỷ lục đầu tiên của bạn') : `Chậm hơn kỷ lục ${fmtTime(this.elapsed - cu)}`, dong: [['Thời gian', fmtTime(this.elapsed), isBest ? 'tot' : ''], ['Kỷ lục', fmtTime(this.career.bestTimeSec)], ['Tốc độ trung bình', `${Math.round(tb)} km/h`], ['Tốc độ cao nhất', `${Math.round(this._vmax)} km/h`], ['Va chạm', `${this._vaCham} lần`, this._vaCham ? 'xau' : 'tot']] }, 'timeattack', this._doneBanner);
         } else {
           const nxt = PASS_CHECKPOINTS[this.cpIdx];
           this.dest = { x: nxt.x, y: nxt.y, z: nxt.z };

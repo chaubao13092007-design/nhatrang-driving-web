@@ -7,6 +7,7 @@ import { ViosVehicle } from '../physics.js';
 import { RealMirrorSystem } from '../mirrors.js';
 import { CarCluster } from '../gt_cluster.js';
 import { buildPlaceholderVisual } from '../gt_placeholder.js';
+import { xeCuaToi } from './career.js';
 
 const KEY = 'vios.car', paintKey = (id) => (id === 'supercar_gt' ? 'gt.paint' : `paint.${id}`);
 const entries = new Map(); // id -> { id, spec, car, mirrors, dash, eye, hood, taaBox }
@@ -22,6 +23,10 @@ const css = `
 #garage-panel button span{color:#94a3b8;font-size:12px}
 #garage-panel button[aria-pressed="true"]{border-color:#38bdf8;background:#10283f}
 #garage-panel button.pad{outline:3px solid #f59e0b;outline-offset:1px}
+#garage-panel button.khoa b{color:#94a3b8}
+#garage-panel .so-du{margin:12px 0 0;color:#fbbf24;font-weight:600}
+#garage-panel .nang{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#garage-panel .nang b{font-size:13px}#garage-panel .nang em{font-style:normal;color:#38bdf8;letter-spacing:1px}
 #garage-panel .paints{display:flex;gap:10px;margin-top:12px}
 #garage-panel .credit{margin:12px 0 0;font-size:11px;color:#64748b}
 #garage-panel .credit a{color:#94a3b8}
@@ -70,6 +75,7 @@ async function buildEntry(ctx, id) {
 async function select(id, { boot = false } = {}) {
   const ctx = ctxRef;
   if (busy || id === currentId || !VEHICLES[id]) return false;
+  if (!xeCuaToi.co(id)) { if (!boot) ctx.hud.showToast('Xe này chưa mua'); return false; }
   const old = ctx.car;
   if (ctx.player?.active) { ctx.hud.showToast('Lên xe đã rồi mới đổi xe (phím P)'); return false; }
   if (!boot && Math.abs(old.speedMS) > 2) { ctx.hud.showToast('Dừng hẳn xe rồi mới đổi xe'); return false; }
@@ -112,7 +118,13 @@ async function select(id, { boot = false } = {}) {
 }
 
 function refresh() {
-  for (const b of panel.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.car === currentId));
+  for (const b of panel.querySelectorAll('button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.car === currentId));
+    const id = b.dataset.car, k = b.dataset.nang;
+    if (id) { const co = xeCuaToi.co(id); b.classList.toggle('khoa', !co); b.lastChild.textContent = co ? VEHICLES[id].desc : `${b.dataset.hoi ? 'Bấm lần nữa để mua' : '🔒'} ${xeCuaToi.gia(id)} · ${VEHICLES[id].desc}`; }
+    if (k) { const m = xeCuaToi.muc(k); b.innerHTML = `<b>${xeCuaToi.NANG[k][0]} <em>${'●'.repeat(m)}${'○'.repeat(3 - m)}</em></b><span>${xeCuaToi.giaNang(k)}</span>`; }
+  }
+  panel.querySelector('.so-du').textContent = `Đang có ${xeCuaToi.soDu()}`;
   // ô màu sơn: chỉ xe nào có bảng màu mới hiện
   const row = panel.querySelector('.paints'), P = entries.get(currentId)?.paints;
   row.hidden = !P; row.replaceChildren();
@@ -143,9 +155,13 @@ function buildPanel(ctx) {
     name.textContent = id === 'vios' ? 'Toyota Vios 1.5E MT' : spec.name;
     desc.textContent = spec.desc;
     b.append(name, desc);
-    b.addEventListener('click', async () => { b.blur(); if (id === currentId || await select(id)) panel.hidden = true; });
+    b.addEventListener('click', async () => { b.blur(); if (!xeCuaToi.co(id)) { if (!b.dataset.hoi) { b.dataset.hoi = 1; setTimeout(() => { delete b.dataset.hoi; refresh(); }, 4000); refresh(); return; } delete b.dataset.hoi; const duoc = xeCuaToi.mua(id); refresh(); if (!duoc) return; } if (id === currentId || await select(id)) panel.hidden = true; });
     panel.append(b);
   }
+  const nang = document.createElement('div'); nang.className = 'nang';
+  for (const k of Object.keys(xeCuaToi.NANG)) { const b = document.createElement('button'); b.type = 'button'; b.tabIndex = -1; b.dataset.nang = k; b.title = 'Nâng cấp cho xe đang lái'; b.addEventListener('click', () => { b.blur(); xeCuaToi.nang(k); refresh(); }); nang.append(b); }
+  const du = document.createElement('p'); du.className = 'so-du';
+  panel.append(du, nang);
   const wash = document.createElement('button');
   wash.type = 'button'; wash.tabIndex = -1; wash.className = 'wash';
   wash.innerHTML = '<b>🧽 Rửa xe</b><span>Sạch bùn đất bám trên vỏ xe đang lái</span>';
@@ -176,7 +192,7 @@ registerFeature({
       name: 'Toyota Vios', compiled: true,
     });
     buildPanel(ctx);
-    ctx.keymap.on('garage', () => { panel.hidden = !panel.hidden; });
+    ctx.keymap.on('garage', () => { panel.hidden = !panel.hidden; if (!panel.hidden) refresh(); });
     window.addEventListener('keydown', (e) => { if (e.code === 'Escape') panel.hidden = true; });
     // tay cầm: D-pad ↑↓ chọn xe, ←→ đổi màu sơn, A lấy xe, B đóng
     let at = 0;
