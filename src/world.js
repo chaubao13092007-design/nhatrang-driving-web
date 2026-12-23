@@ -50,7 +50,7 @@ const TIME_PRESETS = { // azim: 90 = đông, 180 = bắc, 270 = tây. Nắng s�
     hemi: 0.10, fill: 0.0, exposure: 1.0, fog: 0.00024, groundRad: [0.20, 0.155, 0.11] },
   noon: { elev: 52, azim: 112, sun: 6.2, sunCol: 0xfff1d6, ambSky: 0xcfe0f4, ambGround: 0x857a68, fogCol: 0xb4cde2,
     hemi: 0.12, fill: 0.0, exposure: 0.92, fog: 0.00018, groundRad: [0.36, 0.34, 0.30] },
-  sunset: { elev: 9.5, azim: 238, sun: 6.2, sunCol: 0xff9148, ambSky: 0xd8c4d8, ambGround: 0x7d604c, fogCol: 0xd9a184,
+  sunset: { elev: 9.5, azim: 238, sun: 6.2, sunCol: 0xff9148, ambSky: 0xd8c4d8, ambGround: 0x7d604c, fogCol: 0xdcae84,
     hemi: 0.10, fill: 0.0, exposure: 1.05, fog: 0.00026, groundRad: [0.17, 0.115, 0.08] },
   night: { elev: -12, azim: 260, sun: 0.30, sunCol: 0x7da7e0, ambSky: 0x182538, ambGround: 0x141820, fogCol: 0x071022,
     hemi: 0.34, fill: 0.06, exposure: 1.08, fog: 0.00058, groundRad: [0.025, 0.032, 0.048],

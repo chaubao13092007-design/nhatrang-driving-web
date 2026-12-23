@@ -4,12 +4,12 @@ import { registerFeature } from '../core/features.js';
 import { troi } from '../bau_troi.js';
 
 const LEVEL = {
-  Thap: { ssr: 0, vol: 0 }, Vua: { ssr: 20, vol: 8, lights: 2, gi: [1, 5] }, Cao: { ssr: 28, vol: 14, lights: 3, gi: [2, 7] }, SieuThuc: { ssr: 40, vol: 20, lights: 4, gi: [3, 9] },
+  Thap: { ssr: 0, vol: 0 }, Vua: { ssr: 20, vol: 8, lights: 2, gi: [1, 4] }, Cao: { ssr: 28, vol: 14, lights: 3, gi: [2, 7] }, SieuThuc: { ssr: 40, vol: 20, lights: 4, gi: [3, 9] },
 };
 // mù đều (1/m) lúc trời quang; sương thung lũng (chỉ khu đèo): độ đặc và cao độ mặt trên tính từ chân đèo (m)
 const TIME = {
   dawn: { haze: 0.00080, sea: 0.0034, top: 300, xa: 0.00021, tia: 0.26 }, noon: { haze: 0.00030, sea: 0, top: 0, xa: 0.00012, tia: 0.16 },
-  sunset: { haze: 0.00080, sea: 0.0020, top: 210, xa: 0.00017, tia: 0.32 }, night: { haze: 0.0011, sea: 0.0045, top: 260 },
+  sunset: { haze: 0.00080, sea: 0.0020, top: 210, xa: 0.00017, tia: 0.24 }, night: { haze: 0.0011, sea: 0.0045, top: 260 },
 };
 // Hòn Bà: tầng mây vắt ngang sườn núi. Chỉ dày lên khi xe lên gần mây (chân núi trời vẫn quang); lên khỏi mây thì nhìn xuống biển mây
 const HONBA = { dawn: [0.0100, 1130], noon: [0.0040, 1000], sunset: [0.0065, 1060], night: [0.0060, 1080] };

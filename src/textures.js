@@ -389,6 +389,8 @@ export function createWaterShaderMaterial(opts = {}) {
         col = mix(col, uFogCol, clamp(fogFactor, 0.0, 1.0));
 
         gl_FragColor = vec4(col, 0.96);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
     transparent: true,

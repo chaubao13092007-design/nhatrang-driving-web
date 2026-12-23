@@ -83,6 +83,14 @@
   - Biển số xe AI ở Đà Lạt đầu 49 (`setPlateProvince`).
   - Đo trên RTX 4060 (19:25, Chrome 1440×812 ×2, bản 138a65b4), FPS trung bình: Vừa 105–120 (GPU 5,6–8,6 ms), Cao 93–120 (GPU 7,6–10 ms), Siêu thực 50–62, riêng Đà Lạt đêm 37 (GPU 26 ms). Chạy 58 km/h dọc Trần Phú ban đêm 24 giây ở mức Vừa: không khung nào quá 28 ms.
 
+- **Tối 23/12 — hệ ánh sáng mới (thay trời Preetham, GTAO):**
+  - `src/bau_troi.js`: một hàm `troiMau(hướng)` cho vòm trời, ảnh phản chiếu, mặt biển, kính nhà, mù xa. Đổi màu theo giờ ở bảng `TROI`, nắng ở `TIME_PRESETS` (world.js), tông phim ở `PROFILES` (postfx.js).
+  - `src/ssgi.js`: ánh sáng dội + che khuất theo ảnh màn hình (visibility bitmask, nửa độ phân giải), ghép trong `atmosphere_pass.js`. Mức: Vừa 1 tia × 5 bước, Cao 2 × 7, Siêu thực 3 × 9.
+  - Mù xa tính ở hậu kỳ theo hướng nắng; `beginMain()` tắt sương của vật liệu trong lượt vẽ chính (gương, ảnh phản chiếu vẫn dùng sương cũ). Ban đêm vẫn sương cũ.
+  - Tia nắng: 18 bước về phía mặt trời trong `atmosphere_pass.js` (`tia` trong `features/atmosphere.js`).
+  - Cao / Siêu thực: ảnh môi trường chụp quanh xe (`env_probe.js`) làm `scene.environment` ban ngày. Mây 3D bật cả ở mức Cao.
+  - `src/features/chi_tiet.js`: loang màu, vệt mưa, mạch ghép cho vật liệu một màu.
+
 ---
 
 ## PHẦN 0. TỔNG HỢP LỊCH SỬ RÀ SOÁT (v1 → v2 → v3)

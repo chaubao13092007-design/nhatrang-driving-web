@@ -18,14 +18,14 @@ export class AtmospherePass extends Pass {
     this.wet = 0; this.sun = null;
     this.rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { ...troiUniforms, tGi: { value: null }, uGi: { value: new THREE.Vector4() }, uNen: { value: new THREE.Color() }, uMuXa: { value: new THREE.Vector4() }, uXam: { value: new THREE.Vector4() }, uInvVP: { value: new THREE.Matrix4() }, uCamY: { value: 0 }, uTia: { value: new THREE.Vector4() }, uKhung: { value: 0 }, tColor: { value: null }, tDepth: { value: null }, tSsr: { value: null }, tVol: { value: null }, uUse: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSsrXf: { value: new THREE.Vector4(1, 1, 0, 0) } },
+      uniforms: { ...troiUniforms, tGi: { value: null }, uGi: { value: new THREE.Vector4() }, uNen: { value: new THREE.Color() }, uMuXa: { value: new THREE.Vector4() }, uXam: { value: new THREE.Vector4() }, uInvVP: { value: new THREE.Matrix4() }, uCamY: { value: 0 }, uTia: { value: new THREE.Vector4() }, uKhung: { value: 0 }, uBuocTia: { value: 18 }, tColor: { value: null }, tDepth: { value: null }, tSsr: { value: null }, tVol: { value: null }, uUse: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2() }, uSsrXf: { value: new THREE.Vector4(1, 1, 0, 0) } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
       fragmentShader: /* glsl */ `
         precision highp float;
         varying vec2 vUv;
         ${TROI_GLSL}
         uniform sampler2D tGi; uniform vec4 uGi; // x: bật, y: độ mạnh ánh dội, z: độ mạnh che khuất
-        uniform vec3 uNen; uniform vec4 uMuXa, uXam; uniform mat4 uInvVP; uniform float uCamY, uKhung; uniform vec4 uTia; // uTia: chỗ mặt trời trên màn hình, độ mạnh // uMuXa: đặc (1/m), tắt theo cao, cao độ gốc, phần tối đa
+        uniform vec3 uNen; uniform vec4 uMuXa, uXam; uniform mat4 uInvVP; uniform float uCamY, uKhung; uniform int uBuocTia; uniform vec4 uTia; // uTia: chỗ mặt trời trên màn hình, độ mạnh // uMuXa: đặc (1/m), tắt theo cao, cao độ gốc, phần tối đa
         uniform sampler2D tColor, tSsr, tVol; uniform highp sampler2D tDepth;
         uniform vec2 uUse, uHalf, uNF; // uHalf: 1 / cỡ ảnh nửa độ phân giải; uNF: hai hệ số đổi độ sâu
         uniform vec4 uSsrXf; // Photo Mode: tSsr là phản chiếu của cả khung, ô đang vẽ nằm ở xy·uv + zw
@@ -80,7 +80,7 @@ export class AtmospherePass extends Pass {
           if ( uTia.z > 0.001 ) { // tia nắng: đi từ điểm này về phía mặt trời, đoạn nào thấy trời thì được cộng sáng, bị lá/nhà che thì tối → thành vệt
             float n = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + uKhung * 5.588238, vec2( 0.06711056, 0.00583715 ) ) ) ), t = 0.0, tw = 0.0;
             vec2 dl = ( uTia.xy - vUv ); dl *= min( 1.0, 0.75 / max( length( dl ), 1e-3 ) );
-            for ( int i = 0; i < 18; i ++ ) { float e = ( float( i ) + n ) / 18.0, w = 1.0 - e * 0.55; vec2 q = vUv + dl * e; if ( q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0 ) t += w * step( 1.0, textureLod( tDepth, q, 0.0 ).r ); else t += w * 0.6; tw += w; }
+            for ( int i = 0; i < uBuocTia; i ++ ) { float e = ( float( i ) + n ) / float( uBuocTia ), w = 1.0 - e * 0.55; vec2 q = vUv + dl * e; if ( q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0 ) t += w * step( 1.0, textureLod( tDepth, q, 0.0 ).r ); else t += w * 0.6; tw += w; }
             t /= tw; vec2 s = ( uTia.xy - vUv ) * vec2( uTia.w, 1.0 );
             c.rgb += uTroi[ 4 ].rgb * ( t * t * uTia.z * exp( - dot( s, s ) * 1.9 ) );
           }
@@ -108,7 +108,7 @@ export class AtmospherePass extends Pass {
     for (const w of M.map.waterMaterials) if (w.uniforms.uFogDensity) w.uniforms.uFogDensity.value = d;
   }
   configure({ ssr = 0, vol = 0, lights = 3, gi = null } = {}) {
-    this.giOn = !!gi; if (gi) this.gi.setMuc(gi[0], gi[1]);
+    this.giOn = !!gi; this.mat.uniforms.uBuocTia.value = vol > 10 ? 18 : 9; if (gi) this.gi.setMuc(gi[0], gi[1]);
     this.ssrOn = ssr > 0; this.volOn = vol > 0;
     if (ssr) this.ssr.setSteps(ssr);
     if (vol) this.vol.setSteps(vol, lights);

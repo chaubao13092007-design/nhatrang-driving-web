@@ -25,7 +25,7 @@ export const TROI_GLSL = /* glsl */ `
 export const TROI = {
   dawn: { zen: [0.105, 0.190, 0.380], k: 3.4, hor: [0.42, 0.40, 0.43], horSun: [1.10, 0.66, 0.32], quang: [1.25, 0.72, 0.34], dia: [90, 58, 30] },
   noon: { zen: [0.085, 0.205, 0.480], k: 4.2, hor: [0.44, 0.56, 0.68], horSun: [0.62, 0.66, 0.68], quang: [0.55, 0.52, 0.46], dia: [130, 124, 112] },
-  sunset: { zen: [0.085, 0.145, 0.285], k: 3.0, hor: [0.37, 0.29, 0.31], horSun: [1.45, 0.66, 0.22], quang: [1.70, 0.72, 0.24], dia: [90, 42, 14] },
+  sunset: { zen: [0.100, 0.165, 0.290], k: 3.0, hor: [0.46, 0.35, 0.29], horSun: [1.70, 0.80, 0.27], quang: [1.70, 0.72, 0.24], dia: [90, 42, 14] },
   night: { zen: [0.007, 0.011, 0.022], k: 3.0, hor: [0.030, 0.029, 0.034], horSun: [0.030, 0.029, 0.034], quang: [0, 0, 0], dia: [0, 0, 0] },
 };
 export const troi = { mode: 'dawn', nen: new THREE.Color() }; // nen: độ sáng trung bình của trời (ước lượng ánh sáng trong bóng râm)
@@ -43,7 +43,10 @@ export function taoVomTroi(env = false) { // env: bản dùng nướng phản ch
     fragmentShader: `varying vec3 vD; ${TROI_GLSL}
       void main() { vec3 d = normalize( vD ), c = troiMau( d, ${env ? '0.0' : '1.0'} );
         ${env ? 'c = mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.12 ); c = mix( c, uTroi[ 6 ].rgb, smoothstep( 0.02, -0.05, d.y ) );' : 'c += ( fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5 ) * 0.004;'}
-        gl_FragColor = vec4( c, 1.0 ); }`,
+        gl_FragColor = vec4( c, 1.0 );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
   });
   m.name = env ? 'TroiPhanChieu' : 'VomTroi';
   const o = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), m); o.name = m.name; o.frustumCulled = false; o.renderOrder = -12; o.userData.ignoreGTAO = true; return o;
