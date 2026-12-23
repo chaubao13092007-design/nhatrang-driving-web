@@ -122,7 +122,7 @@ const GradingShader = {
       {
         float hi = max(col.r, max(col.g, col.b)), lo = min(col.r, min(col.g, col.b));
         float pure = smoothstep(0.86, 0.97, 1.0 - lo / max(hi, 1e-4));
-        if (pure > 0.0 && hi > 0.4) col *= mix(1.0, 0.4 * (1.0 + 0.3 * log(hi / 0.4)) / hi, pure);
+        if (pure > 0.0 && hi > 0.24) col *= mix(1.0, 0.24 * (1.0 + 0.26 * log(hi / 0.24)) / hi, pure); // 0,24: đỏ đậm như kính đèn thật, quầng sáng quanh đèn cho cảm giác chói
       }
 
       // Film-style saturation, pivot contrast around middle grey (0.18), warm/cool split toning

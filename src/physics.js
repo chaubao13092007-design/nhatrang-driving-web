@@ -2429,7 +2429,7 @@ export class ViosVehicle {
     }
     this.lightMats.brake.forEach((m) => {
       m.emissive.setHex(isBrake ? 0xff1e1e : (headLit ? 0xdc1414 : 0x000000));
-      m.emissiveIntensity = isBrake ? 3.8 : (headLit ? 2.3 : 0);
+      m.emissiveIntensity = isBrake ? 11 : (headLit ? 4.2 : 0);
     });
     this.lightMats.rev.forEach((m) => {
       m.emissive.setHex(isRev ? 0xffffff : 0x000000);

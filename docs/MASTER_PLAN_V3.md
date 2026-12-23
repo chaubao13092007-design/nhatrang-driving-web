@@ -69,6 +69,11 @@
 - Số đo mốc: `test/perf/baseline_igpu_780m_nho.json` (card tích hợp Radeon 780M, cửa sổ nhỏ).
 
 **Thứ tự thực hiện chốt:** sửa đèn pha + GTAO → 0.5 → 3-A → 1 → 2 → 8 (kèm cao độ) → 4 → 9 → 10 → 6A → 7 → 3-S → 6B → 11.
+- **Đợt soi độ thật + so Forza Horizon (chiều 23/12):** 2 agent chấm từ ảnh chụp thật trên RTX 4060.
+  - Lỗi nặng: lần đầu tới đèo / Hòn Bà đứng hình 47–64 s (`features/mountain.js` tính cực đại trong vòng lặp điểm ảnh) → còn 1,5–1,8 s.
+  - Độ thật: hạt nhựa phố 1–2 cm (`UV_SCALE` 0,42), bóng râm bớt xanh, kính trong `src/clear_glass.js`, trời quang thì đường khô, mưa ướt đều cả vỉa hè, trời đêm, đèn hậu, camera sau theo hướng + độ dốc đường.
+  - Gần 3A: `src/motion_blur.js` (nút 💨 trong Tiện ích), bloom xét kênh màu mạnh nhất, mây mép xù, luống phân cách liền mạch, `src/features/street_dress.js` (đồ trước cửa nhà, cột điện + dây ở phố cũ), chân tường bẩn.
+  - CHƯA ĐO: FPS sau đợt này trên máy thật (máy mất kết nối). Chưa làm: thẻ kết quả nhiệm vụ, tiền có chỗ tiêu, % đường đã khám phá; Đà Lạt còn đồ chơi.
 
 ---
 
