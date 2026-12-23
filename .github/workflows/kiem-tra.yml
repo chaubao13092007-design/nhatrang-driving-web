@@ -34,3 +34,7 @@ jobs:
         run: node test/traffic_sim.mjs -50 -40 60
         env:
           CI_CHECK: '1'
+      - name: Giao thông chợ đêm Đà Lạt 120 giây
+        run: node test/dalat_traffic.mjs 120
+        env:
+          CI_CHECK: '1'

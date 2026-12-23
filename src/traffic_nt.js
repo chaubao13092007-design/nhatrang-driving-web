@@ -1,6 +1,7 @@
 import { LaneSim, KINDS, boxHit } from './lane_sim.js';
 import { VehicleFleet } from './vehicles_ai.js';
 import { RuralSim } from './lane_rural.js';
+import { dalatLaneData, fixUTurn, DALAT_WANT } from './dalat_lanes.js';
 
 // Xe cộ Nha Trang: nối mô phỏng làn đường (lane_sim.js) với hình xe (vehicles_ai.js), va chạm Rapier và âm thanh.
 // Mô phỏng chạy 30 Hz ngay trong nhịp vật lý 120 Hz (4 bước vật lý một bước giao thông), hình và hộp va chạm nội suy giữa hai
@@ -46,6 +47,14 @@ export async function buildNhaTrangTraffic({ data, RAPIER, world, parent }) {
 export function buildRuralTraffic(city, mountain) {
   const sim = new RuralSim(mountain, (Date.now() & 0xffff) | 1);
   return makeTraffic({ sim, fleet: city.fleet, slots: city.slots, tilt: true, want(level, density) { sim.density = [0.75, 0.9, 1, 1.1][level] * density; } });
+}
+
+// Xe quanh chợ đêm Đà Lạt (src/dalat_lanes.js): cũng mượn lưới xe và hộp va chạm của thành phố
+export function buildDaLatTraffic(city, R) {
+  const sim = new LaneSim(dalatLaneData(R.D, R.off, R.hAt), (Date.now() & 0xffff) | 1); fixUTurn(sim);
+  // bám đúng mặt dốc: trong nút, nội suy độ cao giữa hai đầu đường cong lệch tới 25 cm
+  const mv = sim._move; sim._move = function (v, dt) { mv.call(this, v, dt); if (v.dead) return; const h = v.K.wb / 2, a = R.hAt(v.x + v.hx * h - R.off.x, v.z + v.hz * h - R.off.z), b = R.hAt(v.x - v.hx * h - R.off.x, v.z - v.hz * h - R.off.z); v.y = (a + b) / 2 + R.off.y; v.pitch = Math.atan2(a - b, v.K.wb); };
+  return makeTraffic({ sim, fleet: city.fleet, slots: city.slots, tilt: true, want(level, density, wetK) { Object.assign(sim.want, DALAT_WANT(level, wetK)); } });
 }
 
 function makeTraffic({ sim, fleet, slots, want, tilt = false }) {

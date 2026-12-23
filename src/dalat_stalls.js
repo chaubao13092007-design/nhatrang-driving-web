@@ -79,7 +79,7 @@ export function dungCho({ D, parent, hAt, va, hero, den, bong }) {
     const r = h01(seed + 41); if (kieu === 'xe' || kieu === 'nong') { them('du', { x: W(0, -0.1)[0], y, z: W(0, -0.1)[1], yaw: r * 6, seed: seed + 5 }, day); } else if (r < 0.62 && !day) them('bat', { ...o, seed: seed + 7 }, day);
     if (day) return;
     const hy = kieu === 'xe' ? 1.95 : 2.2; for (const a of kieu === 'xe' ? [0] : [-0.8, 0.8]) { const p = W(a, 0.75); bong.push([p[0], y + hy - 0.1 * h01(seed + a), p[1], 3]); } if (h01(seed + 3) < 0.35) for (let i = 0; i < 9; i++) { const p = W(-1.25 + i * 0.31, 1.25); bong.push([p[0], y + 2.3 - 0.05 * Math.sin(i * 0.4), p[1], 0]); }
-    const p = W(0, 0.9); den.push({ x: p[0], y: y + 2.0, z: p[1], r: 8.5, c: kieu === 'xe' ? [26, 20, 12] : [21, 23, 24.5], dir: [0, -1, 0], cos: -0.12, fog: 0.4, cho: 1 });
+    const p = W(0, 0.9); if (seed % 3 === 0) /* một đèn soi ba sạp: mỗi ô lưới đèn chỉ giữ 8 đèn */ den.push({ x: p[0], y: y + 2.1, z: p[1], r: 10.5, c: h01(seed) < 0.35 ? [56, 45, 30] : [47, 51, 54], dir: [0, -1, 0], cos: -0.12, fog: 0.4, cho: 1 });
     const b = W((h01(seed + 8) - 0.5) * 1.4, kieu === 'ao' ? 0.2 : -1.0); nguoi.push({ x: b[0], z: b[1], yaw: yaw + (h01(seed + 9) - 0.5) * 0.8, dung: 1, seed, talk: 1, st: 1 });
     const m = Math.floor(h01(seed + 10) * 3.2); for (let i = 0; i < m; i++) { const q = W((h01(seed + 11 + i) - 0.5) * 2.4, 1.75 + 0.5 * h01(seed + 15 + i)); nguoi.push({ x: q[0], z: q[1], yaw: yaw + Math.PI + (h01(seed + 20 + i) - 0.5) * 1.1, dung: 1, seed: seed * 3 + i, talk: h01(seed + i) < 0.4, st: 0 }); }
   };

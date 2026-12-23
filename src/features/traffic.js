@@ -1,8 +1,8 @@
 // Xe cộ trên phố và trên đèo: nhịp mô phỏng, mật độ theo mức đồ hoạ / giờ / mưa, còi xe.
-// ctx.map.traffic = bên đang chạy (phố: ctx.map.trafficNT; đèo Khánh Lê / Hòn Bà: dựng khi đi tới lần đầu); ngoài ba vùng đó = null.
+// ctx.map.traffic = bên đang chạy (phố: ctx.map.trafficNT; đèo Khánh Lê / Hòn Bà / chợ đêm Đà Lạt: dựng khi đi tới lần đầu); ngoài các vùng đó = null.
 import * as THREE from 'three';
 import { registerFeature } from '../core/features.js';
-import { buildRuralTraffic } from '../traffic_nt.js';
+import { buildRuralTraffic, buildDaLatTraffic } from '../traffic_nt.js';
 
 const LEVEL = { Thap: 0, Vua: 1, Cao: 2, SieuThuc: 3 };
 const P = { x: 0, z: 0, yaw: 0, v: 0 };
@@ -15,7 +15,7 @@ const vis = (x, z, d) => seen(x, z, d, 225, 0.55, 60);
 const visRural = (x, z, d) => seen(x, z, d, 430, 0.4, 80); // đường núi nhìn được xa hơn (xe vẽ tới 420 m)
 
 const rural = new Map(); // khu núi → giao thông của nó
-let level = 1, home = null;
+let level = 1, home = null, dalat = null;
 
 // Chọn bên chạy theo chỗ xe đang đứng; bên cũ xoá hết xe, trả hộp va chạm
 function pick(ctx) {
@@ -24,6 +24,7 @@ function pick(ctx) {
   let T = null;
   if (ctx.missions?.mode === 'timeattack') T = null; // đua tính giờ trên đèo: đường trống
   else if (g.x >= ctx.cityWestLimit) T = city;
+  else if (ctx.map.daLat?.contains(g.x, g.z)) T = dalat ||= buildDaLatTraffic(city, ctx.map.daLat);
   else for (const M of ctx.map.mountains || []) if (M.contains(g.x, g.z)) { T = rural.get(M); if (!T) { rural.set(M, T = buildRuralTraffic(city, M)); T.setLevel(level); } break; }
   const old = ctx.map.traffic;
   if (T !== old) {
@@ -69,8 +70,8 @@ registerFeature({
     lx = g.x; lz = g.z;
     f.set(0, 0, -1).applyQuaternion(ctx.car.carGroup.quaternion);
     P.x = g.x; P.z = g.z; P.yaw = Math.atan2(f.x, f.z); P.v = ctx.car.speedMS;
-    const city = T === ctx.map.trafficNT;
-    T.fixedStep(dt, P, city ? ctx.crowd?.crossers : null, city ? vis : visRural);
+    const city = T === ctx.map.trafficNT || T === dalat;
+    T.fixedStep(dt, P, T === ctx.map.trafficNT ? ctx.crowd?.crossers : null, city ? vis : visRural);
     if (ctx.car.crashSeq !== undefined && ctx.car.crashSeq !== crash) { crash = ctx.car.crashSeq; T.onPlayerHit(); }
   },
   update(dt, ctx) {
