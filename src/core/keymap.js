@@ -33,7 +33,7 @@ export const BINDINGS = [
   { code: 'Slash', where: 'any', action: 'help', block: 'press', label: 'Hướng dẫn' },
   { code: 'Digit1', where: 'any', action: 'tp-nhatrang', label: 'Tới Trần Phú' },
   { code: 'Digit2', where: 'any', action: 'tp-pass', label: 'Tới đèo Khánh Lê' },
-  { code: 'Digit3', where: 'any', action: 'tp-dalat', label: 'Tới Đà Lạt' },
+  { code: 'Digit3', where: 'any', action: 'tp-dalat', label: 'Tới chợ đêm Đà Lạt' },
   { code: 'Digit4', where: 'any', action: 'tp-hanoi', label: 'Tới Hà Nội' },
   { code: 'Digit5', where: 'any', action: 'tp-ga', label: 'Tới Ga Nha Trang' },
   { code: 'Digit6', where: 'any', action: 'tp-haquang2', label: 'Tới Hà Quang 2' },

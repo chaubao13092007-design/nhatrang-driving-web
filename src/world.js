@@ -8,7 +8,6 @@ import {
   addBoxCollider,
   buildSplineRoad,
   populateInstancedPines,
-  buildDaLatCity,
   buildHaNoiCity,
 } from './world_cities.js';
 import { createPBRTextures, createWaterShaderMaterial } from './textures.js';
@@ -214,6 +213,7 @@ export class OpenWorldMap {
     if (this.streetLife?.setNight) this.streetLife.setNight(isNight);
     if (this.heroFacades?.setNight) this.heroFacades.setNight(isNight);
     if (this.trafficNT) this.trafficNT.setNight(isNight);
+    this.daLat?.setNight(isNight);
     if (this._vistaNightU) this._vistaNightU.value = isNight ? 1.0 : 0.0;
     if (this._vistaFogColU) this._vistaFogColU.value.setHex(P.fogCol);
 
@@ -335,11 +335,6 @@ export class OpenWorldMap {
     };
     try {
       this.buildOldJunctionPad();
-
-      this.buildDaLatApproach(asphaltMat);
-
-      onProgress(76, 'Đang dựng TP. Đà Lạt (Hồ Xuân Hương cong, Lâm Viên, Chợ & Nhà thờ Con Gà)...');
-      buildDaLatCity(this.RAPIER, this.world, this.otherRegion, asphaltMat, this.pbr, this.waterMaterials, this.sunDir);
 
       onProgress(88, 'Đang dựng QL.1A & Thủ đô Hà Nội (Hồ Gươm, Phố Cổ, Ba Đình)...');
       this.buildNorthRouteAndBridge(asphaltMat);
@@ -676,161 +671,6 @@ export class OpenWorldMap {
     ntGroup.add(this.vistaGroup);
   }
 
-  // Đường dẫn vào Đà Lạt từ phía đèo
-  buildDaLatApproach(asphaltMat) {
-    const passGroup = new THREE.Group();
-    passGroup.name = 'Route_DaLat_Pass';
-    this.otherRegion.add(passGroup); // [MỚI khuôn thành phố] nằm trong nhóm 3 bản đồ đã dời
-
-    // Đèo thật nằm ở khu riêng (src/mountain.js). Ở đây chỉ còn ~150 m đường dẫn vào Cổng Đông Đà Lạt; đi ra tới đầu kia thì
-    // sang đỉnh đèo (src/features/mountain.js).
-    const passPts = [
-      [-655.0, 40.6, -126.0],
-      [-675.0, 41.8, -118.0],
-      [-738.0, 44.8, -158.0],
-      [-794.0, 46.04, -170.0],
-      [-812.0, 46.04, -170.0], // Seamless overlap into Đà Lạt Ring Road!
-    ];
-
-    const built = buildSplineRoad(this.RAPIER, this.world, passGroup, passPts, {
-      width: 12.5,
-      stepM: 3.2,
-      asphaltMat,
-      rockTex: this.pbr.rockColor,
-      mountainSkirt: true,
-      cliffSide: 1,       // Rugged striated rock cliff on uphill side
-      guardrailSide: -1,  // Steel W-beam guardrail on valley side!
-      guardrailColliderMinY: 3.0, // [SỬA] lan can chắn xe từ lúc đường bắt đầu lên cao
-    });
-
-    // Underlying green mountain range backdrop + 2 distant misty Trường Sơn highland ridges!
-    const massifSpecs = [
-      [-340, 12, -130, 220, 42, 220],
-      [-520, 24, -165, 250, 62, 250],
-      [-700, 36, -150, 240, 78, 240],
-      [-520, 22, -490, 520, 145, 520],
-      [-480, 18,  260, 520, 138, 520],
-    ];
-    massifSpecs.forEach(([mx, my, mz, sx, sy, sz]) => {
-      // [SỬA] Trước đây là hình nón trơn (nhìn như cái phễu úp) → đồi có sườn lõm, gồ ghề, màu loang
-      const m = new THREE.Mesh(
-        makeHillGeometry(sx * 0.72, sy, mx * 0.013 + mz * 0.007),
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 })
-      );
-      m.receiveShadow = true;
-      // [SỬA] Trước đây đỉnh các khối núi nhô lên CAO HƠN mặt đường đèo (che lấp cả đoạn đường).
-      // Hạ mỗi khối núi xuống sao cho mặt núi luôn thấp hơn mặt đường ít nhất 3 m.
-      const r = sx * 0.72;
-      let apexY = my - 8 + sy / 2;
-      for (const s of built.samples) {
-        const d = Math.hypot(s.pt.x - mx, s.pt.z - mz);
-        if (d >= r) continue;
-        apexY = Math.min(apexY, s.pt.y - 3 + sy * (d / r));
-      }
-      m.position.set(mx, apexY - sy / 2, mz);
-      passGroup.add(m);
-    });
-
-    // Convex Curve Mirrors, Altitude Milepost Signs, 18 Yellow-Black Hairpin Chevrons, 70 Boulders, 160 Ferns & Dense Pine Forest!
-    const passPines = [];
-    const boulders = [];
-    const ferns = [];
-    const chevrons = [];
-    built.samples.forEach((s, idx) => {
-      if (idx > 4 && idx < built.samples.length - 4) {
-        if (idx % 2 === 0) {
-          const side = idx % 4 === 0 ? 1 : -1;
-          const off = 11.2 + (idx % 5) * 3.4;
-          const p = s.pt.clone().addScaledVector(s.right, side * off);
-          passPines.push({ x: p.x, y: Math.max(0, p.y - (side === -1 ? 2.6 : -0.6)), z: p.z, scale: 0.92 + (idx % 4) * 0.18 });
-        }
-        // Tảng đá granite đặt sát chân vách ta-luy (y - 0.08 để chìm gốc vào đất, không nổi lơ lửng!)
-        if (idx % 3 === 0 && boulders.length < 70) {
-          const bp = s.pt.clone().addScaledVector(s.right, 8.0 + (idx % 3) * 0.55);
-          boulders.push({ x: bp.x, y: bp.y + 0.05, z: bp.z, s: 0.55 + (idx % 4) * 0.20, r: idx * 1.1 });
-        }
-        if (ferns.length < 160) {
-          const sideF = idx % 2 === 0 ? 1 : -1;
-          const fp = s.pt.clone().addScaledVector(s.right, sideF * (7.5 + (idx % 3) * 0.9));
-          ferns.push({ x: fp.x, y: fp.y + (sideF === 1 ? 0.12 : -0.25), z: fp.z, s: 0.72 + (idx % 4) * 0.22, r: idx * 1.7 });
-        }
-        // Phát hiện độ cong lớn (khúc cua tay áo) → cắm biển chevron vàng–đen >>>
-        if (idx > 6 && idx < built.samples.length - 6 && idx % 4 === 0 && chevrons.length < 18) {
-          const prevT = built.samples[idx - 3].tan;
-          const nextT = built.samples[idx + 3].tan;
-          const turn = prevT.x * nextT.z - prevT.z * nextT.x;
-          if (Math.abs(turn) > 0.16) {
-            const outSide = turn > 0 ? -1 : 1;
-            const cp = s.pt.clone().addScaledVector(s.right, outSide * 7.65);
-            chevrons.push({ x: cp.x, y: cp.y, z: cp.z, look: s.pt.clone().addScaledVector(s.tan, -14) });
-          }
-        }
-      }
-    });
-    populateInstancedPines(passGroup, passPines);
-
-    if (boulders.length) {
-      const bGeo = new THREE.DodecahedronGeometry(0.95, 1);
-      const bMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.94, flatShading: true });
-      const bMesh = new THREE.InstancedMesh(bGeo, bMat, boulders.length);
-      const dm = new THREE.Object3D();
-      boulders.forEach((b, i) => {
-        dm.position.set(b.x, b.y, b.z);
-        dm.rotation.set(b.r * 0.4, b.r, b.r * 0.3);
-        dm.scale.set(b.s * 1.35, b.s * 0.75, b.s);
-        dm.updateMatrix();
-        bMesh.setMatrixAt(i, dm.matrix);
-      });
-      bMesh.instanceMatrix.needsUpdate = true;
-      bMesh.castShadow = true; bMesh.receiveShadow = true;
-      passGroup.add(bMesh);
-    }
-    if (ferns.length) {
-      const fCv = document.createElement('canvas'); fCv.width = fCv.height = 128;
-      const fCtx = fCv.getContext('2d');
-      for (let i = 0; i < 24; i++) {
-        const ang = -Math.PI + (i / 23) * Math.PI;
-        fCtx.strokeStyle = i % 2 === 0 ? '#244e22' : '#35662a';
-        fCtx.lineWidth = 5; fCtx.lineCap = 'round';
-        fCtx.beginPath(); fCtx.moveTo(64, 124); fCtx.quadraticCurveTo(64 + Math.cos(ang) * 32, 82, 64 + Math.cos(ang) * 58, 118 + Math.sin(ang) * 96); fCtx.stroke();
-      }
-      const fTex = new THREE.CanvasTexture(fCv); fTex.colorSpace = THREE.SRGBColorSpace;
-      const fp1 = new THREE.PlaneGeometry(1.4, 0.9); fp1.translate(0, 0.42, 0);
-      const fp2 = new THREE.PlaneGeometry(1.4, 0.9); fp2.rotateY(Math.PI * 0.5); fp2.translate(0, 0.42, 0);
-      const fGeo = mergeGeometries([fp1.toNonIndexed(), fp2.toNonIndexed()], false);
-      fp1.dispose(); fp2.dispose();
-      const fMesh = new THREE.InstancedMesh(fGeo, new THREE.MeshStandardMaterial({ map: fTex, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.88 }), ferns.length);
-      const dm = new THREE.Object3D();
-      ferns.forEach((f, i) => {
-        dm.position.set(f.x, f.y, f.z); dm.rotation.set(0, f.r, 0); dm.scale.setScalar(f.s); dm.updateMatrix();
-        fMesh.setMatrixAt(i, dm.matrix);
-      });
-      fMesh.instanceMatrix.needsUpdate = true;
-      passGroup.add(fMesh);
-    }
-    if (chevrons.length) {
-      const chCv = document.createElement('canvas'); chCv.width = 128; chCv.height = 128;
-      const cc = chCv.getContext('2d');
-      cc.fillStyle = '#eab308'; cc.fillRect(0, 0, 128, 128);
-      cc.fillStyle = '#0f172a';
-      cc.beginPath(); cc.moveTo(32, 16); cc.lineTo(74, 16); cc.lineTo(108, 64); cc.lineTo(74, 112); cc.lineTo(32, 112); cc.lineTo(66, 64); cc.closePath(); cc.fill();
-      const chTex = new THREE.CanvasTexture(chCv); chTex.colorSpace = THREE.SRGBColorSpace;
-      const chPostGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.75, 6);
-      const chPlateGeo = new THREE.BoxGeometry(0.75, 0.75, 0.06);
-      const chPostMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.45 });
-      const chPlateMat = new THREE.MeshStandardMaterial({ map: chTex, emissiveMap: chTex, emissive: 0xffffff, emissiveIntensity: 0.18, roughness: 0.42 });
-      chevrons.forEach((ch) => {
-        const g = new THREE.Group();
-        const post = new THREE.Mesh(chPostGeo, chPostMat); post.position.y = 0.88;
-        const plate = new THREE.Mesh(chPlateGeo, chPlateMat); plate.position.y = 1.65;
-        g.add(post, plate);
-        g.position.set(ch.x, ch.y, ch.z);
-        g.lookAt(ch.look.x, ch.y, ch.look.z);
-        passGroup.add(g);
-      });
-    }
-  }
-
   // Zone 4 Entry: Cable-Stayed Cầu Trần Phú over Sông Cái -> QL.1A -> Hà Nội South Gate
   buildNorthRouteAndBridge(asphaltMat) {
     const northGroup = new THREE.Group();
@@ -1021,16 +861,18 @@ export class OpenWorldMap {
     let inMountain = false;
     for (const m of this.mountains || []) { const on = m.contains(carPos.x, carPos.z); m.group.visible = on; if (on) { inMountain = true; this.mountain = m; } }
     this.inMountain = inMountain;
-    if (this.otherRegion) this.otherRegion.visible = !inNhaTrang && !inMountain;
+    const inDaLat = this.inDaLat = !!this.daLat?.contains(carPos.x, carPos.z); // khu chợ đêm Đà Lạt, nạp khi đi tới (features/dalat.js)
+    if (this.daLat) this.daLat.group.visible = inDaLat;
+    if (this.otherRegion) this.otherRegion.visible = !inNhaTrang && !inMountain && !inDaLat;
     // vòm trời, mây, sao đi theo độ cao khi lên đèo
     const skyY = inMountain && camera ? camera.position.y : 0;
     if (this.sky) this.sky.position.y = skyY;
     if (this.skyLayers) for (const o of [this.skyLayers.clouds, this.skyLayers.stars, this.skyLayers.nightDome]) if (o) o.position.y = skyY;
     if (this._osmAttrib === undefined) this._osmAttrib = typeof document !== 'undefined' ? document.getElementById('osm-attrib') : null;
-    if (this._osmAttrib && this._attribAt !== (inMountain ? 2 : +inNhaTrang)) {
-      this._attribAt = inMountain ? 2 : +inNhaTrang; this._attribHtml ??= this._osmAttrib.innerHTML;
-      this._osmAttrib.style.display = inNhaTrang || inMountain ? '' : 'none';
-      if (inMountain) this._osmAttrib.innerHTML = 'Đường: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · Địa hình: Copernicus DEM © DLR/Airbus, EU, ESA'; else this._osmAttrib.innerHTML = this._attribHtml;
+    if (this._osmAttrib && this._attribAt !== (inMountain || inDaLat ? 2 : +inNhaTrang)) {
+      this._attribAt = inMountain || inDaLat ? 2 : +inNhaTrang; this._attribHtml ??= this._osmAttrib.innerHTML;
+      this._osmAttrib.style.display = inNhaTrang || inMountain || inDaLat ? '' : 'none';
+      if (inMountain || inDaLat) this._osmAttrib.innerHTML = 'Đường: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · Địa hình: Copernicus DEM © DLR/Airbus, EU, ESA'; else this._osmAttrib.innerHTML = this._attribHtml;
     }
   }
 }

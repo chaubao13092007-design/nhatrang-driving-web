@@ -279,11 +279,12 @@ function openSides(list) {
 export function genHouseArraysDetailed(list, yBase, toLin8) {
   const n = list.length, V = 20;
   const pos = new Float32Array(n * V * 3), wall = new Float32Array(n * V * 4);
-  const col = new Uint8Array(n * V * 4), idx = new Uint32Array(n * 30);
+  const col = new Uint8Array(n * V * 4), idx = new Uint32Array(n * 30), base = new Float32Array(n * V); // base: cao độ nền từng nhà (phố dốc, g[11])
   const open = openSides(list);
   list.forEach((g, q) => { g[10] = open[q]; }); // HouseFronts dùng lại
   let v = 0, t = 0, hi = 0;
-  for (const [ox, oz, ux, uz, nx, nz, w, d, h, c] of list) {
+  for (const [ox, oz, ux, uz, nx, nz, w, d, h, c, , yo = 0] of list) {
+    const y0 = yBase + yo; base.fill(yo, v, v + V);
     const P = [[ox, oz], [ox + ux * w, oz + uz * w], [ox + ux * w + nx * d, oz + uz * w + nz * d], [ox + nx * d, oz + nz * d]];
     const r = toLin8(c[0]), g = toLin8(c[1]), b = toLin8(c[2]);
     const seed = houseSeed(ox, oz), op = open[hi++];
@@ -292,7 +293,7 @@ export function genHouseArraysDetailed(list, yBase, toLin8) {
       const quad = [[A, 0, 0], [B, L, 0], [B, L, h], [A, 0, h]];
       for (let q = 0; q < 4; q++) {
         const [p, u, y] = quad[q], i = v + q;
-        pos[i * 3] = p[0]; pos[i * 3 + 1] = yBase + y; pos[i * 3 + 2] = p[1];
+        pos[i * 3] = p[0]; pos[i * 3 + 1] = y0 + y; pos[i * 3 + 2] = p[1];
         wall[i * 4] = u; wall[i * 4 + 1] = L; wall[i * 4 + 2] = h; wall[i * 4 + 3] = code;
         col[i * 4] = r; col[i * 4 + 1] = g; col[i * 4 + 2] = b; col[i * 4 + 3] = 255;
       }
@@ -301,14 +302,14 @@ export function genHouseArraysDetailed(list, yBase, toLin8) {
     }
     for (let q = 0; q < 4; q++) {
       const i = v + q;
-      pos[i * 3] = P[q][0]; pos[i * 3 + 1] = yBase + h; pos[i * 3 + 2] = P[q][1];
+      pos[i * 3] = P[q][0]; pos[i * 3 + 1] = y0 + h; pos[i * 3 + 2] = P[q][1];
       wall[i * 4 + 1] = -1; wall[i * 4 + 3] = seed;
       col[i * 4] = r; col[i * 4 + 1] = g; col[i * 4 + 2] = b; col[i * 4 + 3] = 255;
     }
     idx.set([v, v + 1, v + 2, v, v + 2, v + 3], t);
     v += 4; t += 6;
   }
-  return { pos, col, idx, wall };
+  return { pos, col, idx, wall, base };
 }
 
 // ---------------------------------------------------------------- chi tiết 3D gần xe
@@ -556,8 +557,8 @@ export class HouseFronts {
     while (job.i < c.list.length) {
       const g = c.list[job.i++], W = g[6], cx = g[0] + g[2] * W * 0.5, cz = g[1] + g[3] * W * 0.5;
       if (W >= 2.8 && !this._isHero(cx, cz)) {
-        buildFront({ ox: g[0], oz: g[1], ux: g[2], uz: g[3], nx: g[4], nz: g[5], W, H: g[8], c: g[9], s: houseSeed(g[0], g[1]), y: this.y }, job.solid, job.thin, this.toLin8, this.isCommercial(cx, cz));
-        if (g[10]) buildSides(g, g[10], job.solid, this.y, this.toLin8);
+        buildFront({ ox: g[0], oz: g[1], ux: g[2], uz: g[3], nx: g[4], nz: g[5], W, H: g[8], c: g[9], s: houseSeed(g[0], g[1]), y: this.y + (g[11] || 0) }, job.solid, job.thin, this.toLin8, this.isCommercial(cx, cz));
+        if (g[10]) buildSides(g, g[10], job.solid, this.y + (g[11] || 0), this.toLin8);
       }
       if (performance.now() - t0 > ms) { this.maxMs = Math.max(this.maxMs, performance.now() - t0); return false; }
     }

@@ -8,6 +8,7 @@ import './brake_glow.js';
 import './car_probe.js';
 import './clouds3d.js';
 import './mountain.js';
+import './dalat.js';
 import './traffic.js';
 import './speed_limit.js';
 import './wipers.js';

@@ -402,7 +402,7 @@ function makeGroundMaterial() {
 // - G (khách sạn / cao ốc ven biển): sảnh đá marble & kính lobby ấm về đêm.
 // - B (bệnh viện, trường học, chùa, nhà thờ, chợ, công trình đặc biệt): tường trơn trang trọng, không dán shop giả.
 // - Vùng còn lại (~80% nhà dân & hẻm): cửa cuốn / cửa nhà ở gọn gàng theo màu từng căn.
-function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [-4021.1, 1963.4, -3478.1, 2827.3]) {
+function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [-4021.1, 1963.4, -3478.1, 2827.3], perHouseBase = false) {
   const uniforms = {
     uNight: { value: 0.0 },
     uShopTex: { value: shopTex },
@@ -428,6 +428,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aWall;\nvarying vec4 vWall;\nvarying vec3 vBldWPos;\nvarying vec3 vBldRPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWall = aWall;\nvec4 _bw = modelMatrix * vec4(transformed, 1.0);\nvBldWPos = _bw.xyz;\nvBldRPos = _bw.xyz - cameraPosition;');
+    if (perHouseBase) sh.vertexShader = sh.vertexShader.replace('attribute vec4 aWall;', 'attribute vec4 aWall;\nattribute float aBase;').replace('vBldWPos = _bw.xyz;', 'vBldWPos = _bw.xyz; vBldWPos.y -= aBase + modelMatrix[3][1];'); // phố dốc: chiều cao tính từ nền từng nhà
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
@@ -701,7 +702,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         totalEmissiveRadiance += _ntEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntBld8';
+  m.customProgramCacheKey = () => 'ntBld8' + (perHouseBase ? 'y' : '');
   return m;
 }
 
@@ -1796,6 +1797,7 @@ export async function buildNhaTrangCity({ RAPIER, world, parent, loader, assets 
     group,
     data,
     stats,
+    shared: { mats, kit, shopTex, makeBuildingMaterial, buildLamps, srgbToLin8 }, // khu khác (chợ đêm Đà Lạt) dùng chung vật liệu
     spawn: data.spawn,
     landmarks: Object.fromEntries((data.landmarks || []).map((m) => [m.key, m])),
     // vùng Nha Trang (khung dữ liệu + vành), dùng để bật/tắt núi xa và chú thích OSM

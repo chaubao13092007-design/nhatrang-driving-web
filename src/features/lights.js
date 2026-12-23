@@ -23,6 +23,7 @@ function streetLamps(ctx) {
   for (const p of ctx.map.streetLife?.night.medianHeads || []) list.push({ x: p.x, y: p.y - 0.1, z: p.z, r: 23, c: MEDIAN, dir: DOWN, cos: 0.36, fog: 1 });
   for (const [x, y, z] of ctx.map.towerFloodlights || []) list.push({ x, y, z, r: 42, c: [66, 69, 72], fog: 0.3 }); // đèn hắt chân Tháp Trầm Hương
   for (const [x, z] of ctx.map.tramHuongSquare?.mastPts || []) list.push({ x, y: 15, z, r: 34, c: MAST, dir: DOWN, cos: 0.25, fog: 1 });
+  if (ctx.map.daLat) list.push(...ctx.map.daLat.denTheGioi()); // chợ đêm Đà Lạt (nạp sau thì features/dalat.js tự thêm)
   return list;
 }
 

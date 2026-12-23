@@ -102,3 +102,8 @@ Tên khách sạn, cửa hàng, địa điểm thật ở Nha Trang và tên xe 
 
 | `tools/biome/data/road_khanhle.json`, `road_honba.json` (và tim đường trong `assets/data/mt_khanhle.*`, `mt_honba.*`) | OpenStreetMap: QL.27C, ĐT.657K (tải 22/12/2026 qua Overpass API) | ODbL 1.0, ghi công "© OpenStreetMap contributors" (hiện ở góc màn hình khi ở khu đèo) |
 | `assets/data/mt_khanhle.*`, `mt_honba.*` | Copernicus DEM GLO-30 (`tools/biome/build_mountain.py`) | © DLR e.V. 2010–2014 và © Airbus Defence and Space GmbH 2014–2018, cung cấp trong chương trình Copernicus bởi EU và ESA; được dùng và phân phối lại có ghi nguồn |
+
+## Khu chợ đêm Đà Lạt (23/12/2026)
+- Hình nhà, tim đường, công viên, bờ hồ: © OpenStreetMap contributors (ODbL) → `tools/dalat/nha_osm.json`, `assets/data/dalat_cho.bin`.
+- Địa hình nền xa: Copernicus DEM GLO-30 © DLR e.V. 2010–2014, © Airbus Defence and Space GmbH 2014–2018, do EU và ESA cung cấp.
+- Công trình, sạp hàng, tượng, biển hiệu: dựng bằng mã trong `src/dalat_hero.js`, `src/dalat_stalls.js`; ảnh thực địa chỉ dùng để nhìn theo, không có trong game.

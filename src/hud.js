@@ -232,8 +232,6 @@ export class VehicleHUD {
       else if (this.inNhaTrang && this.inNhaTrang(carPos)) {
         const rn = this.roadName ? this.roadName(carPos.x, carPos.z) : null;
         region = rn ? `TP. NHA TRANG • ${rn.toUpperCase()}` : 'TP. NHA TRANG';
-      } else if (lx < -760) {
-        region = 'TP. ĐÀ LẠT • HỒ XUÂN HƯƠNG & QUẢNG TRƯỜNG LÂM VIÊN';
       } else if (lx < -200) {
         region = 'QL.27C • ĐÈO KHÁNH LÊ (CUA TAY ÁO LÊN ĐÀ LẠT)';
       } else if (lz < -780) {

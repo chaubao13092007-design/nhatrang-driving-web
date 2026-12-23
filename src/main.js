@@ -38,7 +38,7 @@ const TELEPORTS = {
   haquang2: { x: -2539.65, y: 0.65, z: -503.40, yaw: -74.6, label: 'Đã dịch chuyển tới Đường Số 7, KĐT Hà Quang 2 (Lê Hồng Phong II)' },
   pass:     { x: -12000, y: 0, z: 12000, yaw: 0, label: 'Đã dịch chuyển tới chân đèo Khánh Lê' }, // toạ độ thật điền sau khi dựng khu đèo (features/mountain.js)
   honba:    { label: 'Đường lên Hòn Bà (ĐT.657K): 23 km, lên nhà bác sĩ Yersin ở 1.500 m' }, // nạp khi đi tới (features/mountain.js)
-  dalat:    { x: -838.0 + OFS.x, y: 46.8, z: -124.0 + OFS.z, yaw: 68, label: 'Đã dịch chuyển lên Đường Trần Quốc Toản & Quảng trường Lâm Viên (Đà Lạt)' },
+  dalat:    { label: 'Chợ đêm Đà Lạt — vòng xoay chợ, đường Nguyễn Thị Minh Khai' }, // nạp khi đi tới (features/dalat.js)
   hanoi:    { x: -53.26 + OFS.x, y: 0.72, z: -840.0 + OFS.z, yaw: 0, label: 'Đã dịch chuyển ra Cổng Thủ đô Hà Nội (Hồ Hoàn Kiếm & Ba Đình)' },
 };
 

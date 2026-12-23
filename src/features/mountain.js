@@ -4,7 +4,7 @@ import { makeForestKit, ForestField } from '../forest_kit.js';
 import { FOREST_CELL, cellRng } from '../forest_field.js';
 import { LAYER_MAIN_ONLY } from '../city_nt.js';
 import { registerFeature } from '../core/features.js';
-import { OTHER_MAPS_OFFSET as OFS } from '../world.js';
+import { DALAT_OFFSET as DL } from '../dalat_market.js';
 import { freezeTree } from '../core/static_group.js';
 import { singlePass } from '../core/render_tweaks.js';
 
@@ -13,7 +13,7 @@ let armed = false, mapped = null, kit = null, field = null, lastX = 1e9, lastZ =
 const wheels = [0, 1, 2, 3].map(() => new THREE.Vector3(0, -1e4, 0));
 
 function buildForest(ctx) {
-  kit = makeForestKit(); kit.bake(ctx.renderer);
+  kit = ctx.forestKit ||= makeForestKit(); if (!kit.baked) kit.bake(ctx.renderer);
   for (const m of [kit.nearMat, kit.midMat, kit.groundMat, kit.impMat]) m.color.setRGB(0.84, 0.73, 0.80); // lá ngoài đời xỉn hơn ảnh vẽ
   field = new ForestField({ kit, parent: ctx.scene, layer: LAYER_MAIN_ONLY, camera: ctx.camera, provider: (i, j, s, r) => ctx.map.mountain.provider(i, j, s, r), groundAt: (x, z, G) => ctx.map.mountain.groundAt(x, z, G) });
   field.setQuality(LEVEL[ctx.gfx.name] ?? 1);
@@ -73,10 +73,11 @@ registerFeature({
       const S = M.f.S, q = M.f.near(p.x - M.off.x, p.z - M.off.z);
       const honba = M.id === 'honba', end = q.d < 12 && !ctx.paused ? (q.s > S.len - 28 && !honba ? 1 : q.s < 26 ? -1 : 0) : 0;
       if (!end) armed = true;
-      else if (armed && ctx.car.speedMS > 1) { armed = false; ctx.teleportTo(honba ? { ...ctx.teleports.haquang2, label: 'Ra QL.1A, về lại Nha Trang' } : end > 0 ? { x: -803 + OFS.x, y: 46.7, z: -170 + OFS.z, yaw: 90, label: 'Hết đèo Khánh Lê — vào TP. Đà Lạt' } : ctx.teleports.haquang2); }
+      else if (armed && ctx.car.speedMS > 1) { armed = false; ctx.teleportTo(honba ? { ...ctx.teleports.haquang2, label: 'Ra QL.1A, về lại Nha Trang' } : end > 0 ? { ...ctx.teleports.dalatVao } : ctx.teleports.haquang2); }
     } else if (p.x < ctx.cityWestLimit) {
+      mapped = null;
       // từ Đà Lạt đi ra phía đông, hoặc từ QL.1A rẽ lên đèo
-      const x = p.x - OFS.x, z = p.z - OFS.z, east = Math.hypot(x + 772, z + 168) < 13;
+      const east = Math.hypot(p.x - DL.x - 257, p.z - DL.z - 66) < 9;
       if (!east) armed = true; else if (armed && ctx.car.speedMS > 1) { armed = false; ctx.teleportTo(ctx.teleports.passTop); }
     } else armed = false;
   },

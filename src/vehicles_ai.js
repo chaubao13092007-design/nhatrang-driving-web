@@ -1420,7 +1420,7 @@ export function buildParkedBikes({ parent, placements, y = 0.15, palette, layer 
     return m;
   };
   const fill = (m, items, near) => items.forEach((p, i) => {
-    d.position.set(p.x, y, p.z);
+    d.position.set(p.x, p.y ?? y, p.z);
     d.rotation.set(0, p.yaw, PARK_LEAN);
     d.updateMatrix();
     col.setHex(palette[Math.floor(frac(Math.sin(p.seed * 127.1 + 311.7) * 43758.5453) * palette.length)]);
@@ -1442,7 +1442,7 @@ export function buildParkedBikes({ parent, placements, y = 0.15, palette, layer 
     cell.far = add(far, 'NT_ParkedBike_far');
     const sh = makeContactShadow(items.length);
     items.forEach((p, i) => {
-      d.position.set(p.x, y + 0.012, p.z);
+      d.position.set(p.x, (p.y ?? y) + 0.012, p.z);
       d.rotation.set(0, p.yaw, 0);
       d.scale.set(0.8, 1, 2.05);
       d.updateMatrix();
