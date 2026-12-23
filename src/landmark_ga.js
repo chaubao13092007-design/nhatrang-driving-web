@@ -81,6 +81,27 @@ function makeClockTex() {
   return tex;
 }
 
+// Cửa sổ kính ô nhỏ kiểu Pháp và cửa chớp gỗ hai cánh (mỗi hộp cửa = một ảnh)
+function anhCua(chop) {
+  const W = 256, H = 384, cv = document.createElement('canvas'), ce = document.createElement('canvas'); cv.width = ce.width = W; cv.height = ce.height = H; const c = cv.getContext('2d'), e = ce.getContext('2d');
+  e.fillStyle = '#000'; e.fillRect(0, 0, W, H); const go = chop ? '#5d8a76' : '#4d7564', toi = chop ? '#2f4a3f' : '#2c4038';
+  c.fillStyle = go; c.fillRect(0, 0, W, H);
+  for (const x0 of [10, 132]) {
+    const w = 114;
+    if (chop) { for (const [y0, h] of [[16, 168], [200, 168]]) { c.fillStyle = toi; c.fillRect(x0 + 10, y0, w - 20, h); for (let y = y0 + 2; y < y0 + h - 4; y += 9) { const g = c.createLinearGradient(0, y, 0, y + 8); g.addColorStop(0, '#83b09b'); g.addColorStop(0.55, '#54806c'); g.addColorStop(1, '#23382f'); c.fillStyle = g; c.fillRect(x0 + 12, y, w - 24, 7.5); } } }
+    else for (let r = 0; r < 4; r++) for (let k = 0; k < 2; k++) {
+      const x = x0 + 8 + k * 51, y = 14 + r * 91, g = c.createLinearGradient(x, y, x + 40, y + 84); const v = 40 + 16 * ((r * 3 + k * 5 + x0) % 4); g.addColorStop(0, `rgb(${v + 50},${v + 66},${v + 82})`); g.addColorStop(0.5, `rgb(${v},${v + 10},${v + 18})`); g.addColorStop(1, `rgb(${v * 0.6},${v * 0.66},${v * 0.72})`);
+      c.fillStyle = '#1a2622'; c.fillRect(x - 2, y - 2, 49, 86); c.fillStyle = g; c.fillRect(x + 1, y + 1, 44, 81); if (r < 3) { c.fillStyle = 'rgba(214,204,180,.34)'; c.fillRect(x + 1, y + 1, 44, 81); } // rèm mỏng
+      const q = e.createLinearGradient(0, y, 0, y + 84); q.addColorStop(0, '#d8b880'); q.addColorStop(1, '#8a6a3a'); e.fillStyle = q; e.fillRect(x + 1, y + 1, 44, 81);
+    }
+    c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 2; c.strokeRect(x0, 6, w, H - 12); c.strokeStyle = 'rgba(0,0,0,.45)'; c.strokeRect(x0 + 2, 8, w, H - 12);
+  }
+  c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(126, 0, 4, H); c.fillStyle = '#c9b070'; c.fillRect(120, 200, 5, 22); c.fillRect(131, 200, 5, 22);
+  const s = c.createLinearGradient(0, 0, 0, 46); s.addColorStop(0, 'rgba(0,0,0,.6)'); s.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = s; c.fillRect(0, 0, W, 46);
+  const t = (v, srgb) => { const x = new THREE.CanvasTexture(v); if (srgb) x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 8; return x; };
+  return { map: t(cv, true), emissiveMap: chop ? null : t(ce, true) };
+}
+
 function hippedRoof(w, d, h, ridgeRatio = 0.65) {
   const hw = w * 0.5, hd = d * 0.5, rw = hw * ridgeRatio;
   const p = [
@@ -148,8 +169,8 @@ export function buildGaNhaTrang({ RAPIER, world, parent, landmark, yGround = 0.1
   const dadoMat = new THREE.MeshStandardMaterial({ color: 0xb25c42, roughness: 0.90 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xf6f1e6, roughness: 0.72 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x993d27, roughness: 0.82, flatShading: true });
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0x558470, roughness: 0.70 });
-  const winMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.25, metalness: 0.35, emissive: 0xffc970, emissiveIntensity: 0 });
+  const doorMat = new THREE.MeshStandardMaterial({ map: anhCua(true).map, roughness: 0.70 });
+  const winMat = new THREE.MeshStandardMaterial({ ...anhCua(false), roughness: 0.32, metalness: 0.1, emissive: 0xffc970, emissiveIntensity: 0 });
   const platMat = new THREE.MeshStandardMaterial({ color: 0xbcb8ae, roughness: 0.92 });
   const yellowLineMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.75 });
   const canopyMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.62, metalness: 0.35 });

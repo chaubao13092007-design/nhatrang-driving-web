@@ -509,13 +509,22 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             // 1. Bệnh viện / trường học / chùa / nhà thờ / chợ / công sở: chân tường đá/vữa sạch, KHÔNG dán shop
             if (zMask.b > 0.32) {
               float pl = step(h, 0.85);
-              float colBay = step(0.18, fract(u / 5.2)) * step(fract(u / 5.2), 0.82);
-              float archWin = colBay * step(1.2, h) * step(h, 3.25);
-              float sVal = ao * mix(1.0, 0.78, pl);
-              if (archWin > 0.5 && doorHash > 0.45) {
-                isGlass = 0.55 * fade;
-                winEmit = vec3(0.95, 0.78, 0.46) * 0.25 * fade;
-                return vec4(vec3(0.18, 0.22, 0.26) * ao, 6.0 * fade);
+              float sVal = ao * mix(1.0, 0.78, pl) * plaster;
+              float bu = fract(u / 2.6) * 2.6 - 1.3, pxz = max(fwidth(u), fwidth(h)), kieu = ntHash(vec2(floor(vSnap * 0.05), 7.0)); // ô 2,6 m: cửa rộng 1,4 m
+              float gx = abs(bu);
+              if (gx < 0.86 && ((h > 0.86 && h < 0.98) || (h > 2.75 && h < 2.86))) { useShopTex = fade; return vec4(vec3(0.60, 0.585, 0.55) * ao, 0.0); } // bậu cửa, lanh tô
+              if (gx < 0.70 && h > 0.98 && h < 2.75 && doorHash > 0.12) {
+                float khung = smoothstep(0.05 + pxz, 0.05 - pxz, 0.70 - gx) + smoothstep(0.05 + pxz, 0.05 - pxz, min(h - 0.98, 2.75 - h)) + smoothstep(0.03 + pxz, 0.03 - pxz, gx) + smoothstep(0.022 + pxz, 0.022 - pxz, abs(h - 2.2));
+                float bong = 1.0 - 0.55 * smoothstep(0.28, 0.0, 2.75 - h) - 0.25 * smoothstep(0.16, 0.0, 0.70 + bu);
+                if (kieu < 0.45) { // cửa chớp gỗ sơn
+                  float la = 0.72 + 0.28 * sin(h * 88.0) * (1.0 - smoothstep(0.015, 0.04, pxz)); vec3 g = kieu < 0.25 ? vec3(0.13, 0.27, 0.20) : vec3(0.33, 0.20, 0.12);
+                  useShopTex = fade; return vec4(g * mix(la, 1.25, clamp(khung, 0.0, 1.0)) * bong * ao, 0.0);
+                }
+                float song = smoothstep(0.011 + pxz, 0.011 - pxz * 0.5, abs(fract(bu / 0.13) - 0.5) * 0.13) * (1.0 - smoothstep(0.02, 0.05, pxz)); khung = clamp(khung + song * step(0.5, fract(kieu * 7.0)), 0.0, 1.0);
+                vec3 rw = normalize(vBldRPos); float fr2 = pow(1.0 - abs(dot(rw, wN)), 4.0); vec3 soi = reflect(rw, wN);
+                vec3 kinh = mix(vec3(0.045, 0.05, 0.055), min(troiMau(normalize(vec3(soi.x, abs(soi.y) + 0.06, soi.z)), 0.0), vec3(0.95)), 0.24 + 0.6 * fr2);
+                isGlass = (1.0 - khung) * 0.8 * fade; winEmit = vec3(0.95, 0.78, 0.46) * 0.35 * step(0.6, doorHash) * (1.0 - khung) * fade; useShopTex = fade;
+                return vec4(mix(kinh, vec3(0.62, 0.62, 0.60), khung) * bong * mix(1.0, ao, khung), 0.0);
               }
               return vec4(vec3(mix(1.0, sVal, fade)), 0.0);
             }
@@ -636,14 +645,15 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
             vec3 interiorDay = roomBase * mix(0.28, 0.62, 1.0 - wUv.y) * mix(0.65, 1.0, smoothstep(wy1, wy1 - 0.12, fy));
             skyReflCol = mix(interiorDay, min(troiMau(normalize(reflect(rayW, wN) * vec3(1.0, 1.0, 1.0) + vec3(0.0, 0.05, 0.0)), 0.0) * 1.15, vec3(1.3)), clamp(0.24 + fres * 0.70, 0.0, 0.92) * (1.0 - uNight));
             shade = 1.0;
+            skyReflCol *= 1.0 - 0.50 * smoothstep(0.10, 0.0, wy1 - fy) - 0.22 * smoothstep(0.06, 0.0, bx - wx0); // hốc cửa đổ bóng
             float isLit = step(mix(0.76, 0.66, hi), seed);
             vec3 lightHue = mix(vec3(1.0, 0.77, 0.44), vec3(0.78, 0.89, 1.0), fract(seed * 13.7));
             float roomLight = mix(0.52, 0.96, isBack * 0.72 + isCeil * 0.85 + ceilLamp * 1.15) * cornerAO;
             roomLight = mix(roomLight, roomLight * 0.48, isFloor);
             roomLight = mix(roomLight, roomLight * 0.55, curtain);
             winEmit = lightHue * (0.28 + roomLight * 0.68 + ceilLamp * 0.55) * isLit * mix(0.55, 0.78, hi);
-          } else if (inWin > 0.5) {
-            shade *= 0.56;
+          } else if (inWin > 0.5) { // khung nhôm: sáng hoặc nâu tuỳ nhà
+            useShopTex = fade; return vec4((fract(houseId * 5.0) < 0.6 ? vec3(0.50, 0.51, 0.51) : vec3(0.16, 0.13, 0.11)) * ao * (1.0 - 0.45 * smoothstep(0.08, 0.0, wy1 - fy)), 0.0);
           } else if (balcRail > 0.5) {
             shade *= 0.68;
           } else if (seed > 0.72 && bx > 0.80 && bx < 0.94 && fy > 0.24 && fy < 0.44 && hi < 0.5) {
@@ -704,7 +714,7 @@ function makeBuildingMaterial(shopTex = null, zoneMaskTex = null, zoneBounds = [
         totalEmissiveRadiance += _ntEmit * uNight;`
       );
   };
-  m.customProgramCacheKey = () => 'ntBld8' + (perHouseBase ? 'y' : '');
+  m.customProgramCacheKey = () => 'ntBld9' + (perHouseBase ? 'y' : '');
   return m;
 }
 

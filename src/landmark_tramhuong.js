@@ -2,7 +2,7 @@ import { fadeOutsideGrid } from './light_grid_2d.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAYER_MAIN_ONLY } from './city_nt.js';
-import { dungBui, dungCo, vatLieuCo } from './bui_cay.js';
+import { dungBui, dungCo, latSan, vatLieuCo } from './bui_cay.js';
 
 // Khu vực Tháp Trầm Hương & Quảng trường 2/4 Nha Trang — Hậu kiểm định vòng 2:
 // - Tháp Trầm Hương (tram_huong.glb v6): 5 vòm kính nhọn Gothic thật khép kín trên đỉnh, sóng đá 3 tầng đặc chắc
@@ -1000,9 +1000,9 @@ export function buildTramHuongSquare({ RAPIER, world, parent, thRoot, thX = 0, t
 
   const sqPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(45.0, 205.4),
-    trackMat(new THREE.MeshStandardMaterial({
+    trackMat(latSan(new THREE.MeshStandardMaterial({
       map: sq24Tex, roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
-    }))
+    }), 0.6, sqYaw))
   );
   sqPlane.rotation.order = 'YXZ';
   sqPlane.rotation.set(-Math.PI * 0.5, sqYaw, 0);

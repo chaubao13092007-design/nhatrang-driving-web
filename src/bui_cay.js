@@ -87,4 +87,25 @@ export function vatLieuCo() {
   };
   m.customProgramCacheKey = () => 'ntNenCo'; return m;
 }
+
+// Mặt sân lát gạch / bê tông mài: ron gạch, viên đậm nhạt, vết ố, bụi, chỗ bóng chỗ nhám. Dùng cho vật liệu có ảnh nền trơn.
+export function latSan(m, o = 0.6, goc = 0) {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLs;').replace('#include <project_vertex>', '#include <project_vertex>\n vLs = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec2 vLs; float lsNham;
+      float lsH( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
+      float lsN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( lsH( i ), lsH( i + vec2( 1, 0 ) ), f.x ), mix( lsH( i + vec2( 0, 1 ) ), lsH( i + 1.0 ), f.x ), f.y ); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      { vec2 p = mat2( ${Math.cos(goc).toFixed(5)}, ${Math.sin(goc).toFixed(5)}, ${(-Math.sin(goc)).toFixed(5)}, ${Math.cos(goc).toFixed(5)} ) * vLs, g = p / ${o.toFixed(2)}, e = fwidth( g ), q = abs( fract( g ) - 0.5 ); float gan = 1.0 - smoothstep( 0.05, 0.35, max( e.x, e.y ) );
+        float ron = max( smoothstep( 0.5 - 0.012 - e.x, 0.5 - 0.004, q.x ), smoothstep( 0.5 - 0.012 - e.y, 0.5 - 0.004, q.y ) ) * gan;
+        vec2 G = p / 7.2, E = fwidth( G ), Q = abs( fract( G ) - 0.5 ); float khe = max( smoothstep( 0.5 - 0.0022 - E.x, 0.5, Q.x ), smoothstep( 0.5 - 0.0022 - E.y, 0.5, Q.y ) ) * ( 1.0 - smoothstep( 0.02, 0.09, max( E.x, E.y ) ) );
+        float vien = lsH( floor( g ) ), l = lsN( p * 0.13 ) * 0.55 + lsN( p * 0.6 ) * 0.3 + lsN( p * 2.6 ) * 0.15, hat = lsN( p * 38.0 );
+        diffuseColor.rgb *= ( 1.0 + ( vien - 0.5 ) * 0.11 * gan ) * ( 0.80 + 0.34 * l ) * ( 1.0 + ( hat - 0.5 ) * 0.10 * gan ) * ( 1.0 - 0.36 * ron ) * ( 1.0 - 0.45 * khe );
+        float o1 = smoothstep( 0.60, 0.78, lsN( p * 0.42 + 31.0 ) * 0.7 + lsN( p * 1.9 ) * 0.3 ); diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.74, 0.71, 0.66 ), o1 * 0.6 );
+        lsNham = ( l - 0.5 ) * 0.35 + 0.12 * ron - 0.10 * vien * gan; }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp( roughnessFactor + lsNham, 0.25, 1.0 );');
+  };
+  m.customProgramCacheKey = () => 'ntLatSan' + o + goc.toFixed(3); return m;
+}
 export { h01 as nhieu };

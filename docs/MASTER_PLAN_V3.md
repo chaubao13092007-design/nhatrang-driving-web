@@ -761,3 +761,9 @@ flowchart LR
 | **Phase 12** *(Tùy chọn: Di trú toàn bộ sang WebGPU + TSL)* | `Gemini Carbon (High)` | **Gemini Carbon (High)** + **Claude Opus** *(kiểm kê & đối chiếu tương đương từng shader)* | `Gemini Neon (XHigh)` | Di trú toàn dự án cần độ bền context dài + kiểm soát hồi quy chặt chẽ của cả 2 model mạnh nhất. |
 | **Kiểm toán độc lập cuối mỗi Đợt** | `Gemini Neon (High)` | **Claude Opus/Sonnet** *(soát code/logic/memory)* + **Gemini Neon (High)** *(soi ảnh chụp Chrome)* | `Gemini Helium (Medium)` | Cặp kiểm toán chéo mạnh nhất — bắt gần như 100% cả lỗi logic lẫn lỗi hình ảnh. |
 
+
+### 23/12/2026 (tối, đợt 2) — người, xe máy, nhà
+- `src/nguoi_that.js`: 14 người Microsoft Rocketbox (MIT), 3 mức chi tiết, 22 xương, động tác diễn viên; đi bộ, nói chuyện, ngồi ghế nhựa, lái/ngồi sau xe máy. Mức Thấp vẫn dùng người cũ (`people_nt.js`).
+- `src/vehicles_ai.js`: xe tay ga nhìn gần dựng lại (`xeGa`), xe đỗ dùng bản ít cạnh hơn (`GIAM`).
+- `src/bui_cay.js`: bụi lá, khóm cỏ, nền cỏ, sân lát gạch (Quảng trường 2/4, Chợ Đầm).
+- `src/house_facades.js`, `src/city_nt.js`, `src/landmark_ga.js`: ống nước, công tơ, chuồng cọp, đồ phơi, tường hông trát vá/lộ gạch, cửa sổ có khung và chớp.

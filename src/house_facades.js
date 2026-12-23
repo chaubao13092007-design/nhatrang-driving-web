@@ -88,14 +88,39 @@ export const HOUSE_GLSL_PARS = /* glsl */ `
       float course = smoothstep(0.02 + px, 0.0, abs(fract(y / FLOOR) - 0.02) * FLOOR);
       vec3 c = r1 < 0.30 ? cement : (r1 < 0.50 ? mix(paint, vec3(0.34, 0.42, 0.46), 0.5) : paint * 0.92);
       c *= (1.0 - 0.10 * course) * grime;
+      { // đời thường của tường hông: mảng trát vá, gạch lộ, sơn chống thấm đen, ống thoát nước, vệt gỉ
+        float nx = hzNoise(vec2(u * 0.33 + seedU, y * 0.42)), nz = hzNoise(vec2(u * 1.9 - seedU, y * 1.7)), m = nx * 0.72 + nz * 0.28;
+        float fade = 1.0 - smoothstep(0.012, 0.045, px);
+        if (r2 < 0.16) { // vữa bong lộ gạch nung
+          m = nx * 0.62 + nz * 0.24 + hzNoise(vec2(u * 7.0, y * 6.0) + seedU) * 0.14; float chan = 0.10 * smoothstep(3.0, 0.0, y);
+          float k = smoothstep(0.765, 0.785, m + chan);
+          vec2 b = vec2(u / 0.22, y / 0.075); b.x += 0.5 * mod(floor(b.y), 2.0); vec2 q = abs(fract(b) - 0.5);
+          float mach = smoothstep(0.40, 0.47, max(q.x + 0.0, q.y - 0.02)) * fade;
+          vec3 gach = mix(vec3(0.24, 0.125, 0.085), vec3(0.33, 0.19, 0.13), ntHash(floor(b) + seedU)) * (0.8 + 0.3 * nz);
+          c = mix(c, mix(gach, vec3(0.34, 0.32, 0.29), mach), k); c *= 1.0 - 0.28 * smoothstep(0.70, 0.765, m + chan) * (1.0 - k);
+        } else if (r2 < 0.75) { // miếng trát vá khác màu, mép bay thẳng tay
+          vec2 o = floor(vec2(u / 2.7 + s * 9.0, y / 2.1)); float hh = ntHash(o + seedU); vec2 q = fract(vec2(u / 2.7 + s * 9.0, y / 2.1)); float w = 0.03 * nz;
+          float k = step(hh, 0.24) * step(0.16 + w, q.x) * step(q.x, 0.52 + 0.4 * fract(hh * 7.0) + w) * step(0.2 + w, q.y) * step(q.y, 0.8 - w);
+          c = mix(c, vec3(0.40, 0.385, 0.36) * (0.86 + 0.2 * nz), k * 0.75);
+        }
+        if (r3 < 0.38) c = mix(c, c * vec3(0.34, 0.35, 0.36), smoothstep(1.35, 1.1, H - y + 0.35 * nz) * 0.8); // chống thấm chân mái
+        // ống nhựa thoát nước + đai, nằm sát mép
+        float ax = r4 < 0.5 ? 0.45 : W - 0.45, dx = abs(u - ax);
+        if (r1 > 0.35 && y < H - 0.4 && px < 0.09) { float t = smoothstep(0.055 + px, 0.055 - px, dx); float tru = sqrt(max(0.0, 1.0 - (dx / 0.055) * (dx / 0.055)));
+          c *= 1.0 - 0.35 * smoothstep(0.16, 0.05, abs(u - ax - 0.06)); c = mix(c, (r3 < 0.6 ? vec3(0.56, 0.57, 0.56) : vec3(0.20, 0.30, 0.40)) * (0.55 + 0.5 * tru) * (1.0 - 0.3 * step(abs(fract(y / 1.65) - 0.5), 0.02)), t); }
+        c = mix(c, c * vec3(0.62, 0.45, 0.32), 0.55 * smoothstep(0.80, 1.0, hzNoise(vec2((u + seedU) * 9.0, y * 0.25))) * smoothstep(0.35, 0.75, nx)); // gỉ sắt chảy
+      }
       // vài ô cửa sổ nhỏ, chỉ ở tường sau hoặc 1/4 số tường hông
       float hasW = face > 1.5 && face < 2.5 ? 1.0 : step(r4, 0.25);
       if (hasW > 0.5 && y > GRD) {
         float fy = mod(y - GRD, FLOOR), bay = face > 1.5 && face < 2.5 ? W * 0.5 : 5.5;
         float lx = mod(u, bay) - bay * 0.5;
+        if (abs(lx) < 0.62 && ((fy > 2.1 && fy < 2.2) || (fy > 0.92 && fy < 1.0))) c = vec3(0.50, 0.485, 0.45) * grime; // ô văng, bậu cửa
+        else if (abs(lx) < 0.55 && fy < 0.92 && fy > 0.1) c *= 1.0 - 0.22 * smoothstep(0.45, 0.9, n2);
         if (abs(lx) < 0.5 && fy > 1.0 && fy < 2.1) {
           float fr = step(0.44, abs(lx)) + step(fy, 1.06) + step(2.04, fy) + step(abs(lx), 0.03);
-          c = fr > 0.5 ? vec3(0.45) : hzGlass(vec3(0.03), wN, 0.1);
+          float song = 1.0 - smoothstep(0.010, 0.010 + px, abs(fract(lx / 0.12) - 0.5) * 0.12);
+          c = fr > 0.5 ? vec3(0.45) : mix(hzGlass(vec3(0.03), wN, 0.1), vec3(0.16), song * 0.75); c *= 1.0 - 0.5 * smoothstep(0.2, 0.0, 2.1 - fy);
           glass = fr > 0.5 ? 0.0 : 1.0;
           emit = vec3(1.0, 0.76, 0.44) * step(0.80, fract(s * 11.0 + floor((y - GRD) / FLOOR) * 0.37)) * (1.0 - min(fr, 1.0)) * 0.5;
         }
@@ -413,6 +438,25 @@ function buildFront(h, solid, thin, lin8, commercial) {
       solid.box(a, a + 0.84, y0, y0 + 0.58, z, z + 0.32, [168, 168, 160], 40);
     }
   }
+  // ống thoát nước nhựa chạy dọc mép nhà, hộp công tơ điện, chuồng cọp, dây phơi đồ, chảo thu
+  const r7 = fract(s * 151), r8 = fract(s * 173), r9 = fract(s * 211);
+  if (r7 < 0.55 && nUp) { const a = r8 < 0.5 ? 0.03 : W - 0.11, mau = r9 < 0.6 ? [150, 152, 150] : [58, 78, 104]; solid.box(a, a + 0.08, 0.15, H + 0.1, 0.05, 0.13, mau); for (let y = 1.2; y < H; y += 1.9) solid.box(a - 0.015, a + 0.095, y, y + 0.03, 0.05, 0.145, metal); }
+  if (r8 < 0.7) { const a = r7 < 0.5 ? 0.16 : W - 0.52; solid.box(a, a + 0.34, 3.15, 3.55, 0.02, 0.17, [126, 132, 134]); solid.box(a + 0.06, a + 0.28, 3.3, 3.5, 0.165, 0.175, [30, 34, 38]); if (r9 < 0.5) solid.box(a + 0.4, a + 0.66, 3.2, 3.52, 0.02, 0.14, [150, 150, 142]); }
+  for (let f = 0; f < nUp; f++) {
+    const y = GROUND_H + f * FLOOR_H, q = fract(s * 131 + f * 0.61);
+    if (style === 1 && q < 0.42) { // chuồng cọp: khung sắt nhô ra ngoài cửa sổ, trong để chậu cây
+      const { n, cell, hw } = openings(style, W), k = Math.min(n - 1, Math.floor(q * 7.1) % n), c = 0.2 + (k + 0.5) * cell, a0 = c - hw - 0.1, a1 = c + hw + 0.1, y0 = y + 0.72, y1 = y + 2.4, D = 0.48, w = a1 - a0, hh = y1 - y0, sat = r9 < 0.5 ? [24, 26, 28] : [140, 142, 140];
+      thin.quad([[a0, y0, D], [a1, y0, D], [a1, y1, D], [a0, y1, D]], [[0, 0], [w, 0], [w, hh], [0, hh]], sat, 200);
+      thin.quad([[a0, y0, 0], [a0, y0, D], [a0, y1, D], [a0, y1, 0]], [[0, 0], [D, 0], [D, hh], [0, hh]], sat, 200); thin.quad([[a1, y0, D], [a1, y0, 0], [a1, y1, 0], [a1, y1, D]], [[0, 0], [D, 0], [D, hh], [0, hh]], sat, 200);
+      for (const yy of [y0, y0 + hh * 0.5, y1 - 0.03]) solid.box(a0, a1, yy, yy + 0.03, D - 0.02, D + 0.012, sat); solid.box(a0, a1, y0 - 0.02, y0 + 0.012, 0, D, [96, 98, 98], 255, true);
+      if (q < 0.26) { const b = a0 + 0.1 + (w - 0.7) * r8; solid.box(b, b + 0.42, y0 + 0.01, y0 + 0.2, 0.18, 0.4, [118, 60, 40], 255, true); solid.box(b - 0.05, b + 0.47, y0 + 0.2, y0 + 0.62, 0.12, 0.44, [26, 56, 16], 20, true); }
+    }
+    if (style === 0 && q > 0.55 && q < 0.85) { // dây phơi quần áo trên ban công
+      const D = 0.55 + 0.3 * r5, M = [[150, 40, 40], [40, 70, 130], [200, 198, 190], [60, 110, 90], [190, 150, 60], [90, 60, 110], [34, 36, 42]]; solid.box(0.1, W - 0.1, y + 2.18, y + 2.195, D, D + 0.012, metal);
+      for (let k = 0, a = 0.3 + 0.4 * r6; a < W - 0.7; k++) { const w = 0.34 + 0.22 * fract(q * 13 + k * 0.37), l = 0.5 + 0.45 * fract(q * 29 + k * 0.53); thin.quad([[a, y + 2.18 - l, D + 0.03], [a + w, y + 2.18 - l, D + 0.03], [a + w * 0.96, y + 2.19, D + 0.005], [a + w * 0.04, y + 2.19, D + 0.005]], [[0, 0], [w, 0], [w, l], [0, l]], M[Math.floor(fract(q * 41 + k * 0.29) * 6.99)], 255); a += w + 0.06 + 0.3 * fract(q * 53 + k * 0.7); }
+    }
+    if (style !== 2) { solid.box(-0.005, W + 0.005, y - 0.03, y + 0.05, 0, 0.055, trim); } // gờ chỉ từng sàn
+  }
   // mái hiên tầng trệt (nhà ở; cửa hàng đã có mái trong ảnh mặt tiền)
   if (!(commercial && r1 < 0.72) && r5 < 0.45) {
     const D = 1.1 + 0.8 * r6, y1 = 3.62, y0 = y1 - 0.42;
@@ -505,7 +549,7 @@ function makeDetailMaterial(thin) {
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + hfRough, 0.05, 1.0);');
   };
-  m.customProgramCacheKey = () => 'ntFront3' + (thin ? 't' : 's');
+  m.customProgramCacheKey = () => 'ntFront4' + (thin ? 't' : 's');
   return m;
 }
 
